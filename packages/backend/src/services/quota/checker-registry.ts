@@ -311,5 +311,6 @@ export async function loadAllCheckers(): Promise<void> {
   await import('./checkers/sakana-checker');
   await import('./checkers/cline-checker');
   await import('./checkers/wokey-checker');
+  await import('./checkers/martllm-checker');
   await loadCustomCheckers();
 }
