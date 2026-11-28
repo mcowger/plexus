@@ -1392,6 +1392,7 @@ packages/backend/src/services/quota/checkers/kimi-code-checker.ts:13 [interface]
 packages/backend/src/services/quota/checkers/kimi-code-checker.ts:18 [interface] KimiUsageResponse
 packages/backend/src/services/quota/checkers/kimi-code-checker.ts:23 [function] resolvePeriod
 packages/backend/src/services/quota/checkers/kimi-code-checker.ts:6 [interface] KimiUsage
+packages/backend/src/services/quota/checkers/martllm-checker.ts:6 [interface] MartllmBalanceResponse
 packages/backend/src/services/quota/checkers/minimax-checker.ts:6 [interface] MiniMaxBalanceResponse
 packages/backend/src/services/quota/checkers/minimax-coding-checker.ts:15 [interface] MiniMaxCodingResponse
 packages/backend/src/services/quota/checkers/minimax-coding-checker.ts:6 [interface] MiniMaxCodingModelRemain
