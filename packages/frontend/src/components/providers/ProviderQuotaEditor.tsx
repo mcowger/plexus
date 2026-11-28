@@ -11,6 +11,7 @@ import { GeminiCliQuotaConfig } from '../quota/GeminiCliQuotaConfig';
 import { HyperQuotaConfig } from '../quota/HyperQuotaConfig';
 import { KiloQuotaConfig } from '../quota/KiloQuotaConfig';
 import { KimiCodeQuotaConfig } from '../quota/KimiCodeQuotaConfig';
+import { MartllmQuotaConfig } from '../quota/MartllmQuotaConfig';
 import { MiniMaxCodingQuotaConfig } from '../quota/MiniMaxCodingQuotaConfig';
 import { MiniMaxQuotaConfig } from '../quota/MiniMaxQuotaConfig';
 import { MoonshotQuotaConfig } from '../quota/MoonshotQuotaConfig';
@@ -76,6 +77,7 @@ const QUOTA_CONFIG_MAP: Record<
   sakana: SakanaQuotaConfig,
   cline: ClineQuotaConfig,
   wokey: WokeyQuotaConfig,
+  martllm: MartllmQuotaConfig,
   'claude-code': ClaudeCodeQuotaConfig,
 };
 
