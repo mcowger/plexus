@@ -27,7 +27,11 @@ import {
   type Tool,
   UnsubscribeRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { type McpServerSetConfig, type McpServerSetMember } from '@plexus/shared';
+import {
+  getMcpSetMemberPrefix,
+  type McpServerSetConfig,
+  type McpServerSetMember,
+} from '@plexus/shared';
 
 import { logger } from '../../utils/logger';
 import {
@@ -41,6 +45,9 @@ import {
   type UpstreamEvents,
   type UpstreamForward,
 } from './upstream';
+
+/** Upstream tools may run long; this matches the direct proxy far better than the SDK's 60s. */
+const TOOL_CALL_TIMEOUT_MS = 10 * 60_000;
 
 type Capability = 'tools' | 'prompts' | 'resources';
 type CacheKind = 'tools' | 'prompts' | 'resources' | 'resourceTemplates';
@@ -223,21 +230,31 @@ export class McpSetSession {
         if (!owner) throw new McpError(ErrorCode.InvalidParams, `Unknown tool: ${params.name}`);
         const progressToken = params._meta?.progressToken;
         return this.activeRequest.run(extra.requestId, () =>
-          owner.client.callTool(
-            { name: owner.upstreamName, arguments: params.arguments },
-            undefined,
-            {
-              signal: extra.signal,
-              ...(progressToken !== undefined && {
-                onprogress: (progress) =>
-                  this.notify(
-                    this.server.notification(
-                      { method: 'notifications/progress', params: { ...progress, progressToken } },
-                      { relatedRequestId: extra.requestId }
-                    )
-                  ),
-              }),
-            }
+          this.guarded(
+            owner.server,
+            () =>
+              owner.client.callTool(
+                { name: owner.upstreamName, arguments: params.arguments },
+                undefined,
+                {
+                  signal: extra.signal,
+                  timeout: TOOL_CALL_TIMEOUT_MS,
+                  resetTimeoutOnProgress: true,
+                  ...(progressToken !== undefined && {
+                    onprogress: (progress) =>
+                      this.notify(
+                        this.server.notification(
+                          {
+                            method: 'notifications/progress',
+                            params: { ...progress, progressToken },
+                          },
+                          { relatedRequestId: extra.requestId }
+                        )
+                      ),
+                  }),
+                }
+              ),
+            extra.signal
           )
         );
       });
@@ -285,7 +302,14 @@ export class McpSetSession {
     if (this.declared.has('logging')) {
       this.server.setRequestHandler(SetLevelRequestSchema, async ({ params }) => {
         const clients = await this.loggingClients();
-        await Promise.all(clients.map((client) => client.setLoggingLevel(params.level)));
+        const results = await Promise.allSettled(
+          clients.map((client) => client.setLoggingLevel(params.level))
+        );
+        for (const result of results) {
+          if (result.status === 'rejected') {
+            logger.warn(`[mcp-sets:${this.setName}] setLevel failed: ${result.reason}`);
+          }
+        }
         return {};
       });
     }
@@ -340,16 +364,25 @@ export class McpSetSession {
   private async findOwner(
     kind: 'tools' | 'prompts',
     exportedName: string
-  ): Promise<{ client: Client; upstreamName: string } | null> {
+  ): Promise<{ client: Client; server: string; upstreamName: string } | null> {
     for (const member of this.config.members) {
+      // Exported names are always `<prefix>_<name>`, so other members cannot own this one.
+      if (!exportedName.startsWith(`${getMcpSetMemberPrefix(member)}_`)) continue;
       const client = await this.clientFor(member.server);
       if (!client?.getServerCapabilities()?.[kind]) continue;
-      const exposed =
-        kind === 'tools'
-          ? await this.exposedTools(member, client)
-          : await this.exposedPrompts(member, client);
-      const hit = exposed.find((entry) => entry.exportedName === exportedName);
-      if (hit) return { client, upstreamName: hit.item.name };
+      try {
+        const exposed =
+          kind === 'tools'
+            ? await this.exposedTools(member, client)
+            : await this.exposedPrompts(member, client);
+        const hit = exposed.find((entry) => entry.exportedName === exportedName);
+        if (hit) return { client, server: member.server, upstreamName: hit.item.name };
+      } catch (error) {
+        this.evictOnTransportError(member.server, error);
+        logger.warn(
+          `[mcp-sets:${this.setName}] ${member.server} ${kind} listing failed: ${(error as Error).message}`
+        );
+      }
     }
     return null;
   }
@@ -395,6 +428,7 @@ export class McpSetSession {
         try {
           return await fn(member, client);
         } catch (error) {
+          this.evictOnTransportError(member.server, error);
           logger.warn(
             `[mcp-sets:${this.setName}] ${member.server} ${capability} listing failed: ${(error as Error).message}`
           );
@@ -427,29 +461,62 @@ export class McpSetSession {
     return null;
   }
 
+  private async guarded<T>(
+    server: string,
+    call: () => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (!signal?.aborted) this.evictOnTransportError(server, error);
+      throw error;
+    }
+  }
+
+  /** A JSON-RPC error comes from a healthy upstream; anything else means its connection is gone. */
+  private evictOnTransportError(server: string, error: unknown): void {
+    if (!(error instanceof McpError)) this.evict(server);
+  }
+
+  /** Drops a member client so the next request reconnects with a fresh upstream session. */
+  private evict(server: string): void {
+    const entry = this.clients.get(server);
+    this.clients.delete(server);
+    this.listings.delete(server);
+    void entry?.then((client) => client?.close()).catch(() => undefined);
+  }
+
   private clientFor(server: string): Promise<Client | null> {
     if (this.closed) return Promise.resolve(null);
-    let entry = this.clients.get(server);
-    if (!entry) {
-      entry = connectMcpUpstream(server, this.events, this.onCall, this.forward).then(
-        (client) => {
-          client.onclose = () => {
-            this.clients.delete(server);
-            this.listings.delete(server);
-          };
-          return client;
-        },
-        (error) => {
+    const existing = this.clients.get(server);
+    if (existing) return existing;
+
+    const pending: Promise<Client | null> = connectMcpUpstream(
+      server,
+      this.events,
+      this.onCall,
+      this.forward
+    ).then(
+      (client) => {
+        client.onclose = () => {
+          // An evicted client closing must not drop its replacement.
+          if (this.clients.get(server) !== pending) return;
           this.clients.delete(server);
-          logger.warn(
-            `[mcp-sets:${this.setName}] member ${server} unavailable: ${(error as Error).message}`
-          );
-          return null;
-        }
-      );
-      this.clients.set(server, entry);
-    }
-    return entry;
+          this.listings.delete(server);
+        };
+        return client;
+      },
+      (error) => {
+        this.clients.delete(server);
+        logger.warn(
+          `[mcp-sets:${this.setName}] member ${server} unavailable: ${(error as Error).message}`
+        );
+        return null;
+      }
+    );
+    this.clients.set(server, pending);
+    return pending;
   }
 
   /** Caches a successful listing per member. Failed loads are not cached. */

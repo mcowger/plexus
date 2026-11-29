@@ -6,6 +6,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { toWebRequest } from '../../routes/mcp/plexus/http';
 import { extractJsonRpcMethod, extractToolName } from '../mcp-proxy/mcp-proxy-service';
 import type { McpUsageStorageService } from '../mcp-proxy/mcp-usage-storage';
+import { gracefulShutdown } from '../runtime/graceful-shutdown';
 import { getMcpSetConfig } from './config';
 import { McpSetSession } from './session';
 
@@ -159,16 +160,22 @@ async function sendWebResponse(
     headers[key] = value;
   });
   reply.hijack();
-  reply.raw.writeHead(response.status, headers);
+  reply.raw.writeHead(response.status, { ...headers, 'x-accel-buffering': 'no' });
+  // Send the head now: a notification stream may stay silent until the first event.
+  reply.raw.flushHeaders();
   if (!response.body) {
     reply.raw.end();
     return reply;
   }
 
   const reader = response.body.getReader();
-  reply.raw.on('close', () => {
+  const onClose = () => {
     void reader.cancel().catch(() => {});
-  });
+  };
+  reply.raw.on('close', onClose);
+  // A GET stream is the open-ended notification channel: end it when draining starts.
+  const stopDrainWatch =
+    reply.request.method === 'GET' ? gracefulShutdown.onDrain(onClose) : () => {};
   // Open event streams keep a session alive; the sweeper only sees request starts.
   const streaming = response.headers.get('content-type')?.includes('text/event-stream') ?? false;
   if (streaming) session?.streamOpened();
@@ -182,6 +189,7 @@ async function sendWebResponse(
   } catch (error) {
     reply.raw.destroy(error instanceof Error ? error : undefined);
   } finally {
+    stopDrainWatch();
     if (streaming) session?.streamClosed();
   }
   return reply;

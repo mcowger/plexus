@@ -6,7 +6,7 @@ import type {
   McpSetToolsPreview,
 } from '@plexus/shared';
 
-import { getMcpSetConfig } from './config';
+import { getConfig } from '../../config';
 import { connectMcpUpstream, exposeMember, listUpstreamTools } from './upstream';
 
 interface MemberPreview {
@@ -41,8 +41,9 @@ async function previewMember(member: McpServerSetMember): Promise<MemberPreview>
 }
 
 export async function previewMcpSetTools(name: string): Promise<McpSetToolsPreview> {
-  const set = getMcpSetConfig(name);
-  if (!set) throw new Error(`MCP set '${name}' not found or disabled`);
+  // Admins preview a set before enabling it, so the enabled flag is not applied here.
+  const set = getConfig().mcpServerSets?.[name];
+  if (!set) throw new Error(`MCP set '${name}' not found`);
 
   const members = await Promise.all(set.members.map(previewMember));
   const preview: McpSetToolsPreview = { tools: [], errors: [], stale_allowlist: [] };

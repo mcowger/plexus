@@ -20,6 +20,7 @@ const state = (() => {
 })();
 
 const closeCalls: string[] = [];
+const events: string[] = [];
 
 const remote = { upstream_url: 'https://upstream.example.test/mcp', enabled: true };
 
@@ -37,6 +38,9 @@ const fakeConfigService = {
   deleteMcpServerSet: async (name: string) => {
     state.sets.delete(name);
   },
+  flush: async () => {
+    events.push('flush');
+  },
 };
 
 import { registerConfigRoutes } from '../config';
@@ -52,6 +56,7 @@ describe('management MCP set and server routes', () => {
     closeCalls.length = 0;
     spyOn(mcpSets, 'closeMcpSetSessions').mockImplementation(async (name: string) => {
       closeCalls.push(name);
+      events.push('close');
     });
     state.servers.set('alpha', remote);
     state.servers.set('beta', remote);
@@ -183,6 +188,14 @@ describe('management MCP set and server routes', () => {
       const updated = await putSet('home', body);
       expect(updated.statusCode).toBe(200);
       expect(state.sets.get('home')?.members[0]?.server).toBe('beta');
+    });
+
+    it('flushes the config cache before closing sessions on save and delete', async () => {
+      events.length = 0;
+      await putSet('home', { enabled: true, members: [{ server: 'beta' }] });
+      await fastify.inject({ method: 'DELETE', url: '/v0/management/mcp-sets/home' });
+
+      expect(events).toEqual(['flush', 'close', 'flush', 'close']);
     });
 
     it('refuses to delete a server that is a member of a set', async () => {

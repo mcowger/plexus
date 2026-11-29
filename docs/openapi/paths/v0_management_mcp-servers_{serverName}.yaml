@@ -73,6 +73,15 @@ put:
                 type: string
     '400':
       description: Invalid server name or body.
+    '409':
+      description: The name is already used by an MCP server set.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
   operationId: putV0ManagementMcpserversByserverName
 patch:
   tags:
@@ -128,6 +137,15 @@ patch:
       description: Invalid server name or body.
     '404':
       description: MCP server not found.
+    '409':
+      description: The name is already used by an MCP server set.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
   operationId: patchV0ManagementMcpserversByserverName
 delete:
   tags:

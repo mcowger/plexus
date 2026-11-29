@@ -1311,6 +1311,9 @@ export async function registerConfigRoutes(
         return reply.code(400).send({ error: 'Each MCP server may appear at most once in a set' });
       }
       await configService.saveMcpServerSet(name, result.data);
+      // The config cache rebuild is coalesced; flush it so a client reconnecting right after
+      // the sessions close cannot be served from the old definition.
+      await configService.flush();
       await closeMcpSetSessions(name);
       logger.debug(`MCP set '${name}' saved via API (PUT)`);
       return reply.send({ success: true, name });
@@ -1326,6 +1329,7 @@ export async function registerConfigRoutes(
       const sets = await configService.getRepository().getAllMcpServerSets();
       if (!sets[name]) return reply.code(404).send({ error: `MCP set '${name}' not found` });
       await configService.deleteMcpServerSet(name);
+      await configService.flush();
       await closeMcpSetSessions(name);
       logger.debug(`MCP set '${name}' deleted via API`);
       return reply.send({ success: true });

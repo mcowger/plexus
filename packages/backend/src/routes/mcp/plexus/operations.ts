@@ -293,7 +293,8 @@ export async function handleMcpSetTool(
           shimContext,
           'PUT',
           `/v0/management/mcp-sets/${encodeURIComponent(requireId(input, 'mcp_set'))}`,
-          input.body ?? {}
+          input.body ?? {},
+          input.operation === 'create' ? { create: 'true' } : undefined
         )
       );
     case 'delete':
