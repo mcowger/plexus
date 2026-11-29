@@ -1,3 +1,4 @@
+import type { McpServerSetConfig } from '@plexus/shared';
 import { clsx } from 'clsx';
 import { Download, Package, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -12,6 +13,8 @@ import { McpKeyManagementModal } from '../components/mcp/McpKeyManagementModal';
 import { McpOAuthClientsCard } from '../components/mcp/McpOAuthClientsCard';
 import { McpServerEditorModal } from '../components/mcp/McpServerEditorModal';
 import { McpServerTable } from '../components/mcp/McpServerTable';
+import { McpSetEditorModal } from '../components/mcp/McpSetEditorModal';
+import { McpSetTable } from '../components/mcp/McpSetTable';
 import { McpUpstreamConnectModal } from '../components/mcp/McpUpstreamConnectModal';
 import { McpUsageLogsCard } from '../components/mcp/McpUsageLogsCard';
 import { Button } from '../components/ui/Button';
@@ -70,6 +73,11 @@ export const McpPage: React.FC = () => {
   const [serverNameInput, setServerNameInput] = useState('');
   const [editingServer, setEditingServer] = useState<McpServer>(EMPTY_SERVER);
   const [isSaving, setIsSaving] = useState(false);
+  const [sets, setSets] = useState<Record<string, McpServerSetConfig>>({});
+  const [setEditor, setSetEditor] = useState<{ open: boolean; editingName: string | null }>({
+    open: false,
+    editingName: null,
+  });
   const [headerKey, setHeaderKey] = useState('');
   const [headerValue, setHeaderValue] = useState('');
   const [envKey, setEnvKey] = useState('');
@@ -149,8 +157,13 @@ export const McpPage: React.FC = () => {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [data, enabled] = await Promise.all([api.getMcpServers(), api.getMcpEnabled()]);
+      const [data, enabled, setsData] = await Promise.all([
+        api.getMcpServers(),
+        api.getMcpEnabled(),
+        api.getMcpServerSets(),
+      ]);
       setServers(data);
+      setSets(setsData);
       setMcpEnabled(enabled.enabled);
       const oauthNames = Object.entries(data)
         .filter(([, server]) => server.mode !== 'local_http' && server.oauth)
@@ -167,6 +180,7 @@ export const McpPage: React.FC = () => {
       );
       setUpstreamStatuses(Object.fromEntries(statuses.filter((entry) => entry !== null)));
     } catch (e) {
+      toast.error((e as Error).message, 'Failed to load MCP servers');
       console.error('Failed to load MCP servers', e);
     } finally {
       setIsLoading(false);
@@ -519,7 +533,7 @@ export const McpPage: React.FC = () => {
       setIsModalOpen(false);
     } catch (e) {
       console.error('Save error', e);
-      toast.error(`Failed to save MCP server: ${e}`);
+      toast.error((e as Error).message, 'Failed to save MCP server');
     } finally {
       setIsSaving(false);
     }
@@ -539,7 +553,7 @@ export const McpPage: React.FC = () => {
       toast.success(`Deleted ${serverName}`);
     } catch (e) {
       console.error('Delete error', e);
-      toast.error(`Failed to delete MCP server: ${e}`);
+      toast.error((e as Error).message, `Failed to delete MCP server ${serverName}`);
     }
   };
 
@@ -732,6 +746,51 @@ export const McpPage: React.FC = () => {
     }
   };
 
+  const setNames = Object.keys(sets).sort();
+
+  const mcpSetUrlForSet = (name: string) => `${window.location.origin}/mcp/${name}`;
+
+  const handleAddSet = () => setSetEditor({ open: true, editingName: null });
+
+  const handleEditSet = (name: string) => setSetEditor({ open: true, editingName: name });
+
+  const handleToggleSet = async (name: string, enabled: boolean) => {
+    const set = sets[name];
+    if (!set) return;
+    try {
+      await api.saveMcpServerSet(name, { ...set, enabled });
+      await loadData();
+      toast.success(`Server set ${enabled ? 'enabled' : 'disabled'}`);
+    } catch (e) {
+      console.error('Set toggle error', e);
+      toast.error(`Failed to update server set: ${(e as Error).message}`);
+    }
+  };
+
+  const handleDeleteSet = async (name: string) => {
+    const ok = await toast.confirm({
+      title: 'Delete server set?',
+      message: `Are you sure you want to delete the server set "${name}"?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await api.deleteMcpServerSet(name);
+      await loadData();
+      toast.success(`Deleted ${name}`);
+    } catch (e) {
+      console.error('Delete set error', e);
+      toast.error(`Failed to delete server set: ${(e as Error).message}`);
+    }
+  };
+
+  const handleSetSaved = async (setName: string) => {
+    setSetEditor({ open: false, editingName: null });
+    await loadData();
+    toast.success(`Saved ${setName}`);
+  };
+
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
@@ -851,6 +910,19 @@ export const McpPage: React.FC = () => {
             onDisconnectOAuth={handleDisconnectUpstream}
           />
 
+          <McpSetTable
+            sets={sets}
+            setNames={setNames}
+            canAddSet={serverNames.length > 0}
+            addDisabledReason="Add an MCP server before creating a server set"
+            onAdd={handleAddSet}
+            onEdit={handleEditSet}
+            onToggleEnabled={handleToggleSet}
+            onDelete={handleDeleteSet}
+            mcpSetUrlForSet={mcpSetUrlForSet}
+            onCopyUrl={handleCopyMcpPath}
+          />
+
           <McpOAuthClientsCard
             oauthClients={oauthClients}
             oauthClientsLoading={oauthClientsLoading}
@@ -888,6 +960,16 @@ export const McpPage: React.FC = () => {
               onContinue={(client) => void handleConnectUpstream(upstreamRegistration.name, client)}
             />
           )}
+
+          <McpSetEditorModal
+            isOpen={setEditor.open}
+            onClose={() => setSetEditor({ open: false, editingName: null })}
+            editingSetName={setEditor.editingName}
+            initialConfig={setEditor.editingName ? (sets[setEditor.editingName] ?? null) : null}
+            serverNames={serverNames}
+            setNames={setNames}
+            onSaved={handleSetSaved}
+          />
 
           <McpServerEditorModal
             isOpen={isModalOpen}

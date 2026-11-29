@@ -19,6 +19,7 @@ interface McpRequestUsageRecord {
   tool_name: string | null;
   api_key: string | null;
   attribution: string | null;
+  set_name?: string | null;
   source_ip: string | null;
   response_status: number | null;
   is_streamed: boolean;
@@ -80,6 +81,7 @@ export class McpUsageStorageService {
           toolName: record.tool_name,
           apiKey: record.api_key,
           attribution: record.attribution,
+          setName: record.set_name ?? null,
           sourceIp: record.source_ip,
           responseStatus: record.response_status,
           isStreamed: record.is_streamed ? 1 : 0,
@@ -116,7 +118,13 @@ export class McpUsageStorageService {
   }
 
   async getLogs(
-    options: { limit?: number; offset?: number; serverName?: string; apiKey?: string } = {}
+    options: {
+      limit?: number;
+      offset?: number;
+      serverName?: string;
+      apiKey?: string;
+      setName?: string;
+    } = {}
   ): Promise<{ data: McpRequestUsageRecord[]; total: number }> {
     try {
       const schema = this.getMcpSchema();
@@ -131,6 +139,9 @@ export class McpUsageStorageService {
       }
       if (options.apiKey) {
         conditions.push(like(table.apiKey, `%${options.apiKey}%`));
+      }
+      if (options.setName) {
+        conditions.push(eq(table.setName, options.setName));
       }
 
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -163,6 +174,7 @@ export class McpUsageStorageService {
         tool_name: r.toolName ?? null,
         api_key: r.apiKey,
         attribution: r.attribution,
+        set_name: r.setName ?? null,
         source_ip: r.sourceIp,
         response_status: r.responseStatus,
         is_streamed: Boolean(r.isStreamed),

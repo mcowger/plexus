@@ -1,0 +1,38 @@
+parameters:
+  - in: path
+    name: serverName
+    required: true
+    schema:
+      type: string
+    description: Registered MCP server name.
+get:
+  tags:
+    - Management — Config
+  summary: List tools exposed by an MCP server (admin only)
+  description: |
+    Connects to the upstream MCP server and returns the tools it advertises.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Upstream tools.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/McpServerToolsResponse.yaml
+    '401':
+      description: Authentication required or invalid credentials.
+    '404':
+      description: MCP server not found.
+    '502':
+      description: The upstream MCP server could not be reached or failed to list tools.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+  operationId: getV0ManagementMcpServersByServerNameTools

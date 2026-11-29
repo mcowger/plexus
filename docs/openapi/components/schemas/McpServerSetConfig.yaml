@@ -1,0 +1,38 @@
+type: object
+required:
+  - members
+properties:
+  enabled:
+    type: boolean
+    default: true
+  description:
+    type: string
+    maxLength: 500
+  members:
+    type: array
+    minItems: 1
+    description: >-
+      MCP servers combined into this set. Each server may appear once. Prefixes
+      must not be ambiguous with one another.
+    items:
+      type: object
+      required:
+        - server
+      properties:
+        server:
+          type: string
+          description: Name of a configured MCP server.
+        prefix:
+          type: string
+          pattern: ^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$
+          description: >-
+            Tool name prefix. Exported tool names are `<prefix>_<upstream name>`.
+            Defaults to the server name with hyphens replaced by underscores.
+        tools:
+          type: array
+          minItems: 1
+          description: >-
+            Upstream tool names exposed through the set. Omit to expose every
+            tool from the server.
+          items:
+            type: string

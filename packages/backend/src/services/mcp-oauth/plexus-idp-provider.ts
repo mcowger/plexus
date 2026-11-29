@@ -9,6 +9,7 @@ import { resolvePrincipal } from '../../routes/management/_principal';
 import { hashSecret } from '../../utils/encryption';
 import { logger } from '../../utils/logger';
 import * as mcpProxyService from '../mcp-proxy/mcp-proxy-service';
+import { getMcpSetConfig } from '../mcp-sets/config';
 import type { AuthProvider, OAuthDiscoveryMetadata, ProtectedResourceMetadata } from './types';
 import {
   getMcpResourceUrl,
@@ -618,7 +619,11 @@ export class PlexusIdpProvider implements AuthProvider {
 
   private resourceMatchesMcpServer(resource: string, req: FastifyRequest): boolean {
     const serverName = getMcpServerNameFromResource(resource, req);
-    if (!serverName || !mcpProxyService.getMcpServerConfig(serverName)) return false;
+    if (
+      !serverName ||
+      (!mcpProxyService.getMcpServerConfig(serverName) && !getMcpSetConfig(serverName))
+    )
+      return false;
 
     const requestServerName = getMcpServerNameFromRequest(req);
     if (requestServerName && requestServerName !== serverName) return false;

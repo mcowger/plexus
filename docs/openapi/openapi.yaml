@@ -497,6 +497,14 @@ paths:
     $ref: paths/v0_management_mcp-servers_{serverName}_keys_{keyId}.yaml
   /v0/management/mcp-servers/{serverName}/keys/{keyId}/clear-cooldown:
     $ref: paths/v0_management_mcp-servers_{serverName}_keys_{keyId}_clear-cooldown.yaml
+  /v0/management/mcp-servers/{serverName}/tools:
+    $ref: paths/v0_management_mcp-servers_{serverName}_tools.yaml
+  /v0/management/mcp-sets:
+    $ref: paths/v0_management_mcp-sets.yaml
+  /v0/management/mcp-sets/{name}:
+    $ref: paths/v0_management_mcp-sets_{name}.yaml
+  /v0/management/mcp-sets/{name}/tools:
+    $ref: paths/v0_management_mcp-sets_{name}_tools.yaml
   /v0/management/quota-checker-types:
     $ref: paths/v0_management_quota-checker-types.yaml
   /v0/management/quota-checkers:

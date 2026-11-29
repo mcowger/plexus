@@ -1,4 +1,10 @@
 import type {
+  McpServerSetConfig,
+  McpServerToolsResponse,
+  McpSetToolsPreview,
+} from '@plexus/shared';
+
+import type {
   LocalMcpRuntimeStatus,
   McpLogRecord,
   McpOAuthClientRecord,
@@ -317,3 +323,76 @@ export const connectUpstreamOAuth = (
   });
 export const disconnectUpstreamOAuth = (name: string) =>
   upstreamOAuthRequest<void>(upstreamOAuthPath(name), { method: 'DELETE' });
+
+const MCP_SETS_PATH = '/v0/management/mcp-sets';
+
+interface McpSetApiIssue {
+  path?: (string | number)[];
+  message?: string;
+}
+
+/** Builds an Error from a failed set request; 400 validation issues are appended one per line. */
+async function mcpSetRequestError(res: Response, fallback: string): Promise<Error> {
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    details?: McpSetApiIssue[];
+  };
+  const lines = (Array.isArray(body.details) ? body.details : []).map((issue) =>
+    issue.path?.length ? `${issue.path.join('.')}: ${issue.message ?? ''}` : (issue.message ?? '')
+  );
+  return new Error([body.error || fallback, ...lines].join('\n'));
+}
+
+export const getMcpServerSets = async (): Promise<Record<string, McpServerSetConfig>> => {
+  const res = await fetchWithAuth(`${API_BASE}${MCP_SETS_PATH}`);
+  if (!res.ok) throw await mcpSetRequestError(res, 'Failed to fetch MCP server sets');
+  return res.json();
+};
+
+export const getMcpServerSet = async (
+  name: string
+): Promise<McpServerSetConfig & { name: string }> => {
+  const res = await fetchWithAuth(`${API_BASE}${MCP_SETS_PATH}/${encodeURIComponent(name)}`);
+  if (!res.ok) throw await mcpSetRequestError(res, 'Failed to fetch MCP server set');
+  return res.json();
+};
+
+export const saveMcpServerSet = async (
+  name: string,
+  config: McpServerSetConfig,
+  options: { create?: boolean } = {}
+): Promise<void> => {
+  const query = options.create ? '?create=true' : '';
+  const res = await fetchWithAuth(
+    `${API_BASE}${MCP_SETS_PATH}/${encodeURIComponent(name)}${query}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(config),
+    }
+  );
+  if (!res.ok) throw await mcpSetRequestError(res, 'Failed to save MCP server set');
+};
+
+export const deleteMcpServerSet = async (name: string): Promise<void> => {
+  const res = await fetchWithAuth(`${API_BASE}${MCP_SETS_PATH}/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) throw await mcpSetRequestError(res, 'Failed to delete MCP server set');
+};
+
+/** Tools a set would export, with per-member upstream errors. */
+export const getMcpServerSetTools = async (name: string): Promise<McpSetToolsPreview> => {
+  const res = await fetchWithAuth(`${API_BASE}${MCP_SETS_PATH}/${encodeURIComponent(name)}/tools`);
+  if (!res.ok) throw await mcpSetRequestError(res, 'Failed to fetch MCP set tools');
+  return res.json();
+};
+
+/** Upstream tools of one configured MCP server. Throws when the server cannot be reached. */
+export const getMcpServerTools = async (serverName: string): Promise<McpServerToolsResponse> => {
+  const res = await fetchWithAuth(
+    `${API_BASE}/v0/management/mcp-servers/${encodeURIComponent(serverName)}/tools`
+  );
+  if (!res.ok) throw await mcpSetRequestError(res, 'Failed to fetch MCP server tools');
+  return res.json();
+};

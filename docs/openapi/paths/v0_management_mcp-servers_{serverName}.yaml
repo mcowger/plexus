@@ -156,4 +156,15 @@ delete:
       description: Authentication required or invalid credentials.
     '404':
       description: MCP server not found.
+    '409':
+      description: >-
+        The server is a member of one or more MCP sets. Remove it from those
+        sets before deleting it.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
   operationId: deleteV0ManagementMcpserversByserverName

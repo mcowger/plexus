@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 
 import type {
   BackgroundExplorationConfig,
@@ -10,6 +10,7 @@ import type {
   KeyConfig,
   McpOAuthConfig,
   McpServerConfig,
+  McpServerSetConfig,
   ModelConfig,
   ProviderConfig,
   QuotaDefinition,
@@ -157,6 +158,8 @@ export class ConfigRepository {
     await this.db().delete(schema.apiKeys);
     await this.db().delete(schema.userQuotaDefinitions);
     await this.db().delete(schema.mcpKeys);
+    await this.db().delete(schema.mcpServerSetMembers);
+    await this.db().delete(schema.mcpServerSets);
     await this.db().delete(schema.mcpServers);
     await this.db().delete(schema.oauthCredentials);
     await this.db().delete(schema.systemSettings);
@@ -402,6 +405,111 @@ export class ConfigRepository {
   async deleteMcpServer(name: string): Promise<void> {
     const schema = this.schema();
     await this.db().delete(schema.mcpServers).where(eq(schema.mcpServers.name, name));
+  }
+
+  async getAllMcpServerSets(): Promise<Record<string, McpServerSetConfig>> {
+    const schema = this.schema();
+    const sets = await this.db().select().from(schema.mcpServerSets);
+    if (sets.length === 0) return {};
+
+    const memberRows = await this.db()
+      .select({
+        setId: schema.mcpServerSetMembers.setId,
+        serverName: schema.mcpServers.name,
+        prefix: schema.mcpServerSetMembers.prefix,
+        toolAllowlist: schema.mcpServerSetMembers.toolAllowlist,
+      })
+      .from(schema.mcpServerSetMembers)
+      .innerJoin(schema.mcpServers, eq(schema.mcpServerSetMembers.serverId, schema.mcpServers.id))
+      .orderBy(asc(schema.mcpServerSetMembers.position));
+
+    const membersBySet = new Map<number, McpServerSetConfig['members']>();
+    for (const row of memberRows) {
+      const members = membersBySet.get(row.setId) ?? [];
+      members.push({
+        server: row.serverName,
+        ...(row.prefix ? { prefix: row.prefix } : {}),
+        ...(row.toolAllowlist ? { tools: JSON.parse(row.toolAllowlist) as string[] } : {}),
+      });
+      membersBySet.set(row.setId, members);
+    }
+
+    const result: Record<string, McpServerSetConfig> = {};
+    for (const set of sets) {
+      result[set.name] = {
+        enabled: toBool(set.enabled),
+        ...(set.description ? { description: set.description } : {}),
+        members: membersBySet.get(set.id) ?? [],
+      };
+    }
+    return result;
+  }
+
+  async saveMcpServerSet(name: string, config: McpServerSetConfig): Promise<void> {
+    const schema = this.schema();
+    const timestamp = now();
+    const setFields = {
+      description: config.description ?? null,
+      enabled: fromBool(config.enabled),
+      updatedAt: timestamp,
+    };
+
+    // Set row, member rows and the server-name -> id map are written together so a
+    // failed member lookup leaves the previous set definition untouched.
+    const db = this.db();
+    await db.transaction(async (tx: typeof db) => {
+      const serverRows = await tx
+        .select({ id: schema.mcpServers.id, name: schema.mcpServers.name })
+        .from(schema.mcpServers);
+      const serverIds = new Map<string, number>(
+        serverRows.map((row: { id: number; name: string }) => [row.name, row.id])
+      );
+      const missing = config.members.filter((m) => !serverIds.has(m.server)).map((m) => m.server);
+      if (missing.length > 0) {
+        throw new Error(`MCP set "${name}" references unknown server(s): ${missing.join(', ')}`);
+      }
+
+      const existing = await tx
+        .select({ id: schema.mcpServerSets.id })
+        .from(schema.mcpServerSets)
+        .where(eq(schema.mcpServerSets.name, name))
+        .limit(1);
+
+      let setId: number;
+      if (existing.length > 0) {
+        setId = existing[0]!.id;
+        await tx
+          .update(schema.mcpServerSets)
+          .set(setFields)
+          .where(eq(schema.mcpServerSets.id, setId));
+      } else {
+        const inserted = await tx
+          .insert(schema.mcpServerSets)
+          .values({ name, ...setFields, createdAt: timestamp })
+          .returning({ id: schema.mcpServerSets.id });
+        setId = inserted[0]!.id;
+      }
+
+      await tx
+        .delete(schema.mcpServerSetMembers)
+        .where(eq(schema.mcpServerSetMembers.setId, setId));
+      if (config.members.length > 0) {
+        await tx.insert(schema.mcpServerSetMembers).values(
+          config.members.map((member, position) => ({
+            setId,
+            serverId: serverIds.get(member.server)!,
+            position,
+            prefix: member.prefix ?? null,
+            toolAllowlist: member.tools ? JSON.stringify(member.tools) : null,
+          }))
+        );
+      }
+    });
+  }
+
+  async deleteMcpServerSet(name: string): Promise<void> {
+    const schema = this.schema();
+    await this.db().delete(schema.mcpServerSets).where(eq(schema.mcpServerSets.name, name));
   }
 
   async getMcpServerKeys(name: string) {

@@ -6,6 +6,7 @@ import {
   CompactionConfigSchema,
   KeyConfigSchema,
   McpServerConfigSchema,
+  McpServerSetConfigSchema,
   ModelConfigSchema,
   normalizeKeyConfig,
   ProviderConfigSchema,
@@ -14,6 +15,11 @@ import { ConfigService } from '../../services/configuration/config-service';
 import { validateRawProviderSlug } from '../../services/dispatch/raw-passthrough';
 import { mcpProcessManager } from '../../services/mcp-local/mcp-process-manager';
 import { validateServerName } from '../../services/mcp-proxy/mcp-proxy-service';
+import {
+  closeMcpSetSessions,
+  listMcpServerTools,
+  previewMcpSetTools,
+} from '../../services/mcp-sets';
 import { OAuthAuthManager } from '../../services/oauth/oauth-auth-manager';
 import { DebugManager } from '../../services/observability/debug-manager';
 import { UsageStorageService } from '../../services/observability/usage-storage';
@@ -1140,6 +1146,12 @@ export async function registerConfigRoutes(
     }
 
     try {
+      const sets = await configService.getRepository().getAllMcpServerSets();
+      if (sets[serverName]) {
+        return reply
+          .code(409)
+          .send({ error: `'${serverName}' is already used as an MCP set name` });
+      }
       await configService.saveMcpServer(serverName, result.data);
       logger.debug(`MCP server '${serverName}' saved via API (PUT)`);
       return reply.send({ success: true, name: serverName });
@@ -1164,6 +1176,12 @@ export async function registerConfigRoutes(
     }
 
     try {
+      const sets = await configService.getRepository().getAllMcpServerSets();
+      if (sets[serverName]) {
+        return reply
+          .code(409)
+          .send({ error: `'${serverName}' is already used as an MCP set name` });
+      }
       const servers = await configService.getRepository().getAllMcpServers();
       const existing = servers[serverName];
       if (!existing) {
@@ -1193,6 +1211,15 @@ export async function registerConfigRoutes(
       if (!servers[serverName]) {
         return reply.code(404).send({ error: `MCP server '${serverName}' not found` });
       }
+      const sets = await configService.getRepository().getAllMcpServerSets();
+      const containing = Object.entries(sets)
+        .filter(([, set]) => set.members.some((member) => member.server === serverName))
+        .map(([setName]) => setName);
+      if (containing.length > 0) {
+        return reply.code(409).send({
+          error: `MCP server '${serverName}' is a member of set(s): ${containing.join(', ')}. Remove it from those sets first.`,
+        });
+      }
       await mcpProcessManager.deleteServer(serverName, () =>
         configService.deleteMcpServer(serverName)
       );
@@ -1211,6 +1238,113 @@ export async function registerConfigRoutes(
     const server = servers[serverName];
     if (!server) return reply.code(404).send({ error: `MCP server '${serverName}' not found` });
     return reply.send(mcpProcessManager.getStatus(serverName, server));
+  });
+
+  fastify.get('/v0/management/mcp-servers/:serverName/tools', async (request, reply) => {
+    const { serverName } = request.params as { serverName: string };
+    const servers = await configService.getRepository().getAllMcpServers();
+    if (!servers[serverName]) {
+      return reply.code(404).send({ error: `MCP server '${serverName}' not found` });
+    }
+    try {
+      const tools = await listMcpServerTools(serverName);
+      return reply.send({ tools });
+    } catch (e) {
+      logger.error(`Failed to list tools for MCP server '${serverName}'`, e);
+      return reply.code(502).send({ error: e instanceof Error ? e.message : String(e) });
+    }
+  });
+
+  // ─── MCP Server Sets ──────────────────────────────────────────────
+
+  fastify.get('/v0/management/mcp-sets', async (_request, reply) => {
+    try {
+      const sets = await configService.getRepository().getAllMcpServerSets();
+      return reply.send(sets);
+    } catch {
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
+  });
+
+  fastify.get('/v0/management/mcp-sets/:name', async (request, reply) => {
+    const { name } = request.params as { name: string };
+    try {
+      const sets = await configService.getRepository().getAllMcpServerSets();
+      const set = sets[name];
+      if (!set) return reply.code(404).send({ error: `MCP set '${name}' not found` });
+      return reply.send({ name, ...set });
+    } catch {
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
+  });
+
+  fastify.put('/v0/management/mcp-sets/:name', async (request, reply) => {
+    const { name } = request.params as { name: string };
+
+    if (!validateServerName(name)) {
+      return reply.code(400).send({
+        error:
+          'Invalid set name. Must be a non-reserved slug (lowercase letters, numbers, hyphens, underscores, 2-63 characters)',
+      });
+    }
+
+    const result = McpServerSetConfigSchema.safeParse(request.body);
+    if (!result.success) {
+      return reply.code(400).send({ error: 'Validation failed', details: result.error.issues });
+    }
+
+    try {
+      const servers = await configService.getRepository().getAllMcpServers();
+      if (servers[name]) {
+        return reply.code(409).send({ error: `'${name}' is already used as an MCP server name` });
+      }
+      const create = isRecord(request.query) && request.query.create === 'true';
+      if (create && (await configService.getRepository().getAllMcpServerSets())[name]) {
+        return reply.code(409).send({ error: `MCP server set '${name}' already exists` });
+      }
+      const memberNames = result.data.members.map((member) => member.server);
+      const unknown = memberNames.filter((server) => !servers[server]);
+      if (unknown.length > 0) {
+        return reply.code(400).send({ error: `Unknown MCP server(s): ${unknown.join(', ')}` });
+      }
+      if (new Set(memberNames).size !== memberNames.length) {
+        return reply.code(400).send({ error: 'Each MCP server may appear at most once in a set' });
+      }
+      await configService.saveMcpServerSet(name, result.data);
+      await closeMcpSetSessions(name);
+      logger.debug(`MCP set '${name}' saved via API (PUT)`);
+      return reply.send({ success: true, name });
+    } catch (e) {
+      logger.error(`Failed to save MCP set '${name}'`, e);
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
+  });
+
+  fastify.delete('/v0/management/mcp-sets/:name', async (request, reply) => {
+    const { name } = request.params as { name: string };
+    try {
+      const sets = await configService.getRepository().getAllMcpServerSets();
+      if (!sets[name]) return reply.code(404).send({ error: `MCP set '${name}' not found` });
+      await configService.deleteMcpServerSet(name);
+      await closeMcpSetSessions(name);
+      logger.debug(`MCP set '${name}' deleted via API`);
+      return reply.send({ success: true });
+    } catch (e) {
+      logger.error(`Failed to delete MCP set '${name}'`, e);
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
+  });
+
+  fastify.get('/v0/management/mcp-sets/:name/tools', async (request, reply) => {
+    const { name } = request.params as { name: string };
+    try {
+      const sets = await configService.getRepository().getAllMcpServerSets();
+      if (!sets[name]) return reply.code(404).send({ error: `MCP set '${name}' not found` });
+      return reply.send(await previewMcpSetTools(name));
+    } catch (e) {
+      logger.error(`Failed to preview tools for MCP set '${name}'`, e);
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
   });
 
   fastify.post('/v0/management/mcp-servers/:serverName/start', async (request, reply) => {

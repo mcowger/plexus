@@ -5561,6 +5561,21 @@
           },
           "404": {
             "description": "MCP server not found."
+          },
+          "409": {
+            "description": "The server is a member of one or more MCP sets. Remove it from those sets before deleting it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "operationId": "deleteV0ManagementMcpserversByserverName"
@@ -6414,6 +6429,341 @@
           }
         },
         "operationId": "postV0ManagementMcpServerKeyClearCooldown"
+      }
+    },
+    "/v0/management/mcp-servers/{serverName}/tools": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "serverName",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "Registered MCP server name."
+        }
+      ],
+      "get": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "List tools exposed by an MCP server (admin only)",
+        "description": "Connects to the upstream MCP server and returns the tools it advertises.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream tools.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerToolsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "MCP server not found."
+          },
+          "502": {
+            "description": "The upstream MCP server could not be reached or failed to list tools.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV0ManagementMcpServersByServerNameTools"
+      }
+    },
+    "/v0/management/mcp-sets": {
+      "get": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "List MCP server sets (admin only)",
+        "description": "Returns a map of all MCP server sets keyed by set name. A set combines tools\nfrom several configured MCP servers into one endpoint.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Set map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/McpServerSetConfig"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "getV0ManagementMcpsets"
+      }
+    },
+    "/v0/management/mcp-sets/{name}": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "MCP set name."
+        }
+      ],
+      "get": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "Get an MCP server set by name (admin only)",
+        "description": "Returns a single MCP server set.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MCP server set configuration.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/McpServerSetConfig"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "MCP set not found."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "getV0ManagementMcpsetsByName"
+      },
+      "put": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "Create or replace an MCP server set (admin only)",
+        "description": "Creates or replaces an MCP server set. Every member must reference an\nexisting MCP server.\n\n## Name constraints\n\n- Must be a non-reserved slug: lowercase letters, numbers, hyphens, and\n  underscores, 2–63 characters.\n- Must not be the name of a configured MCP server (409).\n\n## Create-only mode (`?create=true`)\n\nWith `create=true`, the request fails with 409 if a set with this name\nalready exists instead of replacing it.\n\n## Members\n\n- Each MCP server may appear at most once in `members`.\n- Tool prefixes must not be ambiguous with one another.\n\nSaving a set closes any open sessions for that set so the next request\nuses the new configuration.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "create",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "description": "When `true`, return 409 if a set with this name already exists.\n"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpServerSetConfig"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid set name, invalid body (`Validation failed` with `details`), unknown member server, or a server listed more than once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "409": {
+            "description": "The name is already used as an MCP server name, or `create=true` was requested and the set already exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "putV0ManagementMcpsetsByName"
+      },
+      "delete": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "Delete an MCP server set (admin only)",
+        "description": "Removes an MCP server set and closes its open sessions. The member MCP\nservers are not affected.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessTrue"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "MCP set not found."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "deleteV0ManagementMcpsetsByName"
+      }
+    },
+    "/v0/management/mcp-sets/{name}/tools": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string"
+          },
+          "description": "MCP set name."
+        }
+      ],
+      "get": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "Preview the tools exported by an MCP server set (admin only)",
+        "description": "Connects to each member server and returns the tools the set would export,\nusing each member's prefix and tool allowlist.\n\nMembers that cannot be reached are listed in `errors` rather than failing\nthe whole request. Allowlist entries that no longer exist upstream are\nlisted in `stale_allowlist`.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tool preview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSetToolsPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "MCP set not found."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "getV0ManagementMcpsetsByNameTools"
       }
     },
     "/v0/management/quota-checker-types": {
@@ -14779,6 +15129,162 @@
               "null"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "McpServerToolsResponse": {
+        "type": "object",
+        "required": [
+          "tools"
+        ],
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "McpServerSetConfig": {
+        "type": "object",
+        "required": [
+          "members"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "members": {
+            "type": "array",
+            "minItems": 1,
+            "description": "MCP servers combined into this set. Each server may appear once. Prefixes must not be ambiguous with one another.",
+            "items": {
+              "type": "object",
+              "required": [
+                "server"
+              ],
+              "properties": {
+                "server": {
+                  "type": "string",
+                  "description": "Name of a configured MCP server."
+                },
+                "prefix": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$",
+                  "description": "Tool name prefix. Exported tool names are `<prefix>_<upstream name>`. Defaults to the server name with hyphens replaced by underscores."
+                },
+                "tools": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "Upstream tool names exposed through the set. Omit to expose every tool from the server.",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "McpSetToolsPreview": {
+        "type": "object",
+        "required": [
+          "tools",
+          "errors",
+          "stale_allowlist"
+        ],
+        "properties": {
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "server",
+                "upstream_name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Prefixed, client-visible tool name."
+                },
+                "server": {
+                  "type": "string",
+                  "description": "Member server that provides the tool."
+                },
+                "upstream_name": {
+                  "type": "string",
+                  "description": "Tool name on the upstream MCP server."
+                },
+                "title": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "errors": {
+            "type": "array",
+            "description": "Members that could not be reached.",
+            "items": {
+              "type": "object",
+              "required": [
+                "server",
+                "error"
+              ],
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "stale_allowlist": {
+            "type": "array",
+            "description": "Allowlist entries that no longer exist upstream.",
+            "items": {
+              "type": "object",
+              "required": [
+                "server",
+                "tools"
+              ],
+              "properties": {
+                "server": {
+                  "type": "string"
+                },
+                "tools": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           }
         }
       },

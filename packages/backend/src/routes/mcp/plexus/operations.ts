@@ -267,10 +267,74 @@ export async function handleOperationsTool(
   }
 }
 
+export async function handleMcpSetTool(
+  input: ToolInput,
+  shimContext: ManagementShimContext
+): Promise<ToolResponse> {
+  switch (input.operation) {
+    case 'list': {
+      const sets = await callManagementRoute(shimContext, 'GET', '/v0/management/mcp-sets');
+      return successResponse(input.operation, mapRecordResponse(sets));
+    }
+    case 'get': {
+      const id = requireId(input, 'mcp_set');
+      const set = await callManagementRoute(
+        shimContext,
+        'GET',
+        `/v0/management/mcp-sets/${encodeURIComponent(id)}`
+      );
+      return successResponse(input.operation, { id, ...stripNamedId(set, 'name') });
+    }
+    case 'put':
+    case 'create':
+      return successResponse(
+        input.operation,
+        await callManagementRoute(
+          shimContext,
+          'PUT',
+          `/v0/management/mcp-sets/${encodeURIComponent(requireId(input, 'mcp_set'))}`,
+          input.body ?? {}
+        )
+      );
+    case 'delete':
+      return successResponse(
+        input.operation,
+        await callManagementRoute(
+          shimContext,
+          'DELETE',
+          `/v0/management/mcp-sets/${encodeURIComponent(requireId(input, 'mcp_set'))}`
+        )
+      );
+    case 'tools': {
+      const id = requireId(input, 'mcp_set');
+      return successResponse(
+        input.operation,
+        await callManagementRoute(
+          shimContext,
+          'GET',
+          `/v0/management/mcp-sets/${encodeURIComponent(id)}/tools`
+        )
+      );
+    }
+    default:
+      throw unsupportedOperation(input.operation, [
+        'list',
+        'get',
+        'put',
+        'create',
+        'delete',
+        'tools',
+      ]);
+  }
+}
+
 export async function handleMcpGatewayTool(
   input: ToolInput,
   shimContext: ManagementShimContext
 ): Promise<ToolResponse> {
+  if (input.category === 'set') {
+    return handleMcpSetTool(input, shimContext);
+  }
   switch (input.operation) {
     case 'servers_list':
     case 'list': {
@@ -333,6 +397,17 @@ export async function handleMcpGatewayTool(
         )
       );
     }
+    case 'tools': {
+      const id = requireId(input, 'mcp_gateway');
+      return successResponse(
+        input.operation,
+        await callManagementRoute(
+          shimContext,
+          'GET',
+          `/v0/management/mcp-servers/${encodeURIComponent(id)}/tools`
+        )
+      );
+    }
     case 'start':
     case 'stop':
     case 'restart': {
@@ -360,6 +435,7 @@ export async function handleMcpGatewayTool(
         'stop',
         'restart',
         'logs',
+        'tools',
       ]);
   }
 }

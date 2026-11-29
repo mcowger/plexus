@@ -37,6 +37,7 @@ beforeEach(() => {
       getAlias: mock(async (slug: string) => state.aliases.get(slug) ?? null),
       getAllKeys: mock(async () => Object.fromEntries(state.keys.entries())),
       getAllMcpServers: mock(async () => Object.fromEntries(state.mcpServers.entries())),
+      getAllMcpServerSets: mock(async () => ({})),
       getAllUserQuotas: mock(async () => Object.fromEntries(state.quotas.entries())),
     }),
     saveProvider: mock(async (slug: string, provider: Record<string, unknown>) => {
