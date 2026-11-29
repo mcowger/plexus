@@ -17,7 +17,7 @@ Common workflows:
 - Inspect or update inference keys with plexus_key list, get, put, update, or delete; normal responses redact secrets.
 - Check upstream quota state with plexus_quota_checker types, list, or get.
 - Inspect or update user quota definitions with plexus_quota list, get, put, update, or delete; check or repair a key's quota usage with plexus_quota status, clear, or recompute.
-- Review or update MCP gateway configuration with plexus_mcp_gateway servers_list, get, put, update, or delete.
+- Review or update MCP gateway configuration with plexus_mcp_gateway servers_list, get, put, update, or delete; list upstream tools with tools. Inspect or update MCP server sets with plexus_mcp_gateway category "set" and list, get, put, create, delete, or tools.
 - Inspect general settings with plexus_settings get and a category.
 - Inspect recent system logs with plexus_system_logs recent.
 - Inspect or change the runtime logging level with plexus_system_logs level, set_level, or reset_level.
@@ -141,7 +141,7 @@ export function getToolDescription(toolName: string) {
     case 'plexus_debug':
       return 'Review and manage debug tracing. Operations: state, update, logs, get_log, delete_log, delete_all_logs. Debug capture targets are in-memory and inclusive: update body may include enabled, keys, aliases, and providers; a request is captured when any enabled dimension matches.';
     case 'plexus_mcp_gateway':
-      return 'Inspect and manage Plexus upstream MCP gateway configuration. Operations: servers_list, list, get, put, create, update, delete, status, start, stop, restart, logs. update merges nested objects and a null field clears it; array fields replace.';
+      return 'Inspect and manage Plexus upstream MCP gateway configuration. Operations: servers_list, list, get, put, create, update, delete, status, start, stop, restart, logs, tools. update merges nested objects and a null field clears it; array fields replace. With category "set", operations list, get, put, create, delete, and tools manage MCP server sets: a set re-exports the tools, prompts, and resources of its member servers as one MCP server at /mcp/<setName>. Set body is { enabled, description?, members: [{ server, prefix?, tools? }] }; tools is an allowlist of upstream tool names and applies to tools only.';
     case 'plexus_settings':
       return 'Inspect Plexus settings by category. Initial operations: get.';
     case 'plexus_system_logs':

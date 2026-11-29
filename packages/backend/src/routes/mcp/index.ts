@@ -10,6 +10,7 @@ import {
 } from '../../services/mcp-oauth/url';
 import * as mcpProxyService from '../../services/mcp-proxy/mcp-proxy-service';
 import { McpUsageStorageService } from '../../services/mcp-proxy/mcp-usage-storage';
+import { getMcpSetConfig, handleMcpSetRequest } from '../../services/mcp-sets';
 import { gracefulShutdown } from '../../services/runtime/graceful-shutdown';
 import { attachPlexusApiKeyAuth, isRequestIpAllowed, validatePlexusApiKey } from '../../utils/auth';
 import { getClientIp } from '../../utils/ip';
@@ -224,6 +225,30 @@ async function streamUpstreamResponse(
   }
 }
 
+// Sets share the /mcp/:name URL space; a configured server of the same name wins.
+function isMcpSetRequest(serverName: string): boolean {
+  return !mcpProxyService.getMcpServerConfig(serverName) && getMcpSetConfig(serverName) !== null;
+}
+
+function serveMcpSet(
+  setName: string,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  mcpUsageStorage: McpUsageStorageService
+) {
+  return handleMcpSetRequest(
+    setName,
+    request,
+    reply,
+    {
+      api_key: (request as any).keyName ?? null,
+      attribution: (request as any).attribution || null,
+      source_ip: getClientIp(request),
+    },
+    mcpUsageStorage
+  );
+}
+
 export async function registerMcpRoutes(
   fastify: FastifyInstance,
   mcpUsageStorage: McpUsageStorageService
@@ -246,7 +271,10 @@ export async function registerMcpRoutes(
     const provider = getMcpAuthProvider();
     if (!provider) return oauthUnavailableReply(reply);
     const serverName = getMcpServerNameFromRequest(request);
-    if (!serverName || !mcpProxyService.getMcpServerConfig(serverName)) {
+    if (
+      !serverName ||
+      (!mcpProxyService.getMcpServerConfig(serverName) && !getMcpSetConfig(serverName))
+    ) {
       return reply.code(404).send({
         error: {
           message: 'MCP server not found or disabled',
@@ -341,7 +369,7 @@ export async function registerMcpRoutes(
 
       const serverConfig = mcpProxyService.getMcpServerConfig(serverName);
 
-      if (!serverConfig) {
+      if (!serverConfig && !getMcpSetConfig(serverName)) {
         reply.code(404).send({
           error: {
             message: `MCP server '${serverName}' not found or disabled`,
@@ -357,6 +385,8 @@ export async function registerMcpRoutes(
       '/mcp/:name',
       async (request: FastifyRequest<{ Params: { name: string } }>, reply: FastifyReply) => {
         const { name: serverName } = request.params;
+        if (isMcpSetRequest(serverName))
+          return serveMcpSet(serverName, request, reply, mcpUsageStorage);
         const startTime = Date.now();
         const requestId = crypto.randomUUID();
         const method = 'POST';
@@ -457,6 +487,8 @@ export async function registerMcpRoutes(
         reply: FastifyReply
       ) => {
         const { name: serverName } = request.params;
+        if (isMcpSetRequest(serverName))
+          return serveMcpSet(serverName, request, reply, mcpUsageStorage);
         const query = request.query as Record<string, string>;
         const startTime = Date.now();
         const requestId = crypto.randomUUID();
@@ -542,6 +574,8 @@ export async function registerMcpRoutes(
       '/mcp/:name',
       async (request: FastifyRequest<{ Params: { name: string } }>, reply: FastifyReply) => {
         const { name: serverName } = request.params;
+        if (isMcpSetRequest(serverName))
+          return serveMcpSet(serverName, request, reply, mcpUsageStorage);
         const startTime = Date.now();
         const requestId = crypto.randomUUID();
         const method = 'DELETE';

@@ -46,6 +46,7 @@ export * from './sqlite/mcp-servers';
 export * from './sqlite/mcp-upstream-oauth';
 export * from './sqlite/mcp-oauth';
 export * from './sqlite/mcp-keys';
+export * from './sqlite/mcp-server-sets';
 export * from './sqlite/system-settings';
 export * from './sqlite/oauth-credentials';
 export * from './sqlite/pi-ai-custom-providers';
@@ -78,6 +79,10 @@ export {
   mcpOauthTokens as pgMcpOauthTokens,
 } from './postgres/mcp-oauth';
 export { mcpKeys as pgMcpKeys } from './postgres/mcp-keys';
+export {
+  mcpServerSets as pgMcpServerSets,
+  mcpServerSetMembers as pgMcpServerSetMembers,
+} from './postgres/mcp-server-sets';
 export { systemSettings as pgSystemSettings } from './postgres/system-settings';
 export { oauthCredentials as pgOauthCredentials } from './postgres/oauth-credentials';
 export { piAiCustomProviders as pgPiAiCustomProviders } from './postgres/pi-ai-custom-providers';

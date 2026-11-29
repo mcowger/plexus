@@ -368,6 +368,141 @@ export function extractToolName(body: unknown): string | null {
   return typeof name === 'string' ? name : null;
 }
 
+class McpUpstreamError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * Sends `request` to a configured MCP server with that server's credentials (OAuth token,
+ * or rotated API keys with cooldowns). Client credentials are never forwarded. Failures
+ * before the upstream answers throw McpUpstreamError; network errors propagate.
+ */
+export async function fetchUpstreamMcp(serverName: string, request: Request): Promise<Response> {
+  const serverConfig = getMcpServerConfig(serverName);
+  if (!serverConfig) {
+    throw new McpUpstreamError(404, `MCP server '${serverName}' not found or disabled`);
+  }
+
+  if (serverConfig.mode === 'local_http') {
+    try {
+      await mcpProcessManager.ensureRunning(serverName, serverConfig, async () => {
+        const currentServers = await ConfigService.getInstance().getRepository().getAllMcpServers();
+        return currentServers[serverName];
+      });
+    } catch (error) {
+      logger.error(`[mcp-proxy:${serverName}] local MCP server failed to start`, error);
+      throw new McpUpstreamError(
+        502,
+        (error as Error).message || 'Local MCP server failed to start'
+      );
+    }
+  }
+
+  const upstreamUrl = getEffectiveUpstreamUrl(serverConfig);
+  const isRemote = serverConfig.mode !== 'local_http';
+  const usesOAuth = isRemote && serverConfig.oauth !== undefined;
+  const staticHeaders = serverConfig.headers || {};
+
+  logger.silly(`Final URL: ${request.url}`);
+
+  const filteredClientHeaders = filterHopByHopHeaders(
+    Object.fromEntries(request.headers.entries())
+  );
+  delete filteredClientHeaders['host'];
+
+  // Downstream credentials authenticate to Plexus, not the upstream server.
+  const clientAuthFiltered = filterClientAuthHeaders(filteredClientHeaders);
+
+  const upstreamHeaders = mergeUpstreamHeaders(clientAuthFiltered, staticHeaders);
+  if (usesOAuth) {
+    for (const name of Object.keys(upstreamHeaders)) {
+      const lower = name.toLowerCase();
+      if (CLIENT_AUTH_HEADERS.has(lower) || Object.hasOwn(OAUTH_PROXY_AUTH_HEADERS, lower)) {
+        delete upstreamHeaders[name];
+      }
+    }
+  }
+
+  const requestBody = await request.text();
+  let accessToken: string | null = null;
+  if (usesOAuth) {
+    try {
+      accessToken = await getUpstreamMcpAccessToken(serverName, upstreamUrl);
+    } catch {
+      throw new McpUpstreamError(502, 'Could not refresh upstream MCP credentials');
+    }
+    if (!accessToken) {
+      throw new McpUpstreamError(502, 'Upstream MCP server needs an admin to connect');
+    }
+  }
+  const keyConfig = isRemote && !usesOAuth ? await getActiveMcpKeys(serverName) : null;
+  const keys = keyConfig?.keys ?? [];
+  const attempts = Math.max(keys.length, 1);
+  let response: Response | undefined;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const key = selectMcpKeyRoundRobin(keyConfig?.server.id ?? 0, keys);
+    let requestHeaders = accessToken
+      ? { ...upstreamHeaders, Authorization: `Bearer ${accessToken}` }
+      : injectMcpKeyAuth(upstreamHeaders, keyConfig?.server.authScheme ?? null, key?.key);
+
+    const hasContentType = Object.keys(requestHeaders).some(
+      (k) => k.toLowerCase() === 'content-type'
+    );
+    if (requestBody && !hasContentType) {
+      requestHeaders = { ...requestHeaders, 'content-type': 'application/json' };
+    }
+
+    const redactedHeaders = redactSensitiveHeaders(requestHeaders);
+    if (keyConfig?.server.authScheme && key) {
+      const headerToRedact =
+        keyConfig.server.authScheme.toLowerCase() === 'bearer'
+          ? 'Authorization'
+          : keyConfig.server.authScheme;
+      redactedHeaders[headerToRedact] = '[REDACTED]';
+    }
+    logger.silly(`Upstream headers: ${JSON.stringify(redactedHeaders)}`);
+    logger.silly(`Request body: ${requestBody}`);
+    logger.silly(`Starting fetch to ${request.url} with method ${request.method}`);
+    response = await fetch(request.url, {
+      method: request.method,
+      headers: requestHeaders,
+      body: requestBody || undefined,
+      signal: request.signal,
+      ...(usesOAuth && { redirect: 'manual' }),
+    });
+
+    if ((response.status !== 429 && response.status !== 402) || !key || !keyConfig) break;
+
+    const cooldownMs =
+      response.status === 429
+        ? keyConfig.server.rateLimitCooldownMs
+        : keyConfig.server.quotaCooldownMs;
+    await cooldownMcpKey(key.id, cooldownMs);
+    if (attempt === attempts - 1) break;
+    await response.body?.cancel();
+  }
+
+  if (!response) throw new Error('MCP upstream request was not attempted');
+  if (accessToken && response.status === 401) {
+    await response.body?.cancel();
+    await markUpstreamMcpTokenRejected(serverName, accessToken).catch(() => {
+      logger.warn(`[mcp-proxy:${serverName}] could not invalidate a rejected upstream token`);
+    });
+    throw new McpUpstreamError(502, 'Upstream MCP server rejected its OAuth token');
+  }
+  if (usesOAuth && UPSTREAM_REDIRECT_STATUSES.has(response.status)) {
+    await response.body?.cancel();
+    throw new McpUpstreamError(502, 'OAuth upstream MCP server redirected the request');
+  }
+  return response;
+}
+
 export async function proxyMcpRequest(
   serverName: string,
   method: 'POST' | 'GET' | 'DELETE',
@@ -391,49 +526,11 @@ export async function proxyMcpRequest(
     };
   }
 
-  if (serverConfig.mode === 'local_http') {
-    try {
-      await mcpProcessManager.ensureRunning(serverName, serverConfig, async () => {
-        const currentServers = await ConfigService.getInstance().getRepository().getAllMcpServers();
-        return currentServers[serverName];
-      });
-    } catch (error) {
-      logger.error(`[mcp-proxy:${serverName}] local MCP server failed to start`, error);
-      return {
-        status: 502,
-        headers: {},
-        error: (error as Error).message || 'Local MCP server failed to start',
-      };
-    }
-  }
-
   const upstreamUrl = getEffectiveUpstreamUrl(serverConfig);
-  const isRemote = serverConfig.mode !== 'local_http';
-  const usesOAuth = isRemote && serverConfig.oauth !== undefined;
-  const staticHeaders = serverConfig.headers || {};
+  const usesOAuth = serverConfig.mode !== 'local_http' && serverConfig.oauth !== undefined;
   logger.debug('[mcp-proxy:' + serverName + '] proxying ' + method + ' request to ' + upstreamUrl);
 
-  logger.silly(`Server config: ${JSON.stringify({ upstreamUrl, staticHeaders })}`);
-
-  const filteredClientHeaders = filterHopByHopHeaders(clientHeaders);
-
-  delete filteredClientHeaders['host'];
-
-  // Downstream credentials authenticate to Plexus, not the upstream server.
-  const clientAuthFiltered = filterClientAuthHeaders(filteredClientHeaders);
-
-  const upstreamHeaders = mergeUpstreamHeaders(clientAuthFiltered, staticHeaders);
-  if (usesOAuth) {
-    for (const name of Object.keys(upstreamHeaders)) {
-      const lower = name.toLowerCase();
-      if (CLIENT_AUTH_HEADERS.has(lower) || Object.hasOwn(OAUTH_PROXY_AUTH_HEADERS, lower)) {
-        delete upstreamHeaders[name];
-      }
-    }
-  }
-
   let url = upstreamUrl;
-
   if (query && Object.keys(query).length > 0) {
     const params = new URLSearchParams();
     for (const [name, value] of Object.entries(query)) {
@@ -447,89 +544,25 @@ export async function proxyMcpRequest(
     }
   }
 
-  logger.silly(`Final URL: ${url}`);
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(clientHeaders)) {
+    if (value === undefined) continue;
+    for (const item of Array.isArray(value) ? value : [value]) headers.append(name, item);
+  }
+  const requestBody =
+    method === 'POST' && body
+      ? typeof body === 'string'
+        ? body
+        : JSON.stringify(body)
+      : undefined;
+  if (requestBody && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  const toolsListRequested = requestsToolsList(body);
 
   try {
-    let requestBody = '';
-    if (method === 'POST' && body) {
-      requestBody = typeof body === 'string' ? body : JSON.stringify(body);
-    }
-
-    const toolsListRequested = requestsToolsList(body);
-    let accessToken: string | null = null;
-    if (usesOAuth) {
-      try {
-        accessToken = await getUpstreamMcpAccessToken(serverName, upstreamUrl);
-      } catch {
-        return { status: 502, headers: {}, error: 'Could not refresh upstream MCP credentials' };
-      }
-      if (!accessToken) {
-        return { status: 502, headers: {}, error: 'Upstream MCP server needs an admin to connect' };
-      }
-    }
-    const keyConfig = isRemote && !usesOAuth ? await getActiveMcpKeys(serverName) : null;
-    const keys = keyConfig?.keys ?? [];
-    const attempts = Math.max(keys.length, 1);
-    let response: Response | undefined;
-
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      const key = selectMcpKeyRoundRobin(keyConfig?.server.id ?? 0, keys);
-      let requestHeaders = accessToken
-        ? { ...upstreamHeaders, Authorization: `Bearer ${accessToken}` }
-        : injectMcpKeyAuth(upstreamHeaders, keyConfig?.server.authScheme ?? null, key?.key);
-
-      const hasContentType = Object.keys(requestHeaders).some(
-        (k) => k.toLowerCase() === 'content-type'
-      );
-      if (requestBody && !hasContentType) {
-        requestHeaders = { ...requestHeaders, 'content-type': 'application/json' };
-      }
-
-      const redactedHeaders = redactSensitiveHeaders(requestHeaders);
-      if (keyConfig?.server.authScheme && key) {
-        const headerToRedact =
-          keyConfig.server.authScheme.toLowerCase() === 'bearer'
-            ? 'Authorization'
-            : keyConfig.server.authScheme;
-        redactedHeaders[headerToRedact] = '[REDACTED]';
-      }
-      logger.silly(`Upstream headers: ${JSON.stringify(redactedHeaders)}`);
-      logger.silly(`Request body: ${requestBody}`);
-      logger.silly(`Starting fetch to ${url} with method ${method}`);
-      response = await fetch(url, {
-        method,
-        headers: requestHeaders,
-        body: requestBody || undefined,
-        ...(usesOAuth && { redirect: 'manual' }),
-      });
-
-      if ((response.status !== 429 && response.status !== 402) || !key || !keyConfig) break;
-
-      const cooldownMs =
-        response.status === 429
-          ? keyConfig.server.rateLimitCooldownMs
-          : keyConfig.server.quotaCooldownMs;
-      await cooldownMcpKey(key.id, cooldownMs);
-      if (attempt === attempts - 1) break;
-      await response.body?.cancel();
-    }
-
-    if (!response) throw new Error('MCP upstream request was not attempted');
-    if (accessToken && response.status === 401) {
-      await response.body?.cancel();
-      await markUpstreamMcpTokenRejected(serverName, accessToken).catch(() => {
-        logger.warn(`[mcp-proxy:${serverName}] could not invalidate a rejected upstream token`);
-      });
-      return { status: 502, headers: {}, error: 'Upstream MCP server rejected its OAuth token' };
-    }
-    if (usesOAuth && UPSTREAM_REDIRECT_STATUSES.has(response.status)) {
-      await response.body?.cancel();
-      return {
-        status: 502,
-        headers: {},
-        error: 'OAuth upstream MCP server redirected the request',
-      };
-    }
+    const response = await fetchUpstreamMcp(
+      serverName,
+      new Request(url, { method, headers, body: requestBody })
+    );
     logger.debug(
       '[mcp-proxy:' + serverName + '] upstream fetch completed with status ' + response.status
     );
@@ -602,6 +635,10 @@ export async function proxyMcpRequest(
       body: parsedBody,
     };
   } catch (error) {
+    if (error instanceof McpUpstreamError) {
+      return { status: error.status, headers: {}, error: error.message };
+    }
+
     const err = error as Error;
     logger.error(`Error proxying request to ${serverName}:`, err);
     logger.error(`Error name: ${err.name}`);

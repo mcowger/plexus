@@ -15,6 +15,7 @@ export const mcpRequestUsage = pgTable(
     toolName: text('tool_name'),
     apiKey: text('api_key'),
     attribution: text('attribution'),
+    setName: text('set_name'),
     sourceIp: text('source_ip'),
     responseStatus: integer('response_status'),
     isStreamed: integer('is_streamed').notNull().default(0),
@@ -25,6 +26,7 @@ export const mcpRequestUsage = pgTable(
   (table) => ({
     serverNameIdx: index('idx_mcp_request_usage_server_name').on(table.serverName),
     createdAtIdx: index('idx_mcp_request_usage_created_at').on(table.createdAt),
+    setNameIdx: index('idx_mcp_request_usage_set_name').on(table.setName),
   })
 );
 

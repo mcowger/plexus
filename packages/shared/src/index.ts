@@ -47,17 +47,30 @@ export type {
 } from './provider-presets';
 
 export {
+  getMcpSetMemberPrefix,
   getMcpUpstreamOAuthCallbackUrl,
   isMcpOAuthTransport,
   MCP_LOOPBACK_HOSTNAMES,
   MCP_UI_PATH,
+  mcpSetPrefixesConflict,
   parseMcpOAuthUrl,
   LocalHttpMcpServerConfigSchema,
   McpKeyCreateSchema,
   McpKeySchema,
   McpServerConfigSchema,
+  McpServerSetConfigSchema,
+  McpServerSetMemberSchema,
   McpServerSettingsSchema,
   RemoteHttpMcpServerConfigSchema,
   MCP_UPSTREAM_OAUTH_CALLBACK_PATH,
 } from './mcp';
-export type { McpKey, McpKeyCreate, McpServerConfig } from './mcp';
+export type {
+  McpKey,
+  McpKeyCreate,
+  McpServerConfig,
+  McpServerSetConfig,
+  McpServerSetMember,
+  McpServerToolsResponse,
+  McpSetTool,
+  McpSetToolsPreview,
+} from './mcp';

@@ -1,0 +1,56 @@
+type: object
+required:
+  - tools
+  - errors
+  - stale_allowlist
+properties:
+  tools:
+    type: array
+    items:
+      type: object
+      required:
+        - name
+        - server
+        - upstream_name
+      properties:
+        name:
+          type: string
+          description: Prefixed, client-visible tool name.
+        server:
+          type: string
+          description: Member server that provides the tool.
+        upstream_name:
+          type: string
+          description: Tool name on the upstream MCP server.
+        title:
+          type: string
+        description:
+          type: string
+  errors:
+    type: array
+    description: Members that could not be reached.
+    items:
+      type: object
+      required:
+        - server
+        - error
+      properties:
+        server:
+          type: string
+        error:
+          type: string
+  stale_allowlist:
+    type: array
+    description: Allowlist entries that no longer exist upstream.
+    items:
+      type: object
+      required:
+        - server
+        - tools
+      properties:
+        server:
+          type: string
+        tools:
+          type: array
+          items:
+            type: string

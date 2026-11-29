@@ -17,6 +17,21 @@ The MCP Gateway requires an inference API key passed as a Bearer token or in the
 - Invalid key → 401
 - Valid key with route access → proxied to the upstream MCP server
 
+### MCP Server Sets (`/mcp/<setName>`)
+
+A set re-exports several configured MCP servers as one MCP server. Each member names a configured server and an optional `prefix` (defaults to the server name with `-` replaced by `_`). Set members are managed via `/v0/management/mcp-sets*`, and they use the same inference API key checks as the gateway.
+
+- `tools/list` merges every enabled member's tools, following all pages. Each tool is exported as `<prefix>_<upstream name>`.
+- A member may set `tools` to an allowlist of upstream tool names. Only those tools are listed or callable.
+- Prompts and resources are merged the same way; resource URIs are not prefixed.
+- A member that fails to connect or list is skipped and logged as a warning. The rest of the set still serves.
+- Prefixes that would make an exported name ambiguous across members are rejected when the set is saved.
+- Sessions are stateful and held in memory, so sets work on a single Plexus process only. A session is bound to the API key that created it, and is closed on `DELETE`, when its set is saved or deleted, or after 30 idle minutes. A session with an open event stream is not idle.
+- Every upstream call made for a set is logged with `server_name` set to the member and `set_name` set to the set.
+- Sampling, elicitation and roots requests from a member are forwarded to the client when the client declared the capability. They ride the stream of the tool call that triggered them.
+- Editing or deleting a member server does not reconnect sessions that are already open. The credentials and static headers of an open session follow the new config, but its upstream URL is the one it connected with. Reconnect the client, or save the set, to pick up a changed `upstream_url`.
+- A server that belongs to a set cannot be deleted until it is removed from the set.
+
 ### Plexus Management MCP (`/mcp/plexus`)
 
 The management MCP requires the admin key. Send it in either location:

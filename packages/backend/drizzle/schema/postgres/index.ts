@@ -21,6 +21,7 @@ export * from './mcp-servers';
 export * from './mcp-upstream-oauth';
 export * from './mcp-oauth';
 export * from './mcp-keys';
+export * from './mcp-server-sets';
 export * from './system-settings';
 export * from './oauth-credentials';
 export * from './pi-ai-custom-providers';

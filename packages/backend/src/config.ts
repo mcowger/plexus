@@ -1,6 +1,7 @@
 import {
   isOAuthPlaceholderUrl,
   McpServerConfigSchema,
+  McpServerSetConfigSchema,
   PiAiQuirksSchema,
   ProviderCacheKeyInjectionSchema,
   ResponsesExtensionSchema,
@@ -943,7 +944,11 @@ const QuotaConfigSchema = z.object({
   options: z.record(z.string(), z.any()).default({}),
 });
 
-export { isOAuthPlaceholderUrl, McpServerConfigSchema } from '@plexus/shared';
+export {
+  isOAuthPlaceholderUrl,
+  McpServerConfigSchema,
+  McpServerSetConfigSchema,
+} from '@plexus/shared';
 
 const CooldownPolicySchema = z.object({
   initialMinutes: z.number().min(0.1).default(2),
@@ -996,6 +1001,7 @@ const RawPlexusConfigSchema = z
     backgroundExploration: BackgroundExplorationConfigSchema.optional(),
     mcpOAuth: McpOAuthConfigSchema.optional(),
     mcp_servers: z.record(z.string(), McpServerConfigSchema).optional(),
+    mcp_server_sets: z.record(z.string(), McpServerSetConfigSchema).optional(),
     user_quotas: z.record(z.string(), QuotaDefinitionSchema).optional(),
     // Applied to keys with NO quotas assigned (`quotas` absent/empty). Non-stacking:
     // a key either uses its own `quotas` or falls back to this list, never both.
@@ -1024,6 +1030,7 @@ export type PlexusConfig = z.infer<typeof RawPlexusConfigSchema> & {
   stall?: StallConfigType;
   quotas: QuotaConfig[];
   mcpServers?: Record<string, McpServerConfig>;
+  mcpServerSets?: Record<string, McpServerSetConfig>;
   mcpOAuth?: McpOAuthConfig;
   // Immediate-peer IPs/CIDRs whose forwarding headers are trusted when
   // resolving the client IP. Semantics:
@@ -1051,6 +1058,7 @@ export type SelectorType = z.infer<typeof SelectorTypeSchema>;
 export type QuotaConfig = z.infer<typeof QuotaConfigSchema>;
 export type QuotaDefinition = z.infer<typeof QuotaDefinitionSchema>;
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
+export type McpServerSetConfig = z.infer<typeof McpServerSetConfigSchema>;
 
 /**
  * Extract supported API types from the provider configuration.
@@ -1185,6 +1193,7 @@ function hydrateConfig(config: z.infer<typeof RawPlexusConfigSchema>): PlexusCon
     cooldown: CooldownPolicySchema.parse(config.cooldown ?? {}),
     quotas: buildProviderQuotaConfigs(config),
     mcpServers: config.mcp_servers,
+    mcpServerSets: config.mcp_server_sets,
   };
 }
 

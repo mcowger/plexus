@@ -1,0 +1,17 @@
+type: object
+required:
+  - tools
+properties:
+  tools:
+    type: array
+    items:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        title:
+          type: string
+        description:
+          type: string

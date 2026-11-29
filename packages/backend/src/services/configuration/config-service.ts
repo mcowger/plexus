@@ -8,6 +8,7 @@ import type {
   FailoverPolicy,
   KeyConfig,
   McpServerConfig,
+  McpServerSetConfig,
   ModelConfig,
   PlexusConfig,
   ProviderConfig,
@@ -320,6 +321,20 @@ export class ConfigService {
     this.rebuildCache();
   }
 
+  // ─── MCP Server Set CRUD ─────────────────────────────────────────
+
+  async saveMcpServerSet(name: string, config: McpServerSetConfig): Promise<void> {
+    await this.repo.saveMcpServerSet(name, config);
+    this.pendingWrites++;
+    this.rebuildCache();
+  }
+
+  async deleteMcpServerSet(name: string): Promise<void> {
+    await this.repo.deleteMcpServerSet(name);
+    this.pendingWrites++;
+    this.rebuildCache();
+  }
+
   // ─── Settings ─────────────────────────────────────────────────────
 
   async setSetting(key: string, value: unknown): Promise<void> {
@@ -427,6 +442,7 @@ export class ConfigService {
     const userQuotas = await this.repo.getAllUserQuotas();
     const mcpServers = await this.repo.getAllMcpServers();
     const mcpKeys = await this.repo.getAllMcpKeys();
+    const mcpServerSets = await this.repo.getAllMcpServerSets();
     const settings = await this.repo.getAllSettings();
     const oauthProviders = await this.repo.getAllOAuthProviders();
 
@@ -437,6 +453,7 @@ export class ConfigService {
       user_quotas: userQuotas,
       mcp_servers: mcpServers,
       mcp_keys: mcpKeys,
+      mcp_server_sets: mcpServerSets,
       settings,
       oauth_providers: oauthProviders,
     };
@@ -534,6 +551,7 @@ export class ConfigService {
     const keys = await this.repo.getAllKeys();
     const userQuotas = await this.repo.getAllUserQuotas();
     const mcpServers = await this.repo.getAllMcpServers();
+    const mcpServerSets = await this.repo.getAllMcpServerSets();
     const failover = await this.repo.getFailoverPolicy();
     const cooldown = await this.repo.getCooldownPolicy();
     const backgroundExploration = await this.repo.getBackgroundExplorationConfig();
@@ -565,6 +583,8 @@ export class ConfigService {
       quotas,
       mcpServers: Object.keys(mcpServers).length > 0 ? mcpServers : undefined,
       mcp_servers: Object.keys(mcpServers).length > 0 ? mcpServers : undefined,
+      mcpServerSets: Object.keys(mcpServerSets).length > 0 ? mcpServerSets : undefined,
+      mcp_server_sets: Object.keys(mcpServerSets).length > 0 ? mcpServerSets : undefined,
       user_quotas: Object.keys(userQuotas).length > 0 ? userQuotas : undefined,
     };
 

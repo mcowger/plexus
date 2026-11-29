@@ -1,0 +1,25 @@
+get:
+  tags:
+    - Management — Config
+  summary: List MCP server sets (admin only)
+  description: |
+    Returns a map of all MCP server sets keyed by set name. A set combines tools
+    from several configured MCP servers into one endpoint.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Set map.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties:
+              $ref: ../components/schemas/McpServerSetConfig.yaml
+    '401':
+      description: Authentication required or invalid credentials.
+    '500':
+      description: Internal server error.
+  operationId: getV0ManagementMcpsets

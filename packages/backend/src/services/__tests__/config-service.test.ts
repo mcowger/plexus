@@ -36,6 +36,7 @@ function createMockRepo() {
     getAllKeys: mock(() => Promise.resolve({})),
     getAllUserQuotas: mock(() => Promise.resolve({})),
     getAllMcpServers: mock(() => Promise.resolve({})),
+    getAllMcpServerSets: mock(() => Promise.resolve({})),
     getFailoverPolicy: mock(() => Promise.resolve({ enabled: false })),
     getCooldownPolicy: mock(() => Promise.resolve({ enabled: false })),
     getBackgroundExplorationConfig: mock(() => Promise.resolve({ enabled: false })),

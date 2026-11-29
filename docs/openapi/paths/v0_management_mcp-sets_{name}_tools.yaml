@@ -1,0 +1,36 @@
+parameters:
+  - in: path
+    name: name
+    required: true
+    schema:
+      type: string
+    description: MCP set name.
+get:
+  tags:
+    - Management — Config
+  summary: Preview the tools exported by an MCP server set (admin only)
+  description: |
+    Connects to each member server and returns the tools the set would export,
+    using each member's prefix and tool allowlist.
+
+    Members that cannot be reached are listed in `errors` rather than failing
+    the whole request. Allowlist entries that no longer exist upstream are
+    listed in `stale_allowlist`.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Tool preview.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/McpSetToolsPreview.yaml
+    '401':
+      description: Authentication required or invalid credentials.
+    '404':
+      description: MCP set not found.
+    '500':
+      description: Internal server error.
+  operationId: getV0ManagementMcpsetsByNameTools

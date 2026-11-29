@@ -17,6 +17,7 @@
 
 import { parse as parseCsvSync } from 'csv-parse/sync';
 
+import type { McpServerSetConfig } from '../../config';
 import { getCurrentDialect, getDatabase, getSchema } from '../../db/client';
 import { ConfigRepository, McpKeyConfig, OAuthCredentialsData } from '../../db/config-repository';
 import { decrypt, encrypt } from '../../utils/encryption';
@@ -47,6 +48,7 @@ export interface ConfigBackupData {
   keys: Record<string, unknown>;
   user_quotas: Record<string, unknown>;
   mcp_servers: Record<string, unknown>;
+  mcp_server_sets?: Record<string, McpServerSetConfig>;
   mcp_keys?: McpKeyConfig[];
   settings: Record<string, unknown>;
   oauth_credentials: Array<{
@@ -321,6 +323,7 @@ export class BackupService {
         keys: configData.keys as Record<string, unknown>,
         user_quotas: configData.user_quotas as Record<string, unknown>,
         mcp_servers: configData.mcp_servers as Record<string, unknown>,
+        mcp_server_sets: configData.mcp_server_sets as Record<string, McpServerSetConfig>,
         mcp_keys: configData.mcp_keys as McpKeyConfig[],
         settings: configData.settings as Record<string, unknown>,
         oauth_credentials: oauthCredentials,
@@ -447,6 +450,13 @@ export class BackupService {
       await repo.saveMcpServer(name, config);
     }
     counts['mcp_servers'] = Object.keys(mcpServers).length;
+
+    // MCP sets reference MCP servers, so restore them only after all servers exist.
+    const mcpServerSets = data.data.mcp_server_sets ?? {};
+    for (const [name, config] of Object.entries(mcpServerSets)) {
+      await repo.saveMcpServerSet(name, config);
+    }
+    counts['mcp_server_sets'] = Object.keys(mcpServerSets).length;
 
     // MCP keys reference MCP servers, so restore them only after all servers exist.
     const mcpKeys = data.data.mcp_keys ?? [];
