@@ -128,7 +128,7 @@ jobs:
     env:
       LLM_API_KEY: ${{ secrets.LLM_API_KEY }}:${{ github.repository }}|${{ github.workflow }}|${{ github.job }}
     outputs:
-      notes: ${{ steps.read_notes.outputs.notes }}
+      notes_found: ${{ steps.read_notes.outputs.found }}
     steps:
       - name: Mask API key
         run: echo "::add-mask::$LLM_API_KEY"
@@ -283,22 +283,27 @@ jobs:
           RELEASE_TAG: ${{ needs.setup.outputs.tag }}
           ANTHROPIC_BASE_URL: ${{ secrets.LLM_API_HOST }}
 
-      - name: Read agent-generated notes
+      - name: Check agent-generated notes
         id: read_notes
         if: always()
         run: |
           if [ -f release-notes.md ]; then
-            # Ensure the file ends with a newline to prevent delimiter parser issues
-            [[ -n "$(tail -c1 release-notes.md)" ]] && echo "" >> release-notes.md
-            {
-              echo 'notes<<RELEASE_NOTES_EOF'
-              cat release-notes.md
-              echo 'RELEASE_NOTES_EOF'
-            } >> "$GITHUB_OUTPUT"
+            echo 'found=true' >> "$GITHUB_OUTPUT"
           else
             echo '::warning::Agent did not write release-notes.md — release will have no body'
-            echo 'notes=' >> "$GITHUB_OUTPUT"
+            echo 'found=false' >> "$GITHUB_OUTPUT"
           fi
+
+      # Passed as a file, not a job output: GitHub drops job outputs it thinks
+      # contain a masked secret, which silently emptied the release body.
+      - name: Upload release notes
+        if: always() && steps.read_notes.outputs.found == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Upload Claude execution
         if: always() && steps.release_notes_agent.outputs.execution_file != ''
@@ -540,6 +545,13 @@ jobs:
     needs: [setup, build-binaries, build-docker-manifest, generate-release-notes]
     runs-on: ubuntu-latest
     steps:
+      - name: Download release notes
+        if: needs.generate-release-notes.outputs.notes_found == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: notes
+
       - name: Download binaries
         uses: actions/download-artifact@v8
         with:
@@ -550,7 +562,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.setup.outputs.tag }}
-          body: ${{ needs.generate-release-notes.outputs.notes }}
+          body_path: ${{ needs.generate-release-notes.outputs.notes_found == 'true' && 'notes/release-notes.md' || '' }}
           files: |
             release/plexus-linux-amd64
             release/plexus-linux-arm64
