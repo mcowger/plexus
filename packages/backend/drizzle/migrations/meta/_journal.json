@@ -540,6 +540,13 @@
       "when": 1795842662646,
       "tag": "0076_add_provider_messages_bearer_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "6",
+      "when": 1795918391022,
+      "tag": "0077_add_mcp_server_sets",
+      "breakpoints": true
     }
   ]
 }
