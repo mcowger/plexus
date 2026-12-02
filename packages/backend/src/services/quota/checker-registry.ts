@@ -33,6 +33,7 @@ export interface BalanceParams {
   group?: string;
   scope?: string;
   exhaustionThreshold?: number;
+  modelScope?: string;
 }
 
 export interface AllowanceParams {
@@ -49,6 +50,7 @@ export interface AllowanceParams {
   group?: string;
   scope?: string;
   exhaustionThreshold?: number;
+  modelScope?: string;
 }
 
 // ── Registry entry ────────────────────────────────────────────────────────────
@@ -242,6 +244,7 @@ export function createMeterContext(
         group: params.group,
         scope: params.scope,
         exhaustionThreshold: params.exhaustionThreshold,
+        modelScope: params.modelScope,
       };
     },
 
@@ -266,6 +269,7 @@ export function createMeterContext(
         group: params.group,
         scope: params.scope,
         exhaustionThreshold: params.exhaustionThreshold,
+        modelScope: params.modelScope,
       };
     },
   };

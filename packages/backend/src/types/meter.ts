@@ -36,6 +36,7 @@ export interface Meter {
 
   // Cooldown gating
   exhaustionThreshold?: number;
+  modelScope?: string;
 }
 
 export interface MeterCheckResult {

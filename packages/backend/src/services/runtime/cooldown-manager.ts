@@ -1,3 +1,4 @@
+import { cooldownMatchesModel, isModelScopeCooldownKey } from '@plexus/shared';
 import { and, desc, eq, lt, sql } from 'drizzle-orm';
 
 import { getConfig } from '../../config';
@@ -80,6 +81,23 @@ export class CooldownManager {
     return `${provider}:${model}`;
   }
 
+  private static parseCooldownKey(key: string): { provider: string; model: string } {
+    const sep = key.indexOf(':');
+    if (sep === -1) return { provider: key, model: '' };
+    return { provider: key.slice(0, sep), model: key.slice(sep + 1) };
+  }
+
+  public getModelScopeCooldownKeys(provider: string): string[] {
+    const scopeKeys: string[] = [];
+    for (const key of this.cooldowns.keys()) {
+      const parsed = CooldownManager.parseCooldownKey(key);
+      if (parsed.provider === provider && isModelScopeCooldownKey(parsed.model)) {
+        scopeKeys.push(parsed.model);
+      }
+    }
+    return scopeKeys;
+  }
+
   private isCooldownDisabledForProvider(provider: string): boolean {
     try {
       const config = getConfig();
@@ -124,7 +142,8 @@ export class CooldownManager {
     }
 
     for (const key of this.cooldowns.keys()) {
-      if (providers.includes(key.split(':')[0]!)) this.cooldowns.delete(key);
+      const { provider } = CooldownManager.parseCooldownKey(key);
+      if (providers.includes(provider)) this.cooldowns.delete(key);
     }
 
     try {
@@ -284,51 +303,83 @@ export class CooldownManager {
     }
   }
 
+  private getEntryState(
+    provider: string,
+    model: string
+  ): { state: 'healthy' } | { state: 'cooling_down' } | { state: 'expired'; entry: CooldownEntry } {
+    const key = CooldownManager.makeCooldownKey(provider, model);
+    const entry = this.cooldowns.get(key);
+    if (!entry || entry.expiry === 0) return { state: 'healthy' };
+    if (Date.now() > entry.expiry) return { state: 'expired', entry };
+    return { state: 'cooling_down' };
+  }
+
+  private async clearExpiredEntry(
+    provider: string,
+    model: string,
+    entry: CooldownEntry
+  ): Promise<void> {
+    const key = CooldownManager.makeCooldownKey(provider, model);
+    // Cooldown just expired — keep the failure count so the next failure escalates correctly,
+    // but mark expiry as 0 so we stop treating it as actively cooling down.
+    this.cooldowns.set(key, { expiry: 0, consecutiveFailures: entry.consecutiveFailures });
+
+    try {
+      const db = this.ensureDb();
+      await db
+        .delete(this.schema.providerCooldowns)
+        .where(
+          and(
+            eq(this.schema.providerCooldowns.provider, provider),
+            eq(this.schema.providerCooldowns.model, model)
+          )
+        );
+    } catch (e) {
+      logger.error(`Failed to remove expired cooldown for ${provider}:${model}`, e);
+    }
+
+    logger.info(`Provider '${provider}' model '${model}' cooldown expired, marking as healthy`);
+  }
+
   public async isProviderHealthy(provider: string, model: string): Promise<boolean> {
     // First check for a provider-wide cooldown (keyed with empty model string).
-    // This is set by the quota scheduler when any checker detects utilization at or above its threshold,
-    // and blocks all models under the provider until the quota window resets.
+    // This is set by the quota scheduler when a shared/unscoped meter detects utilization at or
+    // above its threshold, and blocks all models under the provider until the quota window resets.
     if (model !== '') {
-      const providerWideHealthy = await this.isProviderHealthy(provider, '');
-      if (!providerWideHealthy) {
+      const providerWide = this.getEntryState(provider, '');
+      if (providerWide.state === 'cooling_down') {
         logger.debug(
           `Provider '${provider}' model '${model}' blocked by provider-wide quota cooldown`
         );
         return false;
       }
-    }
-
-    const key = CooldownManager.makeCooldownKey(provider, model);
-    const entry = this.cooldowns.get(key);
-    if (!entry) return true;
-
-    // expiry === 0 means cooldown already expired — provider is eligible but failure count is retained
-    if (entry.expiry === 0) return true;
-
-    if (Date.now() > entry.expiry) {
-      // Cooldown just expired — keep the failure count so the next failure escalates correctly,
-      // but mark expiry as 0 so we stop treating it as actively cooling down.
-      this.cooldowns.set(key, { expiry: 0, consecutiveFailures: entry.consecutiveFailures });
-
-      try {
-        const db = this.ensureDb();
-        await db
-          .delete(this.schema.providerCooldowns)
-          .where(
-            and(
-              eq(this.schema.providerCooldowns.provider, provider),
-              eq(this.schema.providerCooldowns.model, model)
-            )
-          );
-      } catch (e) {
-        logger.error(`Failed to remove expired cooldown for ${provider}:${model}`, e);
+      if (providerWide.state === 'expired') {
+        await this.clearExpiredEntry(provider, '', providerWide.entry);
       }
-
-      logger.info(`Provider '${provider}' model '${model}' cooldown expired, marking as healthy`);
-      return true;
     }
 
-    return false;
+    if (model !== '' && !isModelScopeCooldownKey(model)) {
+      for (const scopeModelKey of this.getModelScopeCooldownKeys(provider)) {
+        if (!cooldownMatchesModel(scopeModelKey, model)) continue;
+        const scoped = this.getEntryState(provider, scopeModelKey);
+        if (scoped.state === 'cooling_down') {
+          logger.debug(
+            `Provider '${provider}' model '${model}' blocked by model-scoped quota cooldown '${scopeModelKey}'`
+          );
+          return false;
+        }
+        if (scoped.state === 'expired') {
+          await this.clearExpiredEntry(provider, scopeModelKey, scoped.entry);
+        }
+      }
+    }
+
+    const target = this.getEntryState(provider, model);
+    if (target.state === 'healthy') return true;
+    if (target.state === 'cooling_down') return false;
+
+    await this.clearExpiredEntry(provider, model, target.entry);
+    return true;
   }
 
   public async filterHealthyTargets(targets: Target[]): Promise<Target[]> {
@@ -367,12 +418,10 @@ export class CooldownManager {
     const results = [];
     for (const [key, entry] of this.cooldowns.entries()) {
       if (entry.expiry > now) {
-        const parts = key.split(':');
-        const provider = parts[0];
+        const { provider, model } = CooldownManager.parseCooldownKey(key);
         if (!provider || providerConfig[provider]?.disable_cooldown === true) {
           continue;
         }
-        const model = parts[1] || '';
         results.push({
           provider,
           model,
@@ -388,12 +437,10 @@ export class CooldownManager {
 
   public async clearCooldown(provider?: string, model?: string): Promise<void> {
     if (provider && model) {
-      const keysToDelete = Array.from(this.cooldowns.keys()).filter((key) =>
-        key.startsWith(`${provider}:${model}`)
-      );
-      keysToDelete.forEach((key) => this.cooldowns.delete(key));
+      const exactKey = CooldownManager.makeCooldownKey(provider, model);
+      const deleted = this.cooldowns.delete(exactKey) ? 1 : 0;
       logger.info(
-        `Manually cleared all cooldowns for provider '${provider}' model '${model}' (${keysToDelete.length} total)`
+        `Manually cleared all cooldowns for provider '${provider}' model '${model}' (${deleted} total)`
       );
       try {
         const db = this.ensureDb();

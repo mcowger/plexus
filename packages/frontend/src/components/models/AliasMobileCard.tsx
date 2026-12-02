@@ -1,4 +1,4 @@
-import { formatMsToMinSec } from '@plexus/shared';
+import { findMatchingCooldown, formatMsToMinSec } from '@plexus/shared';
 import { AlertTriangle, CheckCircle, Link2, Loader2, Play, Trash2 } from 'lucide-react';
 import React from 'react';
 
@@ -192,9 +192,7 @@ export const AliasMobileCard: React.FC<Props> = ({
                 const isDisabled = isProviderDisabled || isTargetDisabled;
                 const testKey = `${alias.id}-${i}`;
                 const testState = testStates[testKey];
-                const cooldown = cooldowns.find(
-                  (c) => c.provider === t.provider && c.model === t.model && !c.accountId
-                );
+                const cooldown = findMatchingCooldown(cooldowns, t.provider, t.model);
                 const cooldownText = cooldown
                   ? formatMsToMinSec(cooldown.timeRemainingMs, cooldown.lastError)
                   : '';

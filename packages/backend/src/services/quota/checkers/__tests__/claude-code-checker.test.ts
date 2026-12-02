@@ -95,6 +95,7 @@ describe('claude-code checker', () => {
 
     const meters = await checkerDef.check(makeCtx());
 
+    expect(meters.find((m) => m.key === 'spend')?.modelScope).toBeUndefined();
     expect(meters).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ key: 'five_hour', used: 15 }),
@@ -146,8 +147,12 @@ describe('claude-code checker', () => {
       used: 12,
       remaining: 88,
       scope: 'model',
+      modelScope: 'Fable',
       resetsAt: '2026-06-04T00:00:00.000Z',
     });
+
+    expect(meters.find((m) => m.key === 'five_hour')?.modelScope).toBeUndefined();
+    expect(meters.find((m) => m.key === 'weekly')?.modelScope).toBeUndefined();
   });
 
   it('renders a scoped window that is at zero percent', async () => {
@@ -206,6 +211,7 @@ describe('claude-code checker', () => {
         scope: 'surface',
       })
     );
+    expect(meters.find((m) => m.key === 'weekly_surface_code')?.modelScope).toBeUndefined();
   });
 
   it('keeps valid meters when a limits entry is malformed', async () => {
@@ -242,6 +248,26 @@ describe('claude-code checker', () => {
       key: 'weekly_model_claude-3-opus',
       label: 'Weekly · Opus',
       used: 25,
+      modelScope: 'claude-3-opus',
+    });
+  });
+
+  it('sets modelScope on legacy seven_day_opus when no limits[] entry overrides it', async () => {
+    setFetchMock(
+      jsonResponse({
+        seven_day_opus: { utilization: 35, resets_at: '2026-06-04T00:00:00Z' },
+      })
+    );
+
+    const meters = await checkerDef.check(makeCtx());
+
+    expect(meters).toHaveLength(1);
+    expect(meters[0]).toMatchObject({
+      key: 'weekly_model_opus',
+      label: 'Weekly · Opus',
+      scope: 'model',
+      modelScope: 'Opus',
+      used: 35,
     });
   });
 

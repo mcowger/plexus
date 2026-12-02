@@ -1,4 +1,8 @@
-import { INDEFINITE_COOLDOWN_MS } from '@plexus/shared';
+import {
+  INDEFINITE_COOLDOWN_MS,
+  makeModelScopeCooldownKey,
+  resolveMeterModelScope,
+} from '@plexus/shared';
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 
 import type { QuotaConfig } from '../../config';
@@ -67,6 +71,7 @@ export class QuotaScheduler {
   private intervals: Map<string, ReturnType<typeof setInterval>> = new Map();
   private checkerRunTails: Map<string, Promise<void>> = new Map();
   private lastCheckerRunAt: Map<string, number> = new Map();
+  private ownedModelScopesByChecker: Map<string, Set<string>> = new Map();
   private retentionInterval: ReturnType<typeof setInterval> | null = null;
   /** In-flight initial sweep, awaited by stopRetentionJob() so it cannot outlive the caller. */
   private retentionSweep: Promise<unknown> | null = null;
@@ -249,12 +254,22 @@ export class QuotaScheduler {
     const exhaustionThreshold = this.getExhaustionThreshold(config);
     const cooldownManager = CooldownManager.getInstance();
     const provider = result.provider;
+    const now = Date.now();
 
-    let isExhausted = false;
-    let latestResetMs: number | null = null;
-    let exhaustedMeterLabel: string | null = null;
+    const reportedScopeKeys = new Set<string>();
+    const exhaustedByTarget = new Map<
+      string,
+      { latestResetMs: number | null; meterLabel: string }
+    >();
 
     for (const meter of result.meters) {
+      const modelScope = resolveMeterModelScope(meter);
+      const isModelScoped = modelScope !== undefined || meter.scope === 'model';
+      const scopeKey = modelScope ? makeModelScopeCooldownKey(modelScope) : null;
+      if (scopeKey) {
+        reportedScopeKeys.add(scopeKey);
+      }
+
       const util = meter.utilizationPercent;
       const meterThreshold = meter.exhaustionThreshold ?? exhaustionThreshold;
       const utilExhausted = typeof util === 'number' && util >= meterThreshold;
@@ -262,50 +277,105 @@ export class QuotaScheduler {
         meter.status === 'exhausted' && meter.exhaustionThreshold === undefined;
 
       if (utilExhausted || statusExhausted) {
-        isExhausted = true;
-        if (!exhaustedMeterLabel) {
-          exhaustedMeterLabel = meter.label;
+        if (isModelScoped && !scopeKey) {
+          logger.warn(
+            `Skipping cooldown for exhausted model-scoped meter '${meter.key}' on provider '${provider}' because its model scope could not be normalized.`
+          );
+          continue;
         }
-        const resetMs = meter.resetsAt ? new Date(meter.resetsAt).getTime() : null;
-        if (resetMs !== null && resetMs > Date.now()) {
-          if (latestResetMs === null || resetMs > latestResetMs) {
-            latestResetMs = resetMs;
-            exhaustedMeterLabel = meter.label;
-          }
+        const targetModel = scopeKey ?? '';
+        const parsedResetMs = meter.resetsAt ? new Date(meter.resetsAt).getTime() : null;
+        const validFutureResetMs =
+          parsedResetMs !== null && Number.isFinite(parsedResetMs) && parsedResetMs > now
+            ? parsedResetMs
+            : null;
+
+        const existing = exhaustedByTarget.get(targetModel);
+        if (!existing) {
+          exhaustedByTarget.set(targetModel, {
+            latestResetMs: validFutureResetMs,
+            meterLabel: meter.label,
+          });
+        } else if (
+          validFutureResetMs !== null &&
+          (existing.latestResetMs === null || validFutureResetMs > existing.latestResetMs)
+        ) {
+          existing.latestResetMs = validFutureResetMs;
+          existing.meterLabel = meter.label;
         }
       }
     }
 
-    if (isExhausted) {
+    for (const [targetModel, { latestResetMs, meterLabel }] of exhaustedByTarget) {
       const durationMs =
         latestResetMs !== null ? Math.max(0, latestResetMs - Date.now()) : INDEFINITE_COOLDOWN_MS;
 
       const applied = await cooldownManager.markProviderFailure(
         provider,
-        '',
+        targetModel,
         durationMs,
-        `quota exhausted (threshold: ${exhaustionThreshold}%) — ${exhaustedMeterLabel}`
+        `quota exhausted (threshold: ${exhaustionThreshold}%) — ${meterLabel}`
       );
       if (applied) {
+        const scopeDesc = targetModel === '' ? 'provider-wide' : `model-scoped (${targetModel})`;
         logger.info(
           `Provider '${provider}' quota exhausted` +
-            ` (meter: ${exhaustedMeterLabel}, threshold: ${exhaustionThreshold}%, checker: ${result.checkerId}).` +
+            ` (meter: ${meterLabel}, threshold: ${exhaustionThreshold}%, checker: ${result.checkerId}).` +
             (latestResetMs !== null
-              ? ` Injecting provider-wide cooldown for ${Math.round(durationMs / 1000)}s.`
-              : ` Injecting provider-wide indefinite cooldown until reset/balance recovery.`)
-        );
-      }
-    } else {
-      const strictestThreshold = this.getStrictestThresholdForProvider(provider);
-      if (exhaustionThreshold <= strictestThreshold) {
-        await cooldownManager.markProviderSuccess(provider, '');
-      } else {
-        logger.debug(
-          `Checker '${result.checkerId}' sees provider '${provider}' as healthy, ` +
-            `but a stricter checker (threshold: ${strictestThreshold}%) may have set the cooldown. Keeping it.`
+              ? ` Injecting ${scopeDesc} cooldown for ${Math.round(durationMs / 1000)}s.`
+              : ` Injecting ${scopeDesc} indefinite cooldown until reset/balance recovery.`)
         );
       }
     }
+
+    const owned = this.ownedModelScopesByChecker.get(result.checkerId) ?? new Set<string>();
+    for (const scopeKey of reportedScopeKeys) {
+      owned.add(scopeKey);
+    }
+    for (const targetModel of exhaustedByTarget.keys()) {
+      if (targetModel !== '') {
+        owned.add(targetModel);
+      }
+    }
+    if (owned.size > 0) {
+      this.ownedModelScopesByChecker.set(result.checkerId, owned);
+    }
+
+    const strictestThreshold = this.getStrictestThresholdForProvider(provider);
+    const allProviderScopeKeys = cooldownManager.getModelScopeCooldownKeys(provider);
+    const eligibleScopeKeys =
+      this.countCheckersForProvider(provider) <= 1
+        ? allProviderScopeKeys
+        : allProviderScopeKeys.filter((k) => reportedScopeKeys.has(k) || owned.has(k));
+
+    const hasUnexhaustedProviderWide = !exhaustedByTarget.has('');
+    const unexhaustedScopeKeys = eligibleScopeKeys.filter((k) => !exhaustedByTarget.has(k));
+
+    if (exhaustionThreshold <= strictestThreshold) {
+      if (hasUnexhaustedProviderWide) {
+        await cooldownManager.markProviderSuccess(provider, '');
+      }
+      for (const scopeKey of unexhaustedScopeKeys) {
+        await cooldownManager.markProviderSuccess(provider, scopeKey);
+        owned.delete(scopeKey);
+      }
+      if (owned.size === 0) {
+        this.ownedModelScopesByChecker.delete(result.checkerId);
+      }
+    } else if (hasUnexhaustedProviderWide || unexhaustedScopeKeys.length > 0) {
+      logger.debug(
+        `Checker '${result.checkerId}' sees provider '${provider}' as healthy, ` +
+          `but a stricter checker (threshold: ${strictestThreshold}%) may have set the cooldown. Keeping it.`
+      );
+    }
+  }
+
+  private countCheckersForProvider(provider: string): number {
+    let count = 0;
+    for (const config of this.configs.values()) {
+      if (config.provider === provider) count += 1;
+    }
+    return count;
   }
 
   private getStrictestThresholdForProvider(provider: string): number {
@@ -672,6 +742,7 @@ export class QuotaScheduler {
     this.configs.clear();
     this.checkerRunTails.clear();
     this.lastCheckerRunAt.clear();
+    this.ownedModelScopesByChecker.clear();
   }
 
   async reload(quotaConfigs: QuotaConfig[]): Promise<void> {
@@ -694,6 +765,7 @@ export class QuotaScheduler {
           this.intervals.delete(id);
         }
         this.configs.delete(id);
+        this.ownedModelScopesByChecker.delete(id);
         logger.info(`Removed quota checker '${id}' on reload`);
       }
     }
@@ -706,6 +778,9 @@ export class QuotaScheduler {
 
       const existingConfig = this.configs.get(config.id);
       const intervalChanged = existingConfig?.intervalMinutes !== config.intervalMinutes;
+      if (existingConfig && existingConfig.provider !== config.provider) {
+        this.ownedModelScopesByChecker.delete(config.id);
+      }
 
       this.configs.set(config.id, config);
 

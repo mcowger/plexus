@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 
-import { setConfigForTesting } from '../../config';
+import { getConfig, setConfigForTesting } from '../../config';
 import { CooldownManager } from '../runtime/cooldown-manager';
 
 describe('CooldownManager', () => {
@@ -10,6 +10,7 @@ describe('CooldownManager', () => {
   });
 
   afterEach(async () => {
+    setSystemTime();
     await CooldownManager.getInstance().clearCooldown();
     CooldownManager.resetInstance();
   });
@@ -317,6 +318,108 @@ describe('CooldownManager', () => {
       await cm.clearCooldown();
 
       expect(cm.getCooldowns()).toHaveLength(0);
+    });
+
+    test('exact clearCooldown only deletes the matching model key in memory and storage', async () => {
+      const cm = CooldownManager.getInstance();
+
+      await cm.markProviderFailure('p1', 'gpt-4');
+      await cm.markProviderFailure('p1', 'gpt-4o');
+      await cm.markProviderFailure('p1', '*fable*', 60_000, 'quota exhausted');
+      await cm.markProviderFailure('p1', '*opus*', 60_000, 'quota exhausted');
+
+      await cm.clearCooldown('p1', '*fable*');
+      expect(await cm.isProviderHealthy('p1', 'claude-fable-5-1')).toBe(true);
+      expect(await cm.isProviderHealthy('p1', 'claude-opus-4-6')).toBe(false);
+
+      await cm.clearCooldown('p1', 'gpt-4');
+      expect(await cm.isProviderHealthy('p1', 'gpt-4')).toBe(true);
+      expect(await cm.isProviderHealthy('p1', 'gpt-4o')).toBe(false);
+
+      await cm.clearCooldown('p1');
+      expect(cm.getCooldowns().filter((c) => c.provider === 'p1')).toHaveLength(0);
+    });
+  });
+
+  describe('model-scoped cooldowns', () => {
+    test('blocks matching models while leaving unrelated models and provider-wide healthy', async () => {
+      const originalConfig = getConfig();
+      try {
+        setConfigForTesting({
+          ...originalConfig,
+          providers: {
+            claude: { api_base_url: 'oauth://', api_key: 'oauth', oauth_provider: 'anthropic' },
+          },
+        } as any);
+
+        const cm = CooldownManager.getInstance();
+        await cm.markProviderFailure('claude', '*fable*', 60_000, 'quota exhausted');
+
+        expect(await cm.isProviderHealthy('claude', '')).toBe(true);
+        expect(await cm.isProviderHealthy('claude', 'claude-fable-5')).toBe(false);
+        expect(await cm.isProviderHealthy('claude', 'claude-fable-5-1')).toBe(false);
+        expect(await cm.isProviderHealthy('claude', 'anthropic/claude-fable-5-1:high')).toBe(false);
+        expect(await cm.isProviderHealthy('claude', 'claude-opus-4-6')).toBe(true);
+        expect(await cm.isProviderHealthy('claude', 'claude-opus-5')).toBe(true);
+        expect(await cm.isProviderHealthy('claude', 'claude-sonnet-4-6')).toBe(true);
+      } finally {
+        setConfigForTesting(originalConfig);
+      }
+    });
+
+    test('expires model-scoped cooldowns and cleans up storage on check', async () => {
+      const cm = CooldownManager.getInstance();
+      const base = new Date('2026-12-01T12:00:00.000Z');
+      setSystemTime(base);
+
+      await cm.markProviderFailure('claude', '*fable*', 10_000, 'quota exhausted');
+      expect(await cm.isProviderHealthy('claude', 'claude-fable-5-1')).toBe(false);
+
+      setSystemTime(new Date(base.getTime() + 10_001));
+      expect(await cm.isProviderHealthy('claude', 'claude-fable-5-1')).toBe(true);
+      expect(cm.getCooldowns()).toHaveLength(0);
+
+      // Reloading from storage confirms the expired DB row was removed.
+      CooldownManager.resetInstance();
+      await CooldownManager.getInstance().loadFromStorage();
+      expect(CooldownManager.getInstance().getCooldowns()).toHaveLength(0);
+    });
+
+    test('markProviderSuccess on concrete model does not clear model-scoped quota cooldown', async () => {
+      const cm = CooldownManager.getInstance();
+
+      await cm.markProviderFailure('claude', '*fable*', 60_000, 'quota exhausted');
+      await cm.markProviderSuccess('claude', 'claude-fable-5-1');
+
+      expect(await cm.isProviderHealthy('claude', 'claude-fable-5-1')).toBe(false);
+    });
+
+    test('loadFromStorage restores model-scoped cooldowns from DB', async () => {
+      const cm = CooldownManager.getInstance();
+      await cm.markProviderFailure('claude', '*fable*', 60_000, 'quota exhausted');
+
+      CooldownManager.resetInstance();
+      const reloaded = CooldownManager.getInstance();
+      await reloaded.loadFromStorage();
+
+      expect(reloaded.getModelScopeCooldownKeys('claude')).toEqual(['*fable*']);
+      expect(await reloaded.isProviderHealthy('claude', 'claude-fable-5-1')).toBe(false);
+      expect(await reloaded.isProviderHealthy('claude', 'claude-opus-4-6')).toBe(true);
+    });
+
+    test('getCooldowns preserves colons in model identifiers', async () => {
+      const cm = CooldownManager.getInstance();
+
+      await cm.markProviderFailure('ollama', 'llama3:8b', 60_000, 'rate limit');
+      await cm.markProviderFailure('claude', 'claude-fable-5-1:high', 60_000, 'error');
+
+      const cooldowns = cm.getCooldowns();
+      expect(cooldowns).toContainEqual(
+        expect.objectContaining({ provider: 'ollama', model: 'llama3:8b' })
+      );
+      expect(cooldowns).toContainEqual(
+        expect.objectContaining({ provider: 'claude', model: 'claude-fable-5-1:high' })
+      );
     });
   });
 });

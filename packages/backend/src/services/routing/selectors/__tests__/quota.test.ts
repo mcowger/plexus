@@ -250,4 +250,45 @@ describe('QuotaSelector', () => {
 
     expect(getLatestQuotaForProvider).toHaveBeenCalledTimes(1);
   });
+
+  it('ignores non-matching model-scoped meters when scoring burn-down for a model', async () => {
+    const snapshots = new Map([
+      [
+        'fable-exhausted',
+        result('fable-exhausted', [
+          { ...allowance(50, 72), key: 'weekly', label: 'Weekly' },
+          {
+            ...allowance(99, 72),
+            key: 'weekly_model_fable',
+            label: 'Weekly · Fable',
+            scope: 'model',
+            modelScope: 'Fable',
+          },
+        ]),
+      ],
+      [
+        'higher-shared-usage',
+        result('higher-shared-usage', [{ ...allowance(80, 72), key: 'weekly' }]),
+      ],
+    ]);
+    const selector = new QuotaSelector({
+      getLatestQuotaForProvider: mock((name: string) =>
+        Promise.resolve(snapshots.get(name) ?? null)
+      ),
+    });
+
+    expect(
+      await selector.select([
+        { provider: 'higher-shared-usage', model: 'claude-opus-4-6' },
+        { provider: 'fable-exhausted', model: 'claude-opus-4-6' },
+      ])
+    ).toEqual({ provider: 'fable-exhausted', model: 'claude-opus-4-6' });
+
+    expect(
+      await selector.select([
+        { provider: 'fable-exhausted', model: 'claude-fable-5-1' },
+        { provider: 'higher-shared-usage', model: 'claude-fable-5-1' },
+      ])
+    ).toEqual({ provider: 'higher-shared-usage', model: 'claude-fable-5-1' });
+  });
 });

@@ -919,3 +919,682 @@ describe('QuotaScheduler maxUtilizationPercent', () => {
     expect(isHealthy).toBe(false);
   });
 });
+
+describe('QuotaScheduler model-scoped cooldowns', () => {
+  const PROVIDER = 'claude-scoped-provider';
+
+  beforeEach(async () => {
+    await closeDatabase();
+    process.env.DATABASE_URL = process.env.PLEXUS_TEST_DB_URL ?? process.env.DATABASE_URL;
+    initializeDatabase(process.env.DATABASE_URL);
+    await runMigrations();
+
+    const db = getDatabase() as any;
+    const schema = getSchema() as any;
+    await db.delete(schema.meterSnapshots);
+    CooldownManager.resetInstance();
+    await CooldownManager.getInstance().clearCooldown();
+  });
+
+  afterEach(async () => {
+    await QuotaScheduler.getInstance().stop();
+    await CooldownManager.getInstance().clearCooldown();
+    CooldownManager.resetInstance();
+    await closeDatabase();
+  });
+
+  it('cools down only Fable models when Weekly · Fable hits threshold while Opus and Sonnet stay routable', async () => {
+    const originalConfig = getConfig();
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    setConfigForTesting({
+      ...originalConfig,
+      providers: {
+        [PROVIDER]: {
+          api_base_url: 'https://api.anthropic.com',
+          api_key: 'test',
+        },
+      },
+      models: {
+        'fable-alias': {
+          selector: 'random',
+          targets: [{ provider: PROVIDER, model: 'claude-fable-5-1' }],
+        },
+        'fable-5-alias': {
+          selector: 'random',
+          targets: [{ provider: PROVIDER, model: 'claude-fable-5' }],
+        },
+        'opus-alias': {
+          selector: 'random',
+          targets: [{ provider: PROVIDER, model: 'claude-opus-4-6' }],
+        },
+        'opus-5-alias': {
+          selector: 'random',
+          targets: [{ provider: PROVIDER, model: 'claude-opus-5' }],
+        },
+        'sonnet-alias': {
+          selector: 'random',
+          targets: [{ provider: PROVIDER, model: 'claude-sonnet-4-6' }],
+        },
+      },
+    } as unknown as typeof originalConfig);
+
+    try {
+      const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+      registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+        Response.json({
+          five_hour: { utilization: 20, resets_at: new Date(Date.now() + 3600_000).toISOString() },
+          seven_day: { utilization: 84, resets_at: futureReset },
+          limits: [
+            {
+              kind: 'weekly_scoped',
+              percent: 99,
+              resets_at: futureReset,
+              scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+            },
+          ],
+        })
+      );
+
+      const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+      const meters = await claudeChecker.check(ctx);
+      await scheduler.applyCooldownsFromResult(
+        {
+          checkerId: 'claude-checker',
+          checkerType: 'claude-code',
+          provider: PROVIDER,
+          checkedAt: new Date().toISOString(),
+          success: true,
+          meters,
+        },
+        config
+      );
+
+      const cm = CooldownManager.getInstance();
+      expect(await cm.isProviderHealthy(PROVIDER, '')).toBe(true);
+      expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5')).toBe(false);
+      expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+      expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(true);
+      expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-5')).toBe(true);
+      expect(await cm.isProviderHealthy(PROVIDER, 'claude-sonnet-4-6')).toBe(true);
+
+      expect(cm.getCooldowns()).toEqual([
+        expect.objectContaining({
+          provider: PROVIDER,
+          model: '*fable*',
+        }),
+      ]);
+
+      expect(await Router.resolveCandidates('fable-alias')).toHaveLength(0);
+      expect(await Router.resolveCandidates('fable-5-alias')).toHaveLength(0);
+      expect(await Router.resolveCandidates('opus-alias')).toHaveLength(1);
+      expect(await Router.resolveCandidates('opus-5-alias')).toHaveLength(1);
+      expect(await Router.resolveCandidates('sonnet-alias')).toHaveLength(1);
+    } finally {
+      setConfigForTesting(originalConfig);
+    }
+  });
+
+  it('still blocks the whole provider when shared seven_day reaches threshold', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        five_hour: { utilization: 20, resets_at: futureReset },
+        seven_day: { utilization: 99, resets_at: futureReset },
+      })
+    );
+
+    const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+    const meters = await claudeChecker.check(ctx);
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters,
+      },
+      config
+    );
+
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, '')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+  });
+
+  it('handles mixed five_hour and Fable exhaustion independently on partial recovery', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    const shortReset = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const longReset = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString();
+    const fetchSpy = registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        five_hour: { utilization: 99, resets_at: shortReset },
+        seven_day: { utilization: 84, resets_at: longReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: longReset,
+            scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+          },
+        ],
+      })
+    );
+
+    const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: await claudeChecker.check(ctx),
+      },
+      config
+    );
+
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+
+    // five_hour recovers while Fable remains exhausted.
+    fetchSpy.mockImplementation(async () =>
+      Response.json({
+        five_hour: { utilization: 10, resets_at: shortReset },
+        seven_day: { utilization: 84, resets_at: longReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: longReset,
+            scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+          },
+        ],
+      })
+    );
+
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: await claudeChecker.check(ctx),
+      },
+      config
+    );
+
+    expect(await cm.isProviderHealthy(PROVIDER, '')).toBe(true);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(true);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+  });
+
+  it('clears model-scoped cooldown when utilization recovers or the limit disappears', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    const fetchSpy = registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 84, resets_at: futureReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: futureReset,
+            scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+          },
+        ],
+      })
+    );
+
+    const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+    const run = async () =>
+      scheduler.applyCooldownsFromResult(
+        {
+          checkerId: 'claude-checker',
+          checkerType: 'claude-code',
+          provider: PROVIDER,
+          checkedAt: new Date().toISOString(),
+          success: true,
+          meters: await claudeChecker.check(ctx),
+        },
+        config
+      );
+
+    await run();
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+
+    // Case 1: Fable drops below threshold
+    fetchSpy.mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 84, resets_at: futureReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 12,
+            resets_at: futureReset,
+            scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+          },
+        ],
+      })
+    );
+    await run();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(true);
+    expect(cm.getModelScopeCooldownKeys(PROVIDER)).toEqual([]);
+
+    // Re-exhaust, then Case 2: Fable disappears from limits[]
+    fetchSpy.mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 84, resets_at: futureReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: futureReset,
+            scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+          },
+        ],
+      })
+    );
+    await run();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+
+    fetchSpy.mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 84, resets_at: futureReset },
+        limits: [],
+      })
+    );
+    await run();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(true);
+    expect(cm.getModelScopeCooldownKeys(PROVIDER)).toEqual([]);
+  });
+
+  it('clears a legacy provider-wide cooldown when only Fable is exhausted', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    const cm = CooldownManager.getInstance();
+    await cm.markProviderFailure(PROVIDER, '', 3_600_000, 'quota exhausted — legacy');
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(false);
+
+    const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 84, resets_at: futureReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: futureReset,
+            scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+          },
+        ],
+      })
+    );
+
+    const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: await claudeChecker.check(ctx),
+      },
+      config
+    );
+
+    expect(await cm.isProviderHealthy(PROVIDER, '')).toBe(true);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(true);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+  });
+
+  it('does not clear runtime per-model cooldowns on healthy quota checks or clear *fable* on model success', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    const cm = CooldownManager.getInstance();
+    await cm.markProviderFailure(PROVIDER, 'claude-opus-4-6', 60_000, 'HTTP 429');
+
+    const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 50, resets_at: futureReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: futureReset,
+            scope: { model: { id: null, display_name: 'Fable' }, surface: null },
+          },
+        ],
+      })
+    );
+
+    const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: await claudeChecker.check(ctx),
+      },
+      config
+    );
+
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+
+    await cm.markProviderSuccess(PROVIDER, 'claude-fable-5-1');
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+  });
+
+  it('prevents lenient checker from clearing strict checker model-scoped cooldown', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+
+    const strictConfig = makeConfig({
+      id: 'strict-checker',
+      provider: PROVIDER,
+      maxUtilizationPercent: 30,
+    });
+    const lenientConfig = makeConfig({ id: 'lenient-checker', provider: PROVIDER });
+
+    scheduler.configs.set('strict-checker', strictConfig);
+    scheduler.configs.set('lenient-checker', lenientConfig);
+
+    const fableMeter: Meter = {
+      ...makeMeter(35),
+      key: 'weekly_model_fable',
+      label: 'Weekly · Fable',
+      scope: 'model',
+      modelScope: 'Fable',
+    };
+
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'strict-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: [fableMeter],
+      },
+      strictConfig
+    );
+
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'lenient-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: [fableMeter],
+      },
+      lenientConfig
+    );
+
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(true);
+  });
+
+  it('treats surface-scoped meters as provider-wide cooldowns', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 50, resets_at: futureReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: futureReset,
+            scope: { model: null, surface: { id: 'code', display_name: 'Code' } },
+          },
+        ],
+      })
+    );
+
+    const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: await claudeChecker.check(ctx),
+      },
+      config
+    );
+
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, '')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(false);
+  });
+
+  it('matches specific scope.model.id without blocking sibling Opus models', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    registerSpy(globalThis, 'fetch').mockImplementation(async () =>
+      Response.json({
+        seven_day: { utilization: 50, resets_at: futureReset },
+        limits: [
+          {
+            kind: 'weekly_scoped',
+            percent: 99,
+            resets_at: futureReset,
+            scope: { model: { id: 'claude-3-opus', display_name: 'Opus' }, surface: null },
+          },
+        ],
+      })
+    );
+
+    const ctx = createMeterContext('claude-checker', PROVIDER, { apiKey: 'test' });
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: await claudeChecker.check(ctx),
+      },
+      config
+    );
+
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-3-opus')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-3-opus-20240229')).toBe(false);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(true);
+  });
+
+  it('prevents a sibling checker without model-scoped meters from clearing another checker model-scoped cooldown', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+
+    const claudeConfig = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    const siblingConfig = makeConfig({ id: 'sibling-balance-checker', provider: PROVIDER });
+    scheduler.configs.set('claude-checker', claudeConfig);
+    scheduler.configs.set('sibling-balance-checker', siblingConfig);
+
+    const futureReset = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+    const fableExhaustedResult: MeterCheckResult = {
+      checkerId: 'claude-checker',
+      checkerType: 'claude-code',
+      provider: PROVIDER,
+      checkedAt: new Date().toISOString(),
+      success: true,
+      meters: [
+        { ...makeMeter(50), key: 'weekly', label: 'Weekly' },
+        {
+          ...makeMeter(99, Date.parse(futureReset)),
+          key: 'weekly_model_fable',
+          label: 'Weekly · Fable',
+          scope: 'model',
+          modelScope: 'Fable',
+        },
+      ],
+    };
+
+    await scheduler.applyCooldownsFromResult(fableExhaustedResult, claudeConfig);
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+
+    // Sibling checker on the same provider reports only a healthy balance/allowance meter
+    await scheduler.applyCooldownsFromResult(
+      makeMeterResult(10, 'sibling-balance-checker', PROVIDER),
+      siblingConfig
+    );
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(false);
+
+    // Owning Claude checker can still clear *fable* when Fable recovers or disappears
+    await scheduler.applyCooldownsFromResult(
+      {
+        ...fableExhaustedResult,
+        meters: [{ ...makeMeter(50), key: 'weekly', label: 'Weekly' }],
+      },
+      claudeConfig
+    );
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-fable-5-1')).toBe(true);
+    expect(cm.getModelScopeCooldownKeys(PROVIDER)).toEqual([]);
+  });
+
+  it('does not fall back to a provider-wide cooldown when a model-scoped meter has an unnormalizable scope', async () => {
+    const scheduler = QuotaScheduler.getInstance() as unknown as {
+      configs: Map<string, QuotaConfig>;
+      applyCooldownsFromResult(result: MeterCheckResult, config: QuotaConfig): Promise<void>;
+    };
+
+    const config = {
+      ...makeConfig({ id: 'claude-checker', provider: PROVIDER }),
+      type: 'claude-code',
+    };
+    scheduler.configs.set('claude-checker', config);
+
+    await scheduler.applyCooldownsFromResult(
+      {
+        checkerId: 'claude-checker',
+        checkerType: 'claude-code',
+        provider: PROVIDER,
+        checkedAt: new Date().toISOString(),
+        success: true,
+        meters: [
+          {
+            ...makeMeter(99),
+            key: 'weekly_model_punctuation',
+            label: 'Weekly · ---',
+            scope: 'model',
+            modelScope: '---',
+          },
+          {
+            ...makeMeter(99),
+            key: 'weekly_model_nonascii',
+            label: 'Weekly · 日本語',
+            scope: 'model',
+            modelScope: '日本語',
+          },
+          {
+            ...makeMeter(99),
+            key: 'unresolvable_model_scope',
+            label: 'Unresolvable model limit',
+            scope: 'model',
+          },
+        ],
+      },
+      config
+    );
+
+    const cm = CooldownManager.getInstance();
+    expect(await cm.isProviderHealthy(PROVIDER, '')).toBe(true);
+    expect(await cm.isProviderHealthy(PROVIDER, 'claude-opus-4-6')).toBe(true);
+    expect(cm.getCooldowns()).toHaveLength(0);
+  });
+});
