@@ -81,7 +81,9 @@ export const AlertsCard: React.FC<AlertsCardProps> = ({
             {cooldowns.length > 0 && (
               <div className="divide-border border-warning/30 bg-warning/5 max-h-30 divide-y overflow-y-auto border-b">
                 {Object.entries(groupedCooldowns).map(([key, modelCooldowns]) => {
-                  const [provider, model] = key.split(':');
+                  const sep = key.indexOf(':');
+                  const provider = sep === -1 ? key : key.slice(0, sep);
+                  const model = sep === -1 ? '' : key.slice(sep + 1);
                   const maxTime = Math.max(...modelCooldowns.map((c) => c.timeRemainingMs));
                   const representative = modelCooldowns.reduce((a, b) =>
                     a.timeRemainingMs >= b.timeRemainingMs ? a : b

@@ -1,3 +1,5 @@
+import { modelMatchesQuotaScope, resolveMeterModelScope } from '@plexus/shared';
+
 import { ModelTarget } from '../../../config';
 import type { Meter, MeterCheckResult } from '../../../types/meter';
 import { logger } from '../../../utils/logger';
@@ -65,11 +67,17 @@ function getUtilization(meter: Meter): number | null {
 }
 
 function getBurnDownScore(
-  result: MeterCheckResult
+  result: MeterCheckResult,
+  targetModel?: string
 ): { category: ScoredTarget['category']; score: number } | null {
   if (!result.success) return null;
 
   const meters = result.meters
+    .filter((meter) => {
+      if (!targetModel) return true;
+      const scope = resolveMeterModelScope(meter);
+      return !scope || modelMatchesQuotaScope(targetModel, scope);
+    })
     .map((meter) => ({ meter, utilization: getUtilization(meter) }))
     .filter((entry): entry is { meter: Meter; utilization: number } => entry.utilization !== null);
 
@@ -129,7 +137,7 @@ export class QuotaSelector extends Selector {
         }
 
         const result = await this.getSnapshot(target.provider);
-        const score = result ? getBurnDownScore(result) : null;
+        const score = result ? getBurnDownScore(result, target.model) : null;
         return {
           target,
           category: score?.category ?? 'unknown',

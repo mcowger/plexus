@@ -297,6 +297,7 @@ export default defineChecker({
           periodCycle: 'rolling',
           resetsAt: parseIsoDate(limit.resetsAt),
           scope: limit.dimension,
+          ...(limit.dimension === 'model' ? { modelScope: limit.id ?? limit.name } : {}),
         })
       );
     }

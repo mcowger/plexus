@@ -1,4 +1,8 @@
-import { formatMsToMinSec, INDEFINITE_COOLDOWN_THRESHOLD_MS } from '@plexus/shared';
+import {
+  findMatchingCooldown,
+  formatMsToMinSec,
+  INDEFINITE_COOLDOWN_THRESHOLD_MS,
+} from '@plexus/shared';
 import { CheckCircle, Clock, Edit2, Link2, Loader2, Play, Trash2, XCircle } from 'lucide-react';
 import React from 'react';
 
@@ -181,9 +185,7 @@ export const AliasTableRow: React.FC<AliasTableRowProps> = ({
                   const testKey = `${alias.id}-${groupIdx}-${targetIdx}`;
                   const testState = testStates[testKey];
 
-                  const cooldown = cooldowns.find(
-                    (c) => c.provider === t.provider && c.model === t.model && !c.accountId
-                  );
+                  const cooldown = findMatchingCooldown(cooldowns, t.provider, t.model);
                   const isCoolingDown = !!cooldown;
                   const cooldownDisplay = cooldown
                     ? formatMsToMinSec(cooldown.timeRemainingMs, cooldown.lastError)

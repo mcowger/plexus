@@ -45,7 +45,9 @@ export const ServiceAlertsCard: React.FC<ServiceAlertsCardProps> = ({ cooldowns,
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {Object.entries(groupedCooldowns).map(([key, modelCooldowns]) => {
-          const [provider, model] = key.split(':');
+          const sep = key.indexOf(':');
+          const provider = sep === -1 ? key : key.slice(0, sep);
+          const model = sep === -1 ? '' : key.slice(sep + 1);
           const hasAccountId = modelCooldowns.some((c) => c.accountId);
           const maxTime = Math.max(...modelCooldowns.map((c) => c.timeRemainingMs));
           const representative = modelCooldowns.reduce((a, b) =>

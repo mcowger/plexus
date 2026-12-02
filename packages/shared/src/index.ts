@@ -6,6 +6,18 @@ export {
   INDEFINITE_COOLDOWN_THRESHOLD_MS,
 } from './format-time';
 
+// Model-scoped quota cooldown matching utilities
+export {
+  cooldownMatchesModel,
+  findMatchingCooldown,
+  isModelScopeCooldownKey,
+  makeModelScopeCooldownKey,
+  modelMatchesQuotaScope,
+  normalizeModelScope,
+  parseModelScopeCooldownKey,
+  resolveMeterModelScope,
+} from './cooldown-scope';
+
 // Quota ranking (most-constrained selection) shared by backend and frontend
 export { constrainedRatio, mostConstrained, sortMostConstrainedFirst } from './quota-ranking';
 export type { QuotaRatioFields } from './quota-ranking';
