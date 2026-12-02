@@ -481,11 +481,33 @@ export const getProviderPresets = async (): Promise<ProviderPreset[]> => {
 
 export const saveProvider = async (provider: Provider, oldId?: string): Promise<void> => {
   const isExistingProvider = oldId === provider.id;
+  const clearValue = isExistingProvider ? null : undefined;
+
+  const oauthProvider = provider.oauthProvider?.trim() || undefined;
+  const piAiProvider = provider.pi_ai_provider?.trim() || undefined;
+  const quotaCheckerType = provider.quotaChecker?.type?.trim();
+  const quotaCheckerPayload = quotaCheckerType
+    ? {
+        type: quotaCheckerType,
+        enabled: provider.quotaChecker?.enabled,
+        intervalMinutes: Math.max(1, provider.quotaChecker?.intervalMinutes || 30),
+        options: provider.quotaChecker?.options,
+      }
+    : undefined;
+  const rawPassthroughBaseUrl = provider.rawPassthrough?.baseUrl?.trim();
+  const rawPassthroughPayload = rawPassthroughBaseUrl
+    ? {
+        enabled: provider.rawPassthrough?.enabled,
+        base_url: rawPassthroughBaseUrl,
+        auth: provider.rawPassthrough?.auth,
+      }
+    : undefined;
+
   const body: Record<string, unknown> = {
     api_base_url: provider.apiBaseUrl,
     display_name: provider.name,
     api_key: provider.apiKey,
-    ...(provider.oauthProvider && { oauth_provider: provider.oauthProvider }),
+    oauth_provider: oauthProvider ?? clearValue,
     enabled: provider.enabled,
     estimateTokens: provider.estimateTokens,
     useClaudeMasking: provider.useClaudeMasking,
@@ -495,48 +517,31 @@ export const saveProvider = async (provider: Provider, oldId?: string): Promise<
     stall_cooldown: provider.stallCooldown === true,
     allow_100_percent_utilization: provider.allow100PercentUtilization === true,
     auto_compat: provider.auto_compat === true,
-    cache_key_injection: provider.cacheKeyInjection,
-    discount: provider.discount,
+    cache_key_injection: provider.cacheKeyInjection ?? clearValue,
+    discount: provider.discount ?? clearValue,
     headers: provider.headers,
     extraBody: provider.extraBody,
     models: provider.models,
-    quota_checker: provider.quotaChecker?.type
-      ? {
-          type: provider.quotaChecker.type,
-          enabled: provider.quotaChecker.enabled,
-          intervalMinutes: Math.max(1, provider.quotaChecker.intervalMinutes || 30),
-          options: provider.quotaChecker.options,
-        }
-      : undefined,
+    quota_checker: quotaCheckerPayload ?? clearValue,
     model_autosync: {
       enabled: provider.modelAutosync?.enabled === true,
       intervalMinutes: Math.max(1, provider.modelAutosync?.intervalMinutes || 60),
     },
     adapter: provider.adapter ?? [],
-    ...(provider.timeoutMs != null ? { timeoutMs: provider.timeoutMs } : {}),
-    ...(provider.maxConcurrency != null ? { maxConcurrency: provider.maxConcurrency } : {}),
-    ...(provider.stallTtfbMs != null ? { stallTtfbMs: provider.stallTtfbMs } : {}),
-    ...(provider.stallTtfbBytes != null ? { stallTtfbBytes: provider.stallTtfbBytes } : {}),
-    ...(provider.stallMinBps != null ? { stallMinBps: provider.stallMinBps } : {}),
-    ...(provider.stallWindowMs != null ? { stallWindowMs: provider.stallWindowMs } : {}),
-    ...(provider.stallGracePeriodMs != null
-      ? { stallGracePeriodMs: provider.stallGracePeriodMs }
-      : {}),
-    ...(provider.rawPassthrough?.baseUrl
-      ? {
-          raw_passthrough: {
-            enabled: provider.rawPassthrough.enabled,
-            base_url: provider.rawPassthrough.baseUrl,
-            auth: provider.rawPassthrough.auth,
-          },
-        }
-      : {}),
-    // PATCH merges with the saved provider. Explicit null clears a previous source;
-    // omitted fields would leave its old pi-ai provider/inline quirks in place.
-    pi_ai_provider: provider.pi_ai_provider ?? (isExistingProvider ? null : undefined),
-    pi_ai_quirks: provider.pi_ai_quirks ?? (isExistingProvider ? null : undefined),
+    timeoutMs: provider.timeoutMs ?? clearValue,
+    maxConcurrency: provider.maxConcurrency ?? clearValue,
+    stallTtfbMs: provider.stallTtfbMs ?? clearValue,
+    stallTtfbBytes: provider.stallTtfbBytes ?? clearValue,
+    stallMinBps: provider.stallMinBps ?? clearValue,
+    stallWindowMs: provider.stallWindowMs ?? clearValue,
+    stallGracePeriodMs: provider.stallGracePeriodMs ?? clearValue,
+    raw_passthrough: rawPassthroughPayload ?? clearValue,
+    // PATCH merges with the saved provider. Explicit null clears a previous setting;
+    // omitted fields would leave the old value in place.
+    pi_ai_provider: piAiProvider ?? clearValue,
+    pi_ai_quirks: provider.pi_ai_quirks ?? clearValue,
     // undefined = use the default; null clears a saved list on PATCH.
-    responses_extensions: provider.responsesExtensions ?? (isExistingProvider ? null : undefined),
+    responses_extensions: provider.responsesExtensions ?? clearValue,
   };
 
   const res = await fetchWithAuth(

@@ -221,11 +221,11 @@ export async function registerConfigRoutes(
         ? mergePatch(existing as Record<string, unknown>, body)
         : ({ ...existing, ...body } as Record<string, unknown>);
       if (!deepMerge) {
-        // Explicit null clears a saved setting on PATCH; omission preserves it.
+        // Explicit null clears a saved top-level setting on PATCH; omission preserves it.
         // (mergePatch already treats every null as a removal.)
-        if (body.pi_ai_provider === null) delete merged.pi_ai_provider;
-        if (body.pi_ai_quirks === null) delete merged.pi_ai_quirks;
-        if (body.responses_extensions === null) delete merged.responses_extensions;
+        for (const [key, value] of Object.entries(body)) {
+          if (value === null) delete merged[key];
+        }
       }
       const result = ProviderConfigSchema.safeParse(merged);
       if (!result.success) {
