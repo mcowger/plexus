@@ -9,6 +9,9 @@ import type {
   UserQuota,
 } from '../../types/quota';
 import type {
+  AgyProxyCaInfo,
+  AgyProxySettingsDto,
+  AgyProxyStatus,
   CompactionSettings,
   Cooldown,
   InferenceError,
@@ -1624,5 +1627,40 @@ export const patchStallConfig = async (updates: {
     body: JSON.stringify(updates),
   });
   if (!res.ok) throw new Error('Failed to update stall detection settings');
+  return res.json();
+};
+
+export const getAgyProxy = async (): Promise<AgyProxyStatus> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/agy-proxy`);
+  if (!res.ok) throw new Error('Failed to fetch Antigravity proxy status');
+  return res.json();
+};
+
+export const patchAgyProxy = async (
+  updates: Partial<AgyProxySettingsDto>
+): Promise<AgyProxyStatus> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/agy-proxy`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Failed to update Antigravity proxy settings');
+  }
+  return res.json();
+};
+
+export const downloadAgyProxyCaPem = async (): Promise<Blob> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/agy-proxy/ca.pem`);
+  if (!res.ok) throw new Error('Failed to download proxy CA certificate');
+  return res.blob();
+};
+
+export const rotateAgyProxyCa = async (): Promise<AgyProxyCaInfo> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/agy-proxy/ca/rotate`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error('Failed to rotate proxy CA');
   return res.json();
 };

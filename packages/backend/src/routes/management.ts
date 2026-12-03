@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 
+import { getAgyProxyService } from '../services/agy-proxy';
 import { Dispatcher } from '../services/dispatch/dispatcher';
 import { McpUsageStorageService } from '../services/mcp-proxy/mcp-usage-storage';
 import { UsageStorageService } from '../services/observability/usage-storage';
@@ -7,6 +8,7 @@ import { ProbeService } from '../services/probes/probe-service';
 import { QuotaEnforcer } from '../services/quota/quota-enforcer';
 import { QuotaScheduler } from '../services/quota/quota-scheduler';
 import { authenticate, ManagementAuthError, requireAdmin } from './management/_principal';
+import { registerAgyProxyRoutes } from './management/agy-proxy';
 import { registerBackupRoutes, registerRestoreRoutes } from './management/backup';
 import { registerConcurrencyRoutes } from './management/concurrency';
 import { registerConfigRoutes } from './management/config';
@@ -122,6 +124,7 @@ export async function registerManagementRoutes(
       await registerTestRoutes(adminOnly, probeService);
       await registerOAuthRoutes(adminOnly);
       await registerLoggingRoutes(adminOnly);
+      await registerAgyProxyRoutes(adminOnly, () => getAgyProxyService(usageStorage));
       await registerRestartRoutes(adminOnly);
       await registerProviderRoutes(adminOnly);
       await registerMetricsRoutes(adminOnly, usageStorage);

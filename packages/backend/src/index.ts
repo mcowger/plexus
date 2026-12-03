@@ -45,6 +45,7 @@ import { registerManagementRoutes } from './routes/management';
 import { registerMcpRoutes } from './routes/mcp';
 import { registerOpenApiRoute } from './routes/openapi';
 import { registerRawPassthroughRoutes } from './routes/raw-passthrough';
+import { getAgyProxyService, readAgyProxySettings, shutdownAgyProxy } from './services/agy-proxy';
 import { ConfigService } from './services/configuration/config-service';
 import { Dispatcher } from './services/dispatch/dispatcher';
 import { mcpProcessManager } from './services/mcp-local/mcp-process-manager';
@@ -490,10 +491,22 @@ const start = async () => {
     await fastify.listen({ port, host });
     logger.info(`Server listening on http://localhost:${port}`);
 
+    // The agy proxy is optional; a failure here is logged and must not take Plexus down.
+    try {
+      const agySettings = await readAgyProxySettings();
+      if (agySettings.enabled) {
+        await getAgyProxyService(usageStorage).start(agySettings);
+        logger.info(`agy proxy listening on ${agySettings.host}:${agySettings.port}`);
+      }
+    } catch (err) {
+      logger.error('Failed to start agy proxy; continuing without it', err);
+    }
+
     gracefulShutdown.configure({
       drainTimeoutMs: parseDrainTimeoutMs(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
       cleanup: async () => {
         await quotaScheduler.stop();
+        await shutdownAgyProxy();
         await usageStorage.stopCleanupJob();
         await mcpUsageStorage.stopCleanupJob();
         await responsesStorage.stopCleanupJob();

@@ -1,0 +1,26 @@
+get:
+  tags:
+    - Management — Antigravity Proxy
+  summary: Download the proxy CA certificate (admin only)
+  description: |
+    Returns the public certificate of the proxy certificate authority as PEM,
+    served as an attachment named `plexus-ca.pem`. Clients must trust this CA
+    for HTTPS traffic to the proxy to be accepted. The private key is never returned.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: CA certificate in PEM format.
+      content:
+        application/x-pem-file:
+          schema:
+            type: string
+    '401':
+      description: Authentication required or invalid credentials.
+    '404':
+      description: No CA has been generated yet. Enable the proxy first.
+    '500':
+      description: Internal server error.
+  operationId: getV0ManagementAgyProxyCaPem

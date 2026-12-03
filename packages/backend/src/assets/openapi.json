@@ -75,6 +75,10 @@
       "description": "Model and catalog discovery."
     },
     {
+      "name": "Management — Antigravity Proxy",
+      "description": "Watch-only TLS proxy for Antigravity (agy) traffic and its proxy CA."
+    },
+    {
       "name": "Management — Auth",
       "description": "Admin-key verification and self-service identity."
     },
@@ -10290,6 +10294,196 @@
         "operationId": "postV0ManagementRestart"
       }
     },
+    "/v0/management/agy-proxy": {
+      "get": {
+        "tags": [
+          "Management — Antigravity Proxy"
+        ],
+        "summary": "Get Antigravity proxy status (admin only)",
+        "description": "Returns the persisted proxy settings, whether the listener is currently\nrunning, and public metadata for the proxy certificate authority (CA).\nThe CA private key is never returned.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Proxy status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgyProxyStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "getV0ManagementAgyProxy"
+      },
+      "patch": {
+        "tags": [
+          "Management — Antigravity Proxy"
+        ],
+        "summary": "Update Antigravity proxy settings (admin only)",
+        "description": "Applies a partial update to the proxy settings. The listener is started,\nstopped, or restarted to match the new settings. Settings are persisted only\nwhen the listener change succeeds. If it fails, the previous listener is restored.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535
+                  }
+                }
+              },
+              "examples": {
+                "enable": {
+                  "value": {
+                    "enabled": true,
+                    "port": 8899
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated proxy status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgyProxyStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body, or the listener could not start."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "409": {
+            "description": "The configured port is already in use."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "patchV0ManagementAgyProxy"
+      }
+    },
+    "/v0/management/agy-proxy/ca.pem": {
+      "get": {
+        "tags": [
+          "Management — Antigravity Proxy"
+        ],
+        "summary": "Download the proxy CA certificate (admin only)",
+        "description": "Returns the public certificate of the proxy certificate authority as PEM,\nserved as an attachment named `plexus-ca.pem`. Clients must trust this CA\nfor HTTPS traffic to the proxy to be accepted. The private key is never returned.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CA certificate in PEM format.",
+            "content": {
+              "application/x-pem-file": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "No CA has been generated yet. Enable the proxy first."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "getV0ManagementAgyProxyCaPem"
+      }
+    },
+    "/v0/management/agy-proxy/ca/rotate": {
+      "post": {
+        "tags": [
+          "Management — Antigravity Proxy"
+        ],
+        "summary": "Rotate the proxy CA (admin only)",
+        "description": "Generates a new certificate authority and replaces all per-host certificates\nissued by the previous CA. Every client must trust the new CA\n(`/v0/management/agy-proxy/ca.pem`) before traffic through the proxy will\nsucceed again.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The new CA metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "fingerprintSha256",
+                    "createdAt",
+                    "expiresAt"
+                  ],
+                  "properties": {
+                    "fingerprintSha256": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "expiresAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "500": {
+            "description": "Internal server error."
+          }
+        },
+        "operationId": "postV0ManagementAgyProxyCaRotate"
+      }
+    },
     "/v0/management/backup": {
       "get": {
         "tags": [
@@ -11573,6 +11767,68 @@
         },
         "example": {
           "target": "openrouter"
+        }
+      },
+      "AgyProxyStatus": {
+        "type": "object",
+        "description": "Antigravity proxy settings, runtime state, and CA metadata. The CA private key is never included.\n",
+        "required": [
+          "settings",
+          "running",
+          "ca"
+        ],
+        "properties": {
+          "settings": {
+            "type": "object",
+            "required": [
+              "enabled",
+              "host",
+              "port"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "host": {
+                "type": "string",
+                "description": "Interface address the proxy listens on."
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Whether the proxy listener is currently accepting connections."
+          },
+          "ca": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "CA metadata, or null when no CA has been generated yet.",
+            "required": [
+              "fingerprintSha256",
+              "createdAt",
+              "expiresAt"
+            ],
+            "properties": {
+              "fingerprintSha256": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
         }
       },
       "UsageSummary": {

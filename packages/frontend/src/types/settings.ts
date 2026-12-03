@@ -238,3 +238,21 @@ export interface OAuthProviderModelsResult {
   /** Present only on a fallback — a warning, not a hard error. */
   warning?: string;
 }
+
+export interface AgyProxySettingsDto {
+  enabled: boolean;
+  host: string;
+  port: number;
+}
+
+export interface AgyProxyCaInfo {
+  fingerprintSha256: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface AgyProxyStatus {
+  settings: AgyProxySettingsDto;
+  running: boolean;
+  ca: AgyProxyCaInfo | null;
+}
