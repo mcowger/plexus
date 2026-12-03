@@ -1,14 +1,93 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-labelledby="title desc">
-  <title id="title">A request through Plexus</title>
-  <desc id="desc">A four-step diagram: client request, protocol translation, policy-aware routing, and provider response with metrics.</desc>
-  <rect width="1200" height="360" rx="28" fill="#0b1020"/>
-  <text x="64" y="76" fill="#f6f8fc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="34" font-weight="700">The request path stays yours.</text>
-  <text x="64" y="108" fill="#94a3bd" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="18">Bring your clients and provider accounts. Plexus handles the boundary between them.</text>
-  <path d="M245 210H348M526 210H629M807 210H910" stroke="#4a5978" stroke-width="2" stroke-dasharray="8 8"/>
-  <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
-    <g transform="translate(64 157)"><rect width="181" height="106" rx="16" fill="#141c31" stroke="#33405d"/><text x="20" y="34" fill="#26c6da" font-family="ui-monospace, monospace" font-size="13">01 / REQUEST</text><text x="20" y="68" fill="#f6f8fc" font-size="21" font-weight="650">Your client</text><text x="20" y="91" fill="#94a3bd" font-size="15">OpenAI · Anthropic · Gemini</text></g>
-    <g transform="translate(348 157)"><rect width="178" height="106" rx="16" fill="#141c31" stroke="#33405d"/><text x="20" y="34" fill="#5d73ff" font-family="ui-monospace, monospace" font-size="13">02 / NORMALIZE</text><text x="20" y="68" fill="#f6f8fc" font-size="21" font-weight="650">One surface</text><text x="20" y="91" fill="#94a3bd" font-size="15">Streaming · tools · media</text></g>
-    <g transform="translate(629 157)"><rect width="178" height="106" rx="16" fill="#141c31" stroke="#33405d"/><text x="20" y="34" fill="#b260e9" font-family="ui-monospace, monospace" font-size="13">03 / ROUTE</text><text x="20" y="68" fill="#f6f8fc" font-size="21" font-weight="650">Best target</text><text x="20" y="91" fill="#94a3bd" font-size="15">Cost · latency · failover</text></g>
-    <g transform="translate(910 157)"><rect width="226" height="106" rx="16" fill="#141c31" stroke="#33405d"/><text x="20" y="34" fill="#f2b944" font-family="ui-monospace, monospace" font-size="13">04 / OBSERVE</text><text x="20" y="68" fill="#f6f8fc" font-size="21" font-weight="650">Response + evidence</text><text x="20" y="91" fill="#94a3bd" font-size="15">Tokens · cost · logs · quotas</text></g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540" viewBox="0 0 1200 540" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">How traffic moves through Plexus</title>
+  <desc id="arch-desc">Architecture map showing three paths through Plexus: LLM and multimodal requests translated and routed across OAuth subscriptions and provider APIs, MCP client traffic proxied to remote or local bunx and uvx servers, and watch-only TLS inspection for Antigravity, all feeding SQLite or PostgreSQL usage, quota, and trace storage.</desc>
+
+  <rect x="1" y="1" width="1198" height="538" rx="24" fill="#0B1020" stroke="#1E293B" stroke-width="2"/>
+
+  <!-- Header -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif">
+    <text x="40" y="56" fill="#F8FAFC" font-size="34" font-weight="750" letter-spacing="-0.8">How traffic moves through Plexus</text>
+    <text x="40" y="88" fill="#94A3B8" font-size="20">Normalize inference and MCP on the gateway path, or observe locked clients transparently.</text>
+  </g>
+
+  <!-- Column headers -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" font-weight="700" letter-spacing="0.5">
+    <text x="40" y="130" fill="#38BDF8">01 / CLIENT SURFACES</text>
+    <text x="388" y="130" fill="#FBBF24">02 / PLEXUS ENGINE</text>
+    <text x="836" y="130" fill="#34D399">03 / UPSTREAMS &amp; STATE</text>
+  </g>
+
+  <!-- Flow connectors -->
+  <g fill="none" stroke-linecap="round">
+    <!-- Lane 1 connectors -->
+    <path d="M344 220H388" stroke="#F59E0B" stroke-width="2.5"/>
+    <path d="M379 213L388 220L379 227" stroke="#F59E0B" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M792 220H836" stroke="#10B981" stroke-width="2.5"/>
+    <path d="M827 213L836 220L827 227" stroke="#10B981" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Lane 2 connectors -->
+    <path d="M344 358H388" stroke="#8B5CF6" stroke-width="2.5"/>
+    <path d="M379 351L388 358L379 365" stroke="#8B5CF6" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M792 358H836" stroke="#8B5CF6" stroke-width="2.5"/>
+    <path d="M827 351L836 358L827 365" stroke="#8B5CF6" stroke-width="2.5" stroke-linejoin="round"/>
+
+    <!-- Telemetry & Lane 3 connectors into SQLite / Postgres store -->
+    <path d="M792 462H836" stroke="#06B6D4" stroke-width="2.2" stroke-dasharray="6 5"/>
+    <path d="M827 455L836 462L827 469" stroke="#06B6D4" stroke-width="2.2" stroke-linejoin="round"/>
+    <path d="M998 294V312M998 404V420" stroke="#334155" stroke-width="2" stroke-dasharray="4 4"/>
+  </g>
+
+  <!-- LANE 1: LLM & Multimodal Gateway -->
+  <g id="lane-inference">
+    <rect x="40" y="146" width="304" height="148" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+    <text x="58" y="180" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">LLM &amp; Media SDKs</text>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">
+      <text x="58" y="212" fill="#E2E8F0">/v1/chat/completions</text>
+      <text x="58" y="240" fill="#CBD5E1">/v1/responses · messages</text>
+      <text x="58" y="268" fill="#94A3B8">/v1beta/models · media</text>
+    </g>
+
+    <rect x="388" y="146" width="404" height="148" rx="14" fill="#131D35" stroke="#F59E0B" stroke-opacity="0.7" stroke-width="1.5"/>
+    <text x="408" y="180" fill="#FBBF24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">Translate, Route &amp; Recover</text>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="18">
+      <text x="408" y="212" fill="#F8FAFC">2-way streaming &amp; tool translation</text>
+      <text x="408" y="240" fill="#CBD5E1">Selectors: quota · perf · latency · cost</text>
+      <text x="408" y="268" fill="#94A3B8">Cooldowns · stall recovery · vision</text>
+    </g>
+
+    <rect x="836" y="146" width="324" height="148" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+    <text x="856" y="180" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">Providers &amp; OAuth</text>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="18">
+      <text x="856" y="212" fill="#E2E8F0">OpenAI · Anthropic · Gemini</text>
+      <text x="856" y="240" fill="#CBD5E1">OAuth: Claude · Copilot · Codex</text>
+      <text x="856" y="268" fill="#94A3B8">OpenRouter · Groq · Ollama</text>
+    </g>
+  </g>
+
+  <!-- LANE 2: MCP Gateway & Server Sets -->
+  <g id="lane-mcp">
+    <rect x="40" y="312" width="304" height="92" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+    <text x="58" y="346" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">MCP Clients</text>
+    <text x="58" y="378" fill="#C4B5FD" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">/mcp/:name · /mcp/&lt;set&gt;</text>
+
+    <rect x="388" y="312" width="404" height="92" rx="14" fill="#131933" stroke="#8B5CF6" stroke-opacity="0.65" stroke-width="1.5"/>
+    <text x="408" y="346" fill="#C4B5FD" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">MCP Proxy &amp; Server Sets</text>
+    <text x="408" y="378" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="18">Key auth · tool prefixes · MCP logs</text>
+
+    <rect x="836" y="312" width="324" height="92" rx="14" fill="#0F172A" stroke="#1E293B" stroke-width="1.5"/>
+    <text x="856" y="346" fill="#F8FAFC" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">MCP Upstreams</text>
+    <text x="856" y="378" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="18">Remote HTTP · local bunx / uvx</text>
+  </g>
+
+  <!-- LANE 3: Watch-only Antigravity Proxy + Shared Telemetry & Config Store -->
+  <g id="lane-watch-and-store">
+    <rect x="40" y="420" width="752" height="84" rx="14" fill="#0B1324" stroke="#06B6D4" stroke-opacity="0.6" stroke-width="1.5" stroke-dasharray="7 5"/>
+    <text x="58" y="453" fill="#22D3EE" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">Watch-only TLS Proxy (agy)</text>
+    <text x="408" y="453" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="18">Zero mutation · native Google OAuth</text>
+    <text x="58" y="483" fill="#94A3B8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18">HTTPS_PROXY → logs usage &amp; wire traces without rewriting traffic</text>
+
+    <rect x="836" y="420" width="324" height="84" rx="14" fill="#08201B" stroke="#10B981" stroke-opacity="0.6" stroke-width="1.5"/>
+    <text x="856" y="453" fill="#34D399" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="21" font-weight="700">SQLite / PostgreSQL</text>
+    <text x="856" y="483" fill="#CBD5E1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif" font-size="18">Traces · quotas · AES-256-GCM</text>
   </g>
 </svg>

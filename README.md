@@ -1,73 +1,89 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="Plexus: one API surface for every LLM provider, with routes from OpenAI, Anthropic, and Gemini requests to model targets.">
+  <img src="./assets/readme/hero.svg" width="100%" alt="Plexus: self-hosted LLM and MCP gateway translating OpenAI, Anthropic, and Gemini calls, routing model aliases across subscription and pay-as-you-go target groups, and recording TTFT, throughput, tokens, and cost.">
 </p>
 
 <p align="center">
-  <a href="https://discord.com/invite/linuxchat">Discord invite</a> ·
-  <a href="https://discord.com/channels/292942011261124608/1503831216095367239">Plexus chat</a> ·
-  <a href="docs/openapi/openapi.yaml">API reference</a> ·
-  <a href="docs/CONFIGURATION.md">Configuration</a> ·
-  <a href="docs/CUSTOM_QUOTA_CHECKERS.md">Custom quota checkers</a> ·
   <a href="docs/INSTALLATION.md">Installation</a> ·
-  <a href="docs/TESTING.md">Testing</a>
+  <a href="docs/CONFIGURATION.md">Configuration</a> ·
+  <a href="docs/MCP.md">MCP gateway</a> ·
+  <a href="docs/AGY.md">Antigravity proxy</a> ·
+  <a href="docs/CUSTOM_QUOTA_CHECKERS.md">Custom quota checkers</a> ·
+  <a href="docs/openapi/openapi.yaml">API reference</a> ·
+  <a href="docs/TESTING.md">Testing</a> ·
+  <a href="https://discord.com/invite/linuxchat">Discord</a> ·
+  <a href="https://discord.com/channels/292942011261124608/1503831216095367239">Plexus chat</a>
 </p>
 
-Plexus sits in front of your LLM providers so clients can use one consistent API while you choose how requests are translated, routed, observed, and recovered. It supports OpenAI, Anthropic, Gemini, OpenAI-compatible providers, OAuth-backed subscriptions, and streamable HTTP MCP servers.
+Plexus sits between your clients and your AI providers so every tool can speak its preferred protocol while you control translation, routing, quotas, and failover from one self-hosted binary or container. Bring direct API keys, OAuth-backed subscriptions, OpenAI-compatible endpoints, and remote or local MCP servers—without rewriting client code.
 
-## Why Plexus
+## See the control plane
 
-- **Keep client code stable.** Accept OpenAI Chat Completions and Responses, Anthropic Messages, Gemini native requests, embeddings, audio, images, streaming, and tool use.
-- **Route on your terms.** Map aliases to one or more targets with `random`, `in_order`, `cost`, `performance`, `latency`, `usage`, `quota`, or `e2e_performance` selection.
-- **Operate with evidence.** Inspect request logs, tokens, cost, latency, live throughput, provider health, and per-key quotas from the dashboard.
-- **Stay resilient.** Apply exponential cooldowns, fail over failed providers, detect stalled streams, and use vision fallthrough for non-vision targets.
+Configure providers, model aliases, keys, and quotas from the embedded web UI, and inspect live throughput, token breakdowns, cost, and wire-level debug traces for every call.
+
+| **Dashboard**                                                                                            | **Providers**                                                                                                                   |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| ![Dashboard showing request volume, tokens, cost, and hourly activity](docs/images/dashhome.png)         | ![Providers view showing enabled status and protocol pills for chat, messages, responses, and OAuth](docs/images/providers.png) |
+| **Request logs**                                                                                         | **Model aliases**                                                                                                               |
+| ![Request logs with model, provider, tokens, cost, TTFT, duration, and throughput](docs/images/logs.png) | ![Model aliases mapping virtual model names across ordered provider target groups](docs/images/models.png)                      |
+
+## How Plexus works
 
 <p align="center">
-  <img src="./assets/readme/request-path.svg" width="100%" alt="A request through Plexus: your client, one normalized API surface, policy-aware routing, and an observable response.">
+  <img src="./assets/readme/request-path.svg" width="100%" alt="Architecture diagram showing three paths through Plexus: LLM and media SDKs translated and routed to OAuth subscriptions and APIs, MCP clients proxied to remote or local bunx and uvx servers, and watch-only TLS inspection for Antigravity, backed by SQLite or PostgreSQL.">
 </p>
+
+- **Bidirectional protocol translation.** Accept OpenAI Chat Completions (`/v1/chat/completions`) and Responses (`/v1/responses`), Anthropic Messages (`/v1/messages`), native Gemini (`/v1beta/models/*`), embeddings, audio, and images—streaming and tool calls included—regardless of upstream provider format.
+- **Ordered target groups & policy routing.** Organize alias targets into priority tiers (for example, `subscription` → `payg` → `backup`) and select healthy providers within each tier by `quota`, `e2e_performance`, `performance`, `latency`, `cost`, `usage`, `in_order`, or `random`, with optional background probing so live traffic never pays exploration latency.
+- **Resilience at the provider boundary.** Quarantine failing upstreams with exponential cooldowns, detect and recover stalled streams, enforce per-key spend or token quotas, and apply vision fallthrough when non-vision targets receive images.
+- **MCP gateway & encrypted storage.** Proxy upstream HTTP or managed local (`bunx` / `uvx`) MCP servers at `/mcp/:name`, merge multi-server tool sets with prefix isolation at `/mcp/<set>`, and encrypt stored API keys, OAuth tokens, and MCP headers at rest with AES-256-GCM when `ENCRYPTION_KEY` is set.
 
 ## Quick start
 
-`ADMIN_KEY` is required for the dashboard and management API. `DATABASE_URL` is optional and defaults to SQLite at `./data/plexus.db`; use a PostgreSQL connection string for production.
+`ADMIN_KEY` is required for the dashboard and management API. `DATABASE_URL` is optional and defaults to SQLite at `./data/plexus.db`; pass a `postgres://` URI for PostgreSQL.
 
-### Run with Docker
+### 1. Start Plexus
+
+**Docker:**
 
 ```bash
 docker run -p 4000:4000 \
   -v plexus-data:/app/data \
   -e ADMIN_KEY="your-admin-password" \
-  -e ENCRYPTION_KEY="your-generated-hex-key" \
+  -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
   ghcr.io/mcowger/plexus:latest
 ```
 
-### Or use a standalone binary
-
-Download a pre-built binary from [GitHub Releases](https://github.com/mcowger/plexus/releases/latest):
+**Standalone binary** (self-contained with embedded migrations and web UI from [GitHub Releases](https://github.com/mcowger/plexus/releases/latest)):
 
 ```bash
-# macOS Apple Silicon
-curl -L https://github.com/mcowger/plexus/releases/latest/download/plexus-macos -o plexus
+# macOS (Apple Silicon)
+curl -fL https://github.com/mcowger/plexus/releases/latest/download/plexus-macos -o plexus
 chmod +x plexus
 ADMIN_KEY="your-admin-password" ./plexus
 
-# Linux x64
-curl -L https://github.com/mcowger/plexus/releases/latest/download/plexus-linux -o plexus
+# Linux x64 (use plexus-linux-arm64 on ARM64)
+curl -fL https://github.com/mcowger/plexus/releases/latest/download/plexus-linux-amd64 -o plexus
 chmod +x plexus
 ADMIN_KEY="your-admin-password" ./plexus
 ```
 
+<details>
+<summary>Windows x64 (PowerShell)</summary>
+
 ```powershell
-# Windows x64
 Invoke-WebRequest -Uri "https://github.com/mcowger/plexus/releases/latest/download/plexus.exe" -OutFile "plexus.exe"
 $env:ADMIN_KEY = "your-admin-password"
 $env:DATABASE_URL = "sqlite://./data/plexus.db"
 .\plexus.exe
 ```
 
-The binary is self-contained; database migrations and the web dashboard are embedded. See [Installation](docs/INSTALLATION.md) for Docker Compose, Windows troubleshooting, source builds, and environment variables.
+</details>
 
-### Send a request
+See [Installation](docs/INSTALLATION.md) for Docker Compose, graceful `SIGUSR1` request draining, source builds, and Windows troubleshooting.
 
-Open the dashboard at `http://localhost:4000`, then create/configure an API key and model alias. Send a request:
+### 2. Configure & send a request
+
+Open `http://localhost:4000`, add a provider (or sign in to an [OAuth provider](docs/CONFIGURATION.md#oauth-providers)), create a client API key, and map a model alias such as `fast`. Then point any OpenAI-, Anthropic-, or Gemini-compatible client at Plexus:
 
 ```bash
 curl -X POST http://localhost:4000/v1/chat/completions \
@@ -76,33 +92,16 @@ curl -X POST http://localhost:4000/v1/chat/completions \
   -d '{"model": "fast", "messages": [{"role": "user", "content": "Hello!"}]}'
 ```
 
-OAuth providers are configured in the Admin UI. See [Configuration: OAuth providers](docs/CONFIGURATION.md#oauth-providers-pi-ai).
-
-## See the control plane
-
-The dashboard is the operating view: configure providers and aliases, investigate every request, and watch usage and quota health.
-
-| Dashboard                                                                                              | Providers                                                                                            |
-| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| ![Dashboard showing request volume, tokens, cost, and recent activity](docs/images/dashhome.png)       | ![Providers view showing provider status, quota indicators, and controls](docs/images/providers.png) |
-| Request logs                                                                                           | Model aliases                                                                                        |
-| ![Request logs with model, provider, tokens, cost, latency, and live throughput](docs/images/logs.png) | ![Model aliases with targets, selectors, and routing priorities](docs/images/models.png)             |
-
-## Built for the edges of provider APIs
-
-**Protocol translation** handles OpenAI, Anthropic, Gemini, and compatible formats in both directions, including streaming and tool use. **MCP proxying** isolates sessions for streamable HTTP MCP servers. **Encryption at rest** protects API keys, OAuth tokens, provider secrets, and MCP headers with AES-256-GCM when `ENCRYPTION_KEY` is set. See [Configuration](docs/CONFIGURATION.md) for the full operating model.
+All runtime settings live in the database and can be managed from the **Admin UI**, the `/v0/management/*` REST endpoints, the `/mcp/plexus` management MCP server, or [`@mcowger/plexus-cli`](packages/cli/README.md) (`bunx @mcowger/plexus-cli api list`). See [Configuration](docs/CONFIGURATION.md) for the full operating model.
 
 ## Watch-only proxy for Antigravity (agy)
 
-Some clients can't be pointed at a gateway: Google Antigravity (`agy`) signs in with your own Google account, and its gateway mode turns that sign-in off. Plexus can instead sit in the path as a transparent TLS proxy and log what passes through, with the client still talking to Google as itself.
+Some clients cannot be pointed at a gateway: Google Antigravity (`agy`) signs in with your own Google account, and its gateway mode turns that sign-in off. Plexus can instead sit in the path as a transparent TLS proxy and log what passes through while the client continues talking directly to Google as itself.
 
-- **Nothing is modified.** Plexus does not modify any part of a request or response. Bodies, credentials, and application headers go through as received, and Plexus doesn't translate, retry, cache, reroute, or rotate keys. agy keeps using your own OAuth session. Because it only watches, it does none of the things enforcement against key-rotation and gateway tools is aimed at, so it is built not to trigger bans.
-- **Full observability.** Inference calls show up in the request log with model, token usage (including reasoning tokens), finish reason, tool counts, latency, and live throughput. With debug capture on, traces hold the exact wire request and response.
-- **Off by default, opt-in.** An admin enables it in Config → Antigravity Proxy and picks the bind address and port. Plexus generates a CA (valid 5 years) that you download and trust on the client, and the CA can be rotated from the same page.
-- **Limited targets.** The proxy only intercepts Google hosts (`*.googleapis.com`, `*.googleusercontent.com`, `*.run.app` on port 443). Other `CONNECT` requests get a 403 by default.
-- **Optional pass-through.** agy's shell tools and remote MCP servers inherit `HTTPS_PROXY` too. An admin can let a list of client IPs or CIDR ranges relay other `CONNECT` targets, on any port, through Plexus as an opaque TCP tunnel, with no TLS termination and no recording. Link-local destinations such as cloud metadata are never relayed; loopback and private networks are.
-
-Point the client at it:
+- **Nothing is modified.** Request and response bodies, credentials, and application headers pass through untouched. Plexus does not translate, retry, cache, reroute, or rotate keys, so `agy` keeps using your own OAuth session without triggering enforcement aimed at gateway or key-rotation tools.
+- **Full observability.** Inference calls appear in the request log with model, token usage (including reasoning tokens), finish reason, tool counts, latency, and live throughput. With debug capture enabled, traces retain the exact wire request and response.
+- **Off by default, opt-in.** Enable it in **Config → Antigravity Proxy** to choose the bind address and port, download the generated 5-year CA certificate to trust on the client, and rotate the CA whenever needed.
+- **Scoped interception with optional TCP pass-through.** By default, only Google hosts (`*.googleapis.com`, `*.googleusercontent.com`, `*.run.app` on port 443) are intercepted and other `CONNECT` requests return `403`. Because `agy` shell tools and remote MCP servers inherit `HTTPS_PROXY`, admins can allowlist client IPs or CIDRs to relay non-Google `CONNECT` targets as opaque TCP tunnels with no TLS termination or recording (link-local destinations such as cloud metadata are never relayed).
 
 ```sh
 export HTTPS_PROXY=http://<plexus-host>:<port>
@@ -111,23 +110,19 @@ export SSL_CERT_FILE=$PWD/bundle.pem
 agy
 ```
 
-There is no proxy authentication, so anyone who can reach the port can use it; bind it to a trusted network. See [docs/AGY.md](docs/AGY.md) for the design and details.
+The proxy has no authentication, so bind it only to a trusted network. See [Antigravity Proxy](docs/AGY.md) for architecture and setup details.
 
----
+## Operations & development
 
-## Admin CLI
+### Rekey encrypted secrets
 
-Pass a subcommand as the first argument to the binary or `bun run src/index.ts`:
-
-- `rekey` decrypts sensitive fields with the current `ENCRYPTION_KEY` and re-encrypts them with `NEW_ENCRYPTION_KEY`.
+Rotate `ENCRYPTION_KEY` across stored provider credentials, OAuth tokens, and MCP headers:
 
 ```bash
 ENCRYPTION_KEY="<current-key>" NEW_ENCRYPTION_KEY="<new-key>" ./plexus rekey
 ```
 
----
-
-## Development
+### Local development
 
 ```bash
 bun install
@@ -135,17 +130,9 @@ bun run dev
 bun test
 ```
 
-The dev port is derived from the worktree directory name. Use
-`mise exec -- bun run dev` when mise is not activated in your shell. For a
-background stack, use `bun run dev:agent --detach` and stop it with
-`bun run dev:stop` (prefix both with `mise exec --` when needed). FRP exposure
-is optional: when `frpc`, `FRPC_SERVER_ADDR`, and `FRPC_AUTH_TOKEN` are
-available, the dev server creates a worktree-specific tunnel and tears it down
-with the server.
+The dev port is derived automatically from the git worktree directory name (prefix commands with `mise exec --` when `mise` is not activated in your shell). For a background stack, run `bun run dev:agent --detach` and stop it with `bun run dev:stop`. When `frpc`, `FRPC_SERVER_ADDR`, and `FRPC_AUTH_TOKEN` are present, the dev server provisions a worktree-specific tunnel automatically.
 
-Tests run on Bun's built-in runner: `bun test` (no flags needed). See [Testing](docs/TESTING.md) for the mocking and isolation rules every test file must follow.
-
----
+See [Contributing](CONTRIBUTING.md) for development workflows and [Testing](docs/TESTING.md) for the mocking and isolation rules required across Bun test files.
 
 ## License
 
