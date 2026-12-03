@@ -69,6 +69,8 @@ export const requestUsage = sqliteTable(
     kwhUsed: real('kwh_used'),
     // Provider-reported cost (actual cost from provider, e.g. from SSE `: cost` comments)
     providerReportedCost: real('provider_reported_cost'),
+    responseBytes: integer('response_bytes'),
+    semanticBytes: integer('semantic_bytes'),
   },
   (table) => ({
     dateIdx: index('idx_request_usage_date').on(table.date),

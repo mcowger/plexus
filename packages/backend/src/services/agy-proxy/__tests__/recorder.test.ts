@@ -99,6 +99,7 @@ function startRecording(
 describe('createInferenceRecorder', () => {
   let storage: UsageStorageService;
   let emitStartedAsync: Mock<UsageStorageService['emitStartedAsync']>;
+  let registerInFlight: Mock<UsageStorageService['registerInFlight']>;
   let saveRequest: Mock<UsageStorageService['saveRequest']>;
   let saveError: Mock<UsageStorageService['saveError']>;
   let saveDebugLog: Mock<UsageStorageService['saveDebugLog']>;
@@ -107,7 +108,7 @@ describe('createInferenceRecorder', () => {
     storage = new UsageStorageService();
     emitStartedAsync = spyOn(storage, 'emitStartedAsync').mockImplementation(() => {});
     spyOn(storage, 'emitUpdatedAsync').mockImplementation(() => {});
-    spyOn(storage, 'registerInFlight').mockImplementation(() => {});
+    registerInFlight = spyOn(storage, 'registerInFlight').mockImplementation(() => {});
     spyOn(storage, 'deregisterInFlight').mockImplementation(() => {});
     saveRequest = spyOn(storage, 'saveRequest').mockImplementation(async () => {});
     saveError = spyOn(storage, 'saveError').mockImplementation(async () => {});
@@ -161,6 +162,22 @@ describe('createInferenceRecorder', () => {
     expect(record.costCached).toBe(0);
     expect(record.costCacheWrite).toBe(0);
     expect(record.costTotal).toBe(0);
+    const expectedBytes = enc.encode(sseWire).byteLength;
+    expect(record.responseBytes).toBe(expectedBytes);
+    expect(record.semanticBytes).toBe(expectedBytes);
+    expect(registerInFlight).toHaveBeenCalledWith(
+      record.requestId,
+      expect.any(Object),
+      null,
+      true,
+      {
+        provider: 'antigravity',
+        model: null,
+        incomingApiType: 'raw',
+        outgoingApiType: 'raw',
+        isPassthrough: false,
+      }
+    );
     expect(saveError).not.toHaveBeenCalled();
   });
 
@@ -256,10 +273,14 @@ describe('createInferenceRecorder', () => {
     const recording = startRecording(storage, STREAM_PATH);
     recording.onRequestBody(enc.encode(requestText));
     recording.onResponseHead(200, new Headers({ 'content-type': 'text/event-stream' }));
-    recording.onResponseChunk(enc.encode(`data: ${JSON.stringify(streamEvents[0])}\r\n\r\n`));
+    const chunk = enc.encode(`data: ${JSON.stringify(streamEvents[0])}\r\n\r\n`);
+    recording.onResponseChunk(chunk);
     await recording.fail('cancelled');
 
-    expect(savedRecord().responseStatus).toBe('cancelled');
+    const record = savedRecord();
+    expect(record.responseStatus).toBe('cancelled');
+    expect(record.responseBytes).toBe(chunk.byteLength);
+    expect(record.semanticBytes).toBe(chunk.byteLength);
     expect(saveError).not.toHaveBeenCalled();
   });
 });

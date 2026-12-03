@@ -7,8 +7,22 @@ import { NewRequestUsage } from '../../db/types';
 import { UsageRecord } from '../../types/usage';
 import { logger } from '../../utils/logger';
 import type { StallInspector } from '../inspectors/stall-inspector';
+import {
+  BytesPerTokenCalibrator,
+  type BytesPerTokenResolution,
+  type BytesPerTokenSource,
+  type CalibrationLookupContext,
+} from './bytes-per-token-calibrator';
 import { DebugLogRecord, DebugManager } from './debug-manager';
 import { getCurrentKeyName } from './request-context';
+
+export interface InFlightCalibrationMeta {
+  provider?: string | null;
+  model?: string | null;
+  incomingApiType?: string | null;
+  outgoingApiType?: string | null;
+  isPassthrough?: boolean;
+}
 
 export interface ProgressUpdate {
   requestId: string;
@@ -18,6 +32,8 @@ export interface ProgressUpdate {
   bytesPerSec: number | null;
   semanticBytesReceived: number;
   semanticBytesPerSec: number | null;
+  bytesPerToken: number;
+  bytesPerTokenSource: BytesPerTokenSource;
   state: 'DISPATCHED' | 'GRACE_PERIOD' | 'MONITORING' | 'THROUGHPUT_STALLED';
   elapsedMs: number;
 }
@@ -103,35 +119,100 @@ export class UsageStorageService extends EventEmitter {
   /** In-flight initial sweep, awaited by the matching stop() so it cannot outlive the caller. */
   private initialSweep: Promise<unknown> | null = null;
   private telemetryQueue: Promise<void> = Promise.resolve();
+  private calibrator = new BytesPerTokenCalibrator();
   private inFlightRegistry = new Map<
     string,
-    { inspector: StallInspector; apiKey: string | null; isStreamed: boolean }
+    {
+      inspector: StallInspector;
+      apiKey: string | null;
+      isStreamed: boolean;
+      meta: InFlightCalibrationMeta;
+    }
   >();
 
   registerInFlight(
     requestId: string,
     inspector: StallInspector,
     apiKey: string | null,
-    isStreamed = false
+    isStreamed = false,
+    meta: InFlightCalibrationMeta = {}
   ): void {
-    this.inFlightRegistry.set(requestId, { inspector, apiKey, isStreamed });
+    this.inFlightRegistry.set(requestId, {
+      inspector,
+      apiKey,
+      isStreamed,
+      meta: { ...meta },
+    });
   }
 
   deregisterInFlight(requestId: string): void {
     this.inFlightRegistry.delete(requestId);
   }
 
+  private updateInFlightMeta(record: Partial<UsageRecord>): void {
+    if (!record.requestId) return;
+    const entry = this.inFlightRegistry.get(record.requestId);
+    if (!entry) return;
+
+    const provider = record.finalAttemptProvider ?? record.provider;
+    if (provider !== undefined) {
+      entry.meta.provider = provider;
+    }
+
+    const model = record.finalAttemptModel ?? record.selectedModelName;
+    if (model !== undefined) {
+      entry.meta.model = model;
+    }
+
+    if (record.incomingApiType !== undefined) {
+      entry.meta.incomingApiType = record.incomingApiType;
+    }
+    if (record.outgoingApiType !== undefined) {
+      entry.meta.outgoingApiType = record.outgoingApiType;
+    }
+    if (record.isPassthrough !== undefined) {
+      entry.meta.isPassthrough = record.isPassthrough;
+    }
+  }
+
   getProgressUpdates(): ProgressUpdate[] {
     const updates: ProgressUpdate[] = [];
-    for (const [requestId, { inspector, apiKey, isStreamed }] of this.inFlightRegistry) {
+    for (const [requestId, { inspector, apiKey, isStreamed, meta }] of this.inFlightRegistry) {
       try {
         const stats = inspector.getStats();
-        updates.push({ requestId, apiKey, isStreamed, ...stats });
+        const { bytesPerToken, source } = this.calibrator.resolve({
+          ...meta,
+          isStreamed,
+        });
+        updates.push({
+          requestId,
+          apiKey,
+          isStreamed,
+          ...stats,
+          bytesPerToken,
+          bytesPerTokenSource: source,
+        });
       } catch {
         // Inspector may have been destroyed; skip it
       }
     }
     return updates;
+  }
+
+  startCalibrationJob(intervalMs?: number): void {
+    this.calibrator.start(intervalMs);
+  }
+
+  stopCalibrationJob(): Promise<void> {
+    return this.calibrator.stop();
+  }
+
+  refreshCalibration(): Promise<void> {
+    return this.calibrator.refresh();
+  }
+
+  resolveBytesPerToken(ctx: CalibrationLookupContext): BytesPerTokenResolution {
+    return this.calibrator.resolve(ctx);
   }
 
   constructor(connectionString?: string) {
@@ -324,6 +405,7 @@ export class UsageStorageService extends EventEmitter {
   }
 
   emitUpdatedAsync(record: Partial<UsageRecord>): void {
+    this.updateInFlightMeta(record);
     this.enqueueTelemetryTask(() => this.emitUpdated(record));
   }
 
@@ -388,6 +470,7 @@ export class UsageStorageService extends EventEmitter {
    * endpoint can group in-flight requests by provider.
    */
   async emitUpdated(record: Partial<UsageRecord>): Promise<void> {
+    this.updateInFlightMeta(record);
     // Update the pending record in DB if we have provider/model info
     if (
       record.requestId &&
@@ -844,6 +927,8 @@ export class UsageStorageService extends EventEmitter {
           toolCallsCount: schema.requestUsage.toolCallsCount,
           finishReason: schema.requestUsage.finishReason,
           kwhUsed: schema.requestUsage.kwhUsed,
+          responseBytes: schema.requestUsage.responseBytes,
+          semanticBytes: schema.requestUsage.semanticBytes,
           hasDebug: sql<boolean>`EXISTS(SELECT 1 FROM ${schema.debugLogs} dl WHERE dl.request_id = request_usage.request_id)`,
           hasError: sql<boolean>`EXISTS(SELECT 1 FROM ${schema.inferenceErrors} ie WHERE ie.request_id = request_usage.request_id)`,
         })
@@ -911,6 +996,8 @@ export class UsageStorageService extends EventEmitter {
         toolCallsCount: row.toolCallsCount,
         finishReason: row.finishReason,
         kwhUsed: row.kwhUsed,
+        responseBytes: row.responseBytes ?? null,
+        semanticBytes: row.semanticBytes ?? null,
       }));
 
       const countResults = await db

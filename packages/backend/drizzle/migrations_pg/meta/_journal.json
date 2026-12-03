@@ -680,6 +680,13 @@
       "when": 1795918391340,
       "tag": "0096_add_mcp_server_sets",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796283029142,
+      "tag": "0097_add_request_usage_bytes",
+      "breakpoints": true
     }
   ]
 }

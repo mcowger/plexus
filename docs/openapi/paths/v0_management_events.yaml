@@ -74,7 +74,7 @@ get:
 
     ```text
     event: progress
-    data: {"requestId":"550e8400-e29b-41d4-a716-446655440000","apiKey":"team-a","isStreamed":true,"bytesReceived":4096,"bytesPerSec":2048,"semanticBytesReceived":3900,"semanticBytesPerSec":1950,"state":"MONITORING","elapsedMs":2000}
+    data: {"requestId":"550e8400-e29b-41d4-a716-446655440000","apiKey":"team-a","isStreamed":true,"bytesReceived":4096,"bytesPerSec":2048,"semanticBytesReceived":3900,"semanticBytesPerSec":1950,"bytesPerToken":140,"bytesPerTokenSource":"default","state":"MONITORING","elapsedMs":2000}
     id: 1736942402000
 
     ```
@@ -144,7 +144,7 @@ get:
               summary: In-flight progress update
               value: |-
                 event: progress
-                data: {"requestId":"550e8400-e29b-41d4-a716-446655440000","apiKey":"team-a","isStreamed":true,"bytesReceived":4096,"bytesPerSec":2048,"semanticBytesReceived":3900,"semanticBytesPerSec":1950,"state":"MONITORING","elapsedMs":2000}
+                data: {"requestId":"550e8400-e29b-41d4-a716-446655440000","apiKey":"team-a","isStreamed":true,"bytesReceived":4096,"bytesPerSec":2048,"semanticBytesReceived":3900,"semanticBytesPerSec":1950,"bytesPerToken":140,"bytesPerTokenSource":"default","state":"MONITORING","elapsedMs":2000}
                 id: 1736942402000
             completed:
               summary: Request completed

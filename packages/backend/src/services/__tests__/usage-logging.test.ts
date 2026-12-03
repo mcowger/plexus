@@ -3,6 +3,8 @@ import { PassThrough } from 'stream';
 
 import { registerSpy } from '../../../test/test-utils';
 import type { UsageRecord } from '../../types/usage';
+import { DEFAULT_STALL_CONFIG } from '../../utils/stall';
+import { StallInspector } from '../inspectors/stall-inspector';
 import { UsageInspector } from '../inspectors/usage-logging';
 import { DebugManager } from '../observability/debug-manager';
 import { UsageStorageService } from '../observability/usage-storage';
@@ -550,6 +552,179 @@ describe('UsageInspector', () => {
       expect(capturedRecord).not.toBeNull();
       expect(capturedRecord!.responseStatus).toBe('cancelled');
       expect(capturedRecord!.tokensInput).toBe(50);
+    });
+  });
+
+  describe('setStallInspector() — byte stats capture', () => {
+    it('captures responseBytes and semanticBytes on normal completion for chat streams', async () => {
+      const requestId = 'test-stall-bytes-chat';
+      const inspector = new UsageInspector(
+        requestId,
+        mockStorage,
+        { requestId } as Partial<UsageRecord>,
+        mockPricing,
+        undefined,
+        Date.now() - 100,
+        false,
+        'chat'
+      );
+      const stallInspector = new StallInspector(
+        requestId,
+        DEFAULT_STALL_CONFIG,
+        new AbortController()
+      );
+      stallInspector.setProgressApiType('chat');
+      inspector.setStallInspector(stallInspector);
+
+      let capturedRecord: UsageRecord | null = null;
+      registerSpy(mockStorage, 'saveRequest').mockImplementation(async (record: UsageRecord) => {
+        capturedRecord = record;
+      });
+
+      const payload = 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n';
+      const source = new PassThrough();
+      inspector.resume();
+      const ended = new Promise<void>((resolve) => inspector.once('end', resolve));
+      source.pipe(stallInspector).pipe(inspector);
+      source.end(payload);
+      await ended;
+
+      expect(capturedRecord).not.toBeNull();
+      expect(capturedRecord!.responseBytes).toBe(Buffer.byteLength(payload, 'utf8'));
+      expect(capturedRecord!.semanticBytes).toBe(Buffer.byteLength(payload, 'utf8'));
+    });
+
+    it('records distinct responseBytes and semanticBytes when Responses lifecycle events are excluded', async () => {
+      const requestId = 'test-stall-bytes-responses-complete';
+      const inspector = new UsageInspector(
+        requestId,
+        mockStorage,
+        { requestId } as Partial<UsageRecord>,
+        mockPricing,
+        undefined,
+        Date.now() - 100,
+        false,
+        'responses'
+      );
+      const stallInspector = new StallInspector(
+        requestId,
+        DEFAULT_STALL_CONFIG,
+        new AbortController()
+      );
+      stallInspector.setProgressApiType('responses');
+      inspector.setStallInspector(stallInspector);
+
+      let capturedRecord: UsageRecord | null = null;
+      registerSpy(mockStorage, 'saveRequest').mockImplementation(async (record: UsageRecord) => {
+        capturedRecord = record;
+      });
+
+      const createdFrame =
+        'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1"}}\n\n';
+      const deltaFrame =
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hello"}\n\n';
+      const completedFrame =
+        'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1"}}\n\n';
+      const totalPayload = createdFrame + deltaFrame + completedFrame;
+
+      const source = new PassThrough();
+      inspector.resume();
+      const ended = new Promise<void>((resolve) => inspector.once('end', resolve));
+      source.pipe(stallInspector).pipe(inspector);
+      source.end(totalPayload);
+      await ended;
+
+      expect(capturedRecord).not.toBeNull();
+      expect(capturedRecord!.responseBytes).toBe(Buffer.byteLength(totalPayload, 'utf8'));
+      expect(capturedRecord!.semanticBytes).toBe(Buffer.byteLength(deltaFrame, 'utf8'));
+      expect(capturedRecord!.semanticBytes!).toBeLessThan(capturedRecord!.responseBytes!);
+    });
+
+    it('captures distinct responseBytes and semanticBytes on stream _destroy()', async () => {
+      const requestId = 'test-stall-bytes-responses-destroy';
+      const inspector = new UsageInspector(
+        requestId,
+        mockStorage,
+        { requestId } as Partial<UsageRecord>,
+        mockPricing,
+        undefined,
+        Date.now() - 100,
+        false,
+        'responses'
+      );
+      inspector.on('error', () => {});
+
+      const stallInspector = new StallInspector(
+        requestId,
+        DEFAULT_STALL_CONFIG,
+        new AbortController()
+      );
+      stallInspector.setProgressApiType('responses');
+      inspector.setStallInspector(stallInspector);
+
+      let capturedRecord: UsageRecord | null = null;
+      registerSpy(mockStorage, 'saveRequest').mockImplementation(async (record: UsageRecord) => {
+        capturedRecord = record;
+      });
+
+      const createdFrame =
+        'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_2"}}\n\n';
+      const deltaFrame =
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"partial"}\n\n';
+
+      const source = new PassThrough();
+      inspector.resume();
+      source.pipe(stallInspector).pipe(inspector);
+      source.write(createdFrame);
+      source.write(deltaFrame);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      const closed = new Promise<void>((resolve) => inspector.once('close', resolve));
+      inspector.destroy(new Error('client_disconnected'));
+      await closed;
+
+      expect(capturedRecord).not.toBeNull();
+      expect(capturedRecord!.responseStatus).toBe('cancelled');
+      expect(capturedRecord!.responseBytes).toBe(
+        Buffer.byteLength(createdFrame + deltaFrame, 'utf8')
+      );
+      expect(capturedRecord!.semanticBytes).toBe(Buffer.byteLength(deltaFrame, 'utf8'));
+    });
+
+    it('leaves responseBytes and semanticBytes undefined when zero bytes were received', async () => {
+      const requestId = 'test-stall-bytes-zero';
+      const inspector = new UsageInspector(
+        requestId,
+        mockStorage,
+        { requestId } as Partial<UsageRecord>,
+        mockPricing,
+        undefined,
+        Date.now() - 100,
+        false,
+        'chat'
+      );
+      const stallInspector = new StallInspector(
+        requestId,
+        DEFAULT_STALL_CONFIG,
+        new AbortController()
+      );
+      inspector.setStallInspector(stallInspector);
+
+      let capturedRecord: UsageRecord | null = null;
+      registerSpy(mockStorage, 'saveRequest').mockImplementation(async (record: UsageRecord) => {
+        capturedRecord = record;
+      });
+
+      const source = new PassThrough();
+      inspector.resume();
+      const ended = new Promise<void>((resolve) => inspector.once('end', resolve));
+      source.pipe(stallInspector).pipe(inspector);
+      source.end();
+      await ended;
+
+      expect(capturedRecord).not.toBeNull();
+      expect(capturedRecord!.responseBytes).toBeUndefined();
+      expect(capturedRecord!.semanticBytes).toBeUndefined();
     });
   });
 });

@@ -7,6 +7,7 @@ interface PerformanceToolTipProps {
   semanticBytes: string;
   rawBytes?: string;
   bytesPerSec?: string;
+  bytesPerToken?: string;
   estimatedTokensPerSec?: string;
   children: React.ReactNode;
 }
@@ -16,6 +17,7 @@ export const PerformanceToolTip: React.FC<PerformanceToolTipProps> = ({
   semanticBytes,
   rawBytes,
   bytesPerSec,
+  bytesPerToken,
   estimatedTokensPerSec,
   children,
 }) => {
@@ -24,6 +26,7 @@ export const PerformanceToolTip: React.FC<PerformanceToolTipProps> = ({
     ['Token bytes:', semanticBytes],
     ...(rawBytes ? [['Raw bytes:', rawBytes]] : []),
     ...(bytesPerSec ? [['Throughput:', `${bytesPerSec}/s`]] : []),
+    ...(bytesPerToken ? [['Bytes/tok:', bytesPerToken]] : []),
     ...(estimatedTokensPerSec ? [['Est. tok/s:', estimatedTokensPerSec]] : []),
   ];
 

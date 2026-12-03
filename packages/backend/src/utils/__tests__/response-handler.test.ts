@@ -62,6 +62,11 @@ describe('handleResponse', () => {
     id: 'test-req-id',
   } as unknown as FastifyRequest;
 
+  const getLastSentJson = () => {
+    const raw = (mockReply.send as any).mock.calls.at(-1)?.[0];
+    return typeof raw === 'string' ? JSON.parse(raw) : raw;
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.ADMIN_KEY = originalAdminKey;
@@ -121,9 +126,16 @@ describe('handleResponse', () => {
     // Verify Storage called
     expect(mockStorage.saveRequest).toHaveBeenCalled();
 
-    // Verify send called with formatted response
-    const lastCall = (mockReply.send as any).mock.calls.at(-1);
-    const result = lastCall[0];
+    // Verify send called with pre-serialized JSON response and single-pass byte accounting
+    const rawSent = (mockReply.send as any).mock.calls.at(-1)?.[0];
+    expect(typeof rawSent).toBe('string');
+    expect(mockReply.header).toHaveBeenCalledWith(
+      'Content-Type',
+      'application/json; charset=utf-8'
+    );
+    expect(usageRecord.responseBytes).toBe(Buffer.byteLength(rawSent, 'utf8'));
+    expect(usageRecord.semanticBytes).toBeUndefined();
+    const result = JSON.parse(rawSent);
     expect(result.plexus).toBeUndefined();
     expect(result.formatted).toBe(true);
   });
@@ -163,8 +175,7 @@ describe('handleResponse', () => {
       'chat'
     );
 
-    const lastCall = (mockReply.send as any).mock.calls.at(-1);
-    const result = lastCall[0];
+    const result = getLastSentJson();
     expect(result.plexus).toEqual({
       requestId: 'req-playground',
       provider: 'provider-1',
@@ -207,8 +218,7 @@ describe('handleResponse', () => {
       'chat'
     );
 
-    const lastCall = (mockReply.send as any).mock.calls.at(-1);
-    expect(lastCall[0].plexus).toBeUndefined();
+    expect(getLastSentJson().plexus).toBeUndefined();
   });
 
   test('does not include playground routing metadata with the wrong admin key', async () => {
@@ -244,8 +254,7 @@ describe('handleResponse', () => {
       'chat'
     );
 
-    const lastCall = (mockReply.send as any).mock.calls.at(-1);
-    expect(lastCall[0].plexus).toBeUndefined();
+    expect(getLastSentJson().plexus).toBeUndefined();
   });
 
   test('should fallback to unifiedResponse.model if plexus.model missing', async () => {
@@ -321,7 +330,11 @@ describe('handleResponse', () => {
     );
 
     expect(mockReply.code).toHaveBeenCalledWith(503);
-    expect(mockReply.send).toHaveBeenCalledWith({
+    expect(mockReply.header).toHaveBeenCalledWith(
+      'Content-Type',
+      'application/json; charset=utf-8'
+    );
+    expect(getLastSentJson()).toEqual({
       error: {
         code: 503,
         status: 'UNAVAILABLE',
@@ -1142,8 +1155,7 @@ describe('handleResponse', () => {
         originalRequest
       );
 
-      const lastCall = (mockReply.send as any).mock.calls.at(-1);
-      const result = lastCall[0];
+      const result = getLastSentJson();
       // Internal routing metadata must be stripped even though the gate needed it.
       expect(result.plexus).toBeUndefined();
       const verdict = result.safeguard_results?.[0]?.status?.tool_uses?.['toolu_x'];

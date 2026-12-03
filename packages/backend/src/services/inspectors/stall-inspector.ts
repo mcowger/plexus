@@ -401,3 +401,19 @@ export class StallInspector extends PassThrough {
     }
   }
 }
+
+/**
+ * Snapshots raw and semantic byte counts from a `StallInspector` onto a usage record
+ * when at least one byte was observed.
+ */
+export function applyByteStats(
+  record: { responseBytes?: number | null; semanticBytes?: number | null },
+  inspector: Pick<StallInspector, 'getStats'> | null | undefined
+): void {
+  if (!inspector) return;
+  const { bytesReceived, semanticBytesReceived } = inspector.getStats();
+  if (bytesReceived > 0 || semanticBytesReceived > 0) {
+    record.responseBytes = bytesReceived;
+    record.semanticBytes = semanticBytesReceived;
+  }
+}

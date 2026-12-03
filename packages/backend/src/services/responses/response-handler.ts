@@ -83,6 +83,33 @@ function formatClientError(
     },
   };
 }
+
+function prepareUnaryResponsePayload(
+  usageRecord: Partial<UsageRecord>,
+  responseBody: unknown
+): { payload: unknown; isJsonString: boolean } {
+  if (responseBody == null) return { payload: responseBody, isJsonString: false };
+  if (Buffer.isBuffer(responseBody)) {
+    if (responseBody.length > 0) usageRecord.responseBytes = responseBody.length;
+    return { payload: responseBody, isJsonString: false };
+  }
+  if (typeof responseBody === 'string') {
+    const byteLength = Buffer.byteLength(responseBody, 'utf8');
+    if (byteLength > 0) usageRecord.responseBytes = byteLength;
+    return { payload: responseBody, isJsonString: false };
+  }
+  try {
+    const serialized = JSON.stringify(responseBody);
+    if (typeof serialized === 'string') {
+      const byteLength = Buffer.byteLength(serialized, 'utf8');
+      if (byteLength > 0) usageRecord.responseBytes = byteLength;
+      return { payload: serialized, isJsonString: true };
+    }
+  } catch {
+    // Fall back to letting Fastify handle non-standard serialization.
+  }
+  return { payload: responseBody, isJsonString: false };
+}
 /**
  * handleResponse
  *
@@ -207,6 +234,7 @@ export async function handleResponse(
   if (!unifiedResponse.stream && unifiedResponse.clientError) {
     const clientError = unifiedResponse.clientError;
     const responseBody = formatClientError(apiType, clientError);
+    const { payload, isJsonString } = prepareUnaryResponsePayload(usageRecord, responseBody);
     DebugManager.getInstance().addTransformedResponse(usageRecord.requestId!, responseBody);
     DebugManager.getInstance().flush(usageRecord.requestId!);
     await finalizeUsage(
@@ -235,7 +263,11 @@ export async function handleResponse(
       keyName
     );
     if (shouldEstimateTokens && !wasDebugEnabled) debugManager.setEnabled(false);
-    return reply.code(clientError.statusCode).send(responseBody);
+    const errorReply = reply.code(clientError.statusCode);
+    if (isJsonString) {
+      errorReply.header('Content-Type', 'application/json; charset=utf-8');
+    }
+    return errorReply.send(payload);
   }
 
   // --- Scenario A: Streaming Response ---
@@ -531,11 +563,19 @@ export async function handleResponse(
     if (stallInspector) {
       stallInspector.setRequestId(usageRecord.requestId!);
       stallInspector.setProgressApiType(apiType);
+      usageInspector.setStallInspector(stallInspector);
       usageStorage.registerInFlight(
         usageRecord.requestId!,
         stallInspector,
         (usageRecord.apiKey as string | null) ?? null,
-        !!unifiedResponse.stream
+        !!unifiedResponse.stream,
+        {
+          provider: usageRecord.provider ?? null,
+          model: usageRecord.selectedModelName ?? null,
+          incomingApiType: usageRecord.incomingApiType ?? apiType,
+          outgoingApiType: usageRecord.outgoingApiType ?? null,
+          isPassthrough: !!usageRecord.isPassthrough,
+        }
       );
     }
 
@@ -908,6 +948,7 @@ export async function handleResponse(
     }
 
     // Record the usage.
+    const { payload, isJsonString } = prepareUnaryResponsePayload(usageRecord, responseBody);
     finalizeUsage(
       usageRecord,
       unifiedResponse,
@@ -922,7 +963,10 @@ export async function handleResponse(
     );
 
     logger.debug(`Outgoing ${apiType} Response`, responseBody);
-    return reply.send(responseBody);
+    if (isJsonString) {
+      reply.header('Content-Type', 'application/json; charset=utf-8');
+    }
+    return reply.send(payload);
   }
 }
 

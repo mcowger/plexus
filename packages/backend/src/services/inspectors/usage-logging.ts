@@ -23,6 +23,7 @@ import { UsageStorageService } from '../observability/usage-storage';
 import { recordQuotaUsage } from '../quota/quota-middleware';
 import { CooldownManager } from '../runtime/cooldown-manager';
 import type { DebugLoggingInspector } from './debug-logging';
+import { applyByteStats, type StallInspector } from './stall-inspector';
 
 export interface ExtractedObservedUsage {
   inputTokens: number;
@@ -119,6 +120,7 @@ export class UsageInspector extends PassThrough {
   private rawDebugCapture?: DebugLoggingInspector;
   private transformedDebugCapture?: DebugLoggingInspector;
   private costAttribution?: CostAttribution;
+  private stallInspector: StallInspector | null = null;
   private _flushed = false;
 
   constructor(
@@ -153,6 +155,14 @@ export class UsageInspector extends PassThrough {
     this.rawDebugCapture = rawDebugCapture;
     this.transformedDebugCapture = transformedDebugCapture;
     this.costAttribution = costAttribution;
+  }
+
+  setStallInspector(inspector: StallInspector | null): void {
+    this.stallInspector = inspector;
+  }
+
+  private captureByteStats(): void {
+    applyByteStats(this.usageRecord, this.stallInspector);
   }
 
   override _transform(chunk: any, encoding: BufferEncoding, callback: Function) {
@@ -297,6 +307,8 @@ export class UsageInspector extends PassThrough {
         }
       }
 
+      this.captureByteStats();
+
       // Fire-and-forget: saveRequest is async but _flush is synchronous
       // Attach error handler to prevent unhandled promise rejections
       this.usageStorage.saveRequest(this.usageRecord as UsageRecord).catch((err) => {
@@ -413,6 +425,8 @@ export class UsageInspector extends PassThrough {
       if (reconstructed || usage) {
         calculateCosts(this.usageRecord, this.pricing, this.providerDiscount, this.costAttribution);
       }
+
+      this.captureByteStats();
 
       this.usageStorage.saveRequest(this.usageRecord as UsageRecord).catch((saveErr) => {
         logger.error(`Failed to save ${status} usage for ${this.usageRecord.requestId}:`, saveErr);

@@ -43,7 +43,7 @@ import {
   formatCostIn,
   formatMs,
   formatTPS,
-  getEstimatedBytesPerToken,
+  resolveProgressBytesPerToken,
 } from '../../lib/format';
 import { CostToolTip } from '../ui/CostToolTip';
 import { PerformanceToolTip } from '../ui/PerformanceToolTip';
@@ -596,10 +596,8 @@ export const DesktopLogRow = React.memo(
               const semanticBytesReceived =
                 progress.semanticBytesReceived ?? progress.bytesReceived;
               const semanticBytesPerSec = progress.semanticBytesPerSec ?? progress.bytesPerSec;
-              const bytesPerToken = getEstimatedBytesPerToken({
-                ...log,
-                isStreamed: progress.isStreamed,
-              });
+              const { bytesPerToken, isCalibrated } = resolveProgressBytesPerToken(progress, log);
+              const bytesPerTokenLabel = `~${Math.round(bytesPerToken)} B (${isCalibrated ? 'calibrated' : 'default'})`;
               const effectiveBytesPerSec =
                 semanticBytesPerSec != null && semanticBytesPerSec > 0
                   ? semanticBytesPerSec
@@ -628,6 +626,7 @@ export const DesktopLogRow = React.memo(
                   semanticBytes={semanticBytesFormatted}
                   rawBytes={rawBytesFormatted}
                   bytesPerSec={bytesPerSecFormatted}
+                  bytesPerToken={bytesPerTokenLabel}
                   estimatedTokensPerSec={estimatedTokensPerSecFormatted}
                 >
                   <div className="flex min-w-0 flex-col" title="Hover for live performance details">
@@ -642,7 +641,7 @@ export const DesktopLogRow = React.memo(
                       >
                         <Zap size={12} className="text-amber-400" />
                         <span
-                          title={`Estimated tokens/sec (~${Math.round(bytesPerToken)} bytes/token for this API's streamed token events)`}
+                          title={`Estimated tokens/sec (~${Math.round(bytesPerToken)} bytes/token, ${isCalibrated ? 'calibrated from recent logs' : 'protocol default'})`}
                         >
                           {estimatedTokensPerSecFormatted}
                         </span>

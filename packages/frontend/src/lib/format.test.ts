@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 
-import { formatCost, formatCostIn, getEstimatedBytesPerToken } from './format';
+import {
+  formatCost,
+  formatCostIn,
+  getEstimatedBytesPerToken,
+  resolveProgressBytesPerToken,
+} from './format';
 
 describe('getEstimatedBytesPerToken', () => {
   it('returns ~140 B/token for Anthropic messages streaming', () => {
@@ -38,6 +43,51 @@ describe('getEstimatedBytesPerToken', () => {
 
   it('returns ~4.5 B/token for non-streamed responses', () => {
     expect(getEstimatedBytesPerToken({ incomingApiType: 'chat', isStreamed: false })).toBe(4.5);
+  });
+});
+
+describe('resolveProgressBytesPerToken', () => {
+  it('returns calibrated backend bytesPerToken when valid and marked calibrated', () => {
+    expect(
+      resolveProgressBytesPerToken(
+        { isStreamed: true, bytesPerToken: 182.4, bytesPerTokenSource: 'calibrated' },
+        { incomingApiType: 'messages' }
+      )
+    ).toEqual({ bytesPerToken: 182.4, isCalibrated: true });
+  });
+
+  it('returns backend bytesPerToken with isCalibrated false when source is default or omitted', () => {
+    expect(
+      resolveProgressBytesPerToken(
+        { isStreamed: true, bytesPerToken: 200, bytesPerTokenSource: 'default' },
+        { incomingApiType: 'openai-responses' }
+      )
+    ).toEqual({ bytesPerToken: 200, isCalibrated: false });
+
+    expect(
+      resolveProgressBytesPerToken(
+        { isStreamed: true, bytesPerToken: 200 },
+        { incomingApiType: 'openai-responses' }
+      )
+    ).toEqual({ bytesPerToken: 200, isCalibrated: false });
+  });
+
+  it('falls back to getEstimatedBytesPerToken when bytesPerToken is missing, non-positive, or non-finite', () => {
+    for (const invalid of [undefined, null, 0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        resolveProgressBytesPerToken(
+          { isStreamed: true, bytesPerToken: invalid, bytesPerTokenSource: 'calibrated' },
+          { incomingApiType: 'chat' }
+        )
+      ).toEqual({ bytesPerToken: 215, isCalibrated: false });
+    }
+
+    expect(
+      resolveProgressBytesPerToken(
+        { isStreamed: false, bytesPerToken: null, bytesPerTokenSource: 'calibrated' },
+        { incomingApiType: 'chat' }
+      )
+    ).toEqual({ bytesPerToken: 4.5, isCalibrated: false });
   });
 });
 

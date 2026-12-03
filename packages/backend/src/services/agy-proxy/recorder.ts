@@ -10,7 +10,7 @@ import { sanitizeHeaders } from '../../utils/sanitize-headers';
 import { DEFAULT_STALL_CONFIG } from '../../utils/stall';
 import { normalizeGeminiUsage } from '../../utils/usage-normalizer';
 import { DebugLoggingInspector } from '../inspectors/debug-logging';
-import { StallInspector } from '../inspectors/stall-inspector';
+import { applyByteStats, StallInspector } from '../inspectors/stall-inspector';
 import { DebugManager } from '../observability/debug-manager';
 import type { UsageStorageService } from '../observability/usage-storage';
 import {
@@ -141,7 +141,13 @@ class AgyInferenceRecording implements RequestRecording {
     // Live byte counts for the Logs page (pending rows show KB and KB/s). Counts only; never aborts.
     this.stall = new StallInspector(this.requestId, DEFAULT_STALL_CONFIG, new AbortController());
     this.stall.setProgressApiType('gemini');
-    this.usageStorage.registerInFlight(this.requestId, this.stall, null, this.isStreamed);
+    this.usageStorage.registerInFlight(this.requestId, this.stall, null, this.isStreamed, {
+      provider: AGY_PROVIDER_SLUG,
+      model: this.record.selectedModelName ?? null,
+      incomingApiType: 'raw',
+      outgoingApiType: 'raw',
+      isPassthrough: false,
+    });
     this.stall.resume();
   }
 
@@ -283,6 +289,7 @@ class AgyInferenceRecording implements RequestRecording {
     this.applyZeroCosts();
     this.record.durationMs = Date.now() - this.startTime;
     this.record.responseStatus = status < 400 ? 'success' : `HTTP ${status}`;
+    applyByteStats(this.record, this.stall);
     this.usageStorage.saveRequest(this.record as UsageRecord);
     this.debugManager.flush(this.requestId);
     this.usageStorage.deregisterInFlight(this.requestId);
@@ -299,6 +306,7 @@ class AgyInferenceRecording implements RequestRecording {
 
     this.record.durationMs = Date.now() - this.startTime;
     this.applyZeroCosts();
+    applyByteStats(this.record, this.stall);
     if (kind === 'cancelled') {
       this.record.responseStatus = 'cancelled';
       this.usageStorage.saveRequest(this.record as UsageRecord);

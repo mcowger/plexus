@@ -244,6 +244,16 @@ properties:
       Output tokens per second (throughput). Calculated as
       `tokensOutput / (durationMs - ttftMs)` for streaming requests.
       Null for non-streaming or if calculation invalid.
+  responseBytes:
+    type:
+      - integer
+      - 'null'
+    description: Total raw wire bytes received/sent for the response. Null when not recorded or unavailable.
+  semanticBytes:
+    type:
+      - integer
+      - 'null'
+    description: Token-event response bytes excluding filtered protocol lifecycle frames. Null when not recorded or unavailable.
   kwhUsed:
     type:
       - number

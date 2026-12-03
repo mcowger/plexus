@@ -54,6 +54,8 @@ const USAGE_FIELDS = new Set([
   'ttftMs',
   'tokensPerSec',
   'kwhUsed',
+  'responseBytes',
+  'semanticBytes',
   'isStreamed',
   'isPassthrough',
   'responseStatus',

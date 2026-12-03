@@ -68,6 +68,8 @@ export const requestUsage = pgTable(
     kwhUsed: real('kwh_used'),
     // Provider-reported cost (actual cost from provider, e.g. from SSE `: cost` comments)
     providerReportedCost: real('provider_reported_cost'),
+    responseBytes: bigint('response_bytes', { mode: 'number' }),
+    semanticBytes: bigint('semantic_bytes', { mode: 'number' }),
   },
   (table) => ({
     dateIdx: index('idx_request_usage_date').on(table.date),
