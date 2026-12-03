@@ -6,6 +6,8 @@ export interface ProgressUpdate {
   bytesPerSec: number | null;
   semanticBytesReceived?: number;
   semanticBytesPerSec?: number | null;
+  bytesPerToken?: number;
+  bytesPerTokenSource?: 'calibrated' | 'default';
   isStreamed: boolean;
   state: 'DISPATCHED' | 'GRACE_PERIOD' | 'MONITORING' | 'THROUGHPUT_STALLED';
   elapsedMs: number;

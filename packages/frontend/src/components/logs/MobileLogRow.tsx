@@ -14,7 +14,7 @@ import React, { useRef, useState } from 'react';
 
 import { formatApiTypeLabel } from '../../lib/apiFormats';
 import { useCurrency } from '../../lib/CurrencyContext';
-import { formatCostIn, formatMs, formatTPS, getEstimatedBytesPerToken } from '../../lib/format';
+import { formatCostIn, formatMs, formatTPS, resolveProgressBytesPerToken } from '../../lib/format';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import {
@@ -44,7 +44,7 @@ const getThroughput = (
       bytesPerSec = (bytesReceived / progress.elapsedMs) * 1000;
     }
     if (!Number.isFinite(bytesPerSec) || bytesPerSec <= 0) return null;
-    const bytesPerToken = getEstimatedBytesPerToken({ ...log, isStreamed: progress.isStreamed });
+    const bytesPerToken = resolveProgressBytesPerToken(progress, log).bytesPerToken;
     return `~${formatTPS(bytesPerSec / bytesPerToken)} tok/s`;
   }
 

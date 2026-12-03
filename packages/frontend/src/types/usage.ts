@@ -143,6 +143,8 @@ export interface UsageRecord {
   visionFallthroughModel?: string | null;
   // Provider-reported cost
   providerReportedCost?: number;
+  responseBytes?: number | null;
+  semanticBytes?: number | null;
 }
 
 export interface BackendResponse<T> {

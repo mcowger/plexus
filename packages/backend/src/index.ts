@@ -358,6 +358,7 @@ responsesStorage.startCleanupJob(1, 7);
 // Prune request usage, debug, error, and MCP logs older than
 // PLEXUS_USAGE_RETENTION_DAYS (default 365 days) once a day.
 usageStorage.startCleanupJob();
+usageStorage.startCalibrationJob();
 mcpUsageStorage.startCleanupJob();
 
 // --- Management API (v0) ---
@@ -508,6 +509,7 @@ const start = async () => {
         await quotaScheduler.stop();
         await shutdownAgyProxy();
         await usageStorage.stopCleanupJob();
+        await usageStorage.stopCalibrationJob();
         await mcpUsageStorage.stopCleanupJob();
         await responsesStorage.stopCleanupJob();
         await mcpProcessManager.stopAll();

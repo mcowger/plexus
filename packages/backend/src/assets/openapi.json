@@ -10688,7 +10688,7 @@
           "Events"
         ],
         "summary": "Live usage event stream",
-        "description": "Server-Sent Events stream of request lifecycle events, used by the\nadmin dashboard for real-time monitoring. The server does not replay\nhistorical events when a client connects; fetch `/v0/management/usage`\nseparately for historical records.\n\n## Wire format\n\nThe response is a UTF-8 `text/event-stream`. Each SSE message is a block\nof lines terminated by a blank line (`\\\\n\\\\n`):\n\n- `event` identifies the event type.\n- `data` contains one line of JSON, except for `ping`, whose data is the\n  literal string `pong`.\n- `id` is the event's server-generated epoch-millisecond timestamp encoded\n  as a string. It is informational; clients should not use it as a resume\n  cursor.\n\nClients should parse the `data` field according to the `event` value and\nignore event types they do not understand.\n\n## Event types\n\n### `started`\n\nSent when a request is received. The `data` value is a partial\n[`UsageRecord`](#/components/schemas/UsageRecord) with the fields\nknown at request start. It includes `responseStatus: \"pending\"`.\n\n### `updated`\n\nSent when additional request or routing metadata becomes available. The\n`data` value is a sparse partial `UsageRecord`; it always includes\n`requestId` and may contain only the fields that changed.\n\n### `progress`\n\nSent approximately once per second for each in-flight request being\nmonitored. The `data` value is a [`ProgressUpdate`](#/components/schemas/ProgressUpdate).\nProgress events are transient and are not persisted as usage records.\n\n### `completed`\n\nSent when the request finishes, including success, error, cancellation,\ntimeout, or stall. The `data` value is the full `UsageRecord`, including\nthe final `responseStatus` and any available token, cost, and timing data.\n\n### `ping`\n\nSent every 10 seconds to keep the connection alive. Its `data` value is\nthe literal string `pong`; it has no JSON payload.\n\nThe backend may receive an internal legacy `created` notification when a\nusage record is saved. That notification is normalized to the wire-level\n`completed` event, so clients should not depend on an `event: created`\nmessage.\n\n## Examples\n\nA started request:\n\n```text\nevent: started\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"date\":\"2025-01-15T12:00:00.000Z\",\"startTime\":1736942400000,\"responseStatus\":\"pending\",\"isStreamed\":true}\nid: 1736942400000\n\n```\n\nA progress update:\n\n```text\nevent: progress\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"apiKey\":\"team-a\",\"isStreamed\":true,\"bytesReceived\":4096,\"bytesPerSec\":2048,\"semanticBytesReceived\":3900,\"semanticBytesPerSec\":1950,\"state\":\"MONITORING\",\"elapsedMs\":2000}\nid: 1736942402000\n\n```\n\nA completed request:\n\n```text\nevent: completed\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"date\":\"2025-01-15T12:00:00.000Z\",\"provider\":\"openai\",\"responseStatus\":\"success\",\"tokensInput\":120,\"tokensOutput\":42,\"durationMs\":2300}\nid: 1736942402300\n\n```\n\nA keepalive:\n\n```text\nevent: ping\ndata: pong\nid: 1736942410000\n\n```\n\n## Scoping\n\nLimited principals see only events for their own API key.\nAdmins see all events.\n",
+        "description": "Server-Sent Events stream of request lifecycle events, used by the\nadmin dashboard for real-time monitoring. The server does not replay\nhistorical events when a client connects; fetch `/v0/management/usage`\nseparately for historical records.\n\n## Wire format\n\nThe response is a UTF-8 `text/event-stream`. Each SSE message is a block\nof lines terminated by a blank line (`\\\\n\\\\n`):\n\n- `event` identifies the event type.\n- `data` contains one line of JSON, except for `ping`, whose data is the\n  literal string `pong`.\n- `id` is the event's server-generated epoch-millisecond timestamp encoded\n  as a string. It is informational; clients should not use it as a resume\n  cursor.\n\nClients should parse the `data` field according to the `event` value and\nignore event types they do not understand.\n\n## Event types\n\n### `started`\n\nSent when a request is received. The `data` value is a partial\n[`UsageRecord`](#/components/schemas/UsageRecord) with the fields\nknown at request start. It includes `responseStatus: \"pending\"`.\n\n### `updated`\n\nSent when additional request or routing metadata becomes available. The\n`data` value is a sparse partial `UsageRecord`; it always includes\n`requestId` and may contain only the fields that changed.\n\n### `progress`\n\nSent approximately once per second for each in-flight request being\nmonitored. The `data` value is a [`ProgressUpdate`](#/components/schemas/ProgressUpdate).\nProgress events are transient and are not persisted as usage records.\n\n### `completed`\n\nSent when the request finishes, including success, error, cancellation,\ntimeout, or stall. The `data` value is the full `UsageRecord`, including\nthe final `responseStatus` and any available token, cost, and timing data.\n\n### `ping`\n\nSent every 10 seconds to keep the connection alive. Its `data` value is\nthe literal string `pong`; it has no JSON payload.\n\nThe backend may receive an internal legacy `created` notification when a\nusage record is saved. That notification is normalized to the wire-level\n`completed` event, so clients should not depend on an `event: created`\nmessage.\n\n## Examples\n\nA started request:\n\n```text\nevent: started\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"date\":\"2025-01-15T12:00:00.000Z\",\"startTime\":1736942400000,\"responseStatus\":\"pending\",\"isStreamed\":true}\nid: 1736942400000\n\n```\n\nA progress update:\n\n```text\nevent: progress\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"apiKey\":\"team-a\",\"isStreamed\":true,\"bytesReceived\":4096,\"bytesPerSec\":2048,\"semanticBytesReceived\":3900,\"semanticBytesPerSec\":1950,\"bytesPerToken\":140,\"bytesPerTokenSource\":\"default\",\"state\":\"MONITORING\",\"elapsedMs\":2000}\nid: 1736942402000\n\n```\n\nA completed request:\n\n```text\nevent: completed\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"date\":\"2025-01-15T12:00:00.000Z\",\"provider\":\"openai\",\"responseStatus\":\"success\",\"tokensInput\":120,\"tokensOutput\":42,\"durationMs\":2300}\nid: 1736942402300\n\n```\n\nA keepalive:\n\n```text\nevent: ping\ndata: pong\nid: 1736942410000\n\n```\n\n## Scoping\n\nLimited principals see only events for their own API key.\nAdmins see all events.\n",
         "security": [
           {
             "AdminKey": []
@@ -10737,7 +10737,7 @@
                   },
                   "progress": {
                     "summary": "In-flight progress update",
-                    "value": "event: progress\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"apiKey\":\"team-a\",\"isStreamed\":true,\"bytesReceived\":4096,\"bytesPerSec\":2048,\"semanticBytesReceived\":3900,\"semanticBytesPerSec\":1950,\"state\":\"MONITORING\",\"elapsedMs\":2000}\nid: 1736942402000"
+                    "value": "event: progress\ndata: {\"requestId\":\"550e8400-e29b-41d4-a716-446655440000\",\"apiKey\":\"team-a\",\"isStreamed\":true,\"bytesReceived\":4096,\"bytesPerSec\":2048,\"semanticBytesReceived\":3900,\"semanticBytesPerSec\":1950,\"bytesPerToken\":140,\"bytesPerTokenSource\":\"default\",\"state\":\"MONITORING\",\"elapsedMs\":2000}\nid: 1736942402000"
                   },
                   "completed": {
                     "summary": "Request completed",
@@ -12135,6 +12135,8 @@
           "bytesPerSec",
           "semanticBytesReceived",
           "semanticBytesPerSec",
+          "bytesPerToken",
+          "bytesPerTokenSource",
           "state",
           "elapsedMs"
         ],
@@ -12180,6 +12182,19 @@
             ],
             "minimum": 0,
             "description": "Current semantic-byte throughput in bytes per second, or null until measurable."
+          },
+          "bytesPerToken": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Effective wire/semantic bytes-per-token conversion ratio used for live TPS estimation."
+          },
+          "bytesPerTokenSource": {
+            "type": "string",
+            "enum": [
+              "calibrated",
+              "default"
+            ],
+            "description": "Whether the bytes-per-token ratio was calibrated from recent `request_usage` logs or fell back to the static protocol default.\n"
           },
           "state": {
             "type": "string",
@@ -16093,6 +16108,20 @@
               "null"
             ],
             "description": "Output tokens per second (throughput). Calculated as `tokensOutput / (durationMs - ttftMs)` for streaming requests. Null for non-streaming or if calculation invalid.\n"
+          },
+          "responseBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Total raw wire bytes received/sent for the response. Null when not recorded or unavailable."
+          },
+          "semanticBytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Token-event response bytes excluding filtered protocol lifecycle frames. Null when not recorded or unavailable."
           },
           "kwhUsed": {
             "type": [

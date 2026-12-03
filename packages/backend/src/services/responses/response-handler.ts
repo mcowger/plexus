@@ -83,6 +83,29 @@ function formatClientError(
     },
   };
 }
+
+function setUnaryResponseBytes(usageRecord: Partial<UsageRecord>, responseBody: unknown): void {
+  if (responseBody == null) return;
+  let byteLength = 0;
+  try {
+    if (Buffer.isBuffer(responseBody)) {
+      byteLength = responseBody.length;
+    } else if (typeof responseBody === 'string') {
+      byteLength = Buffer.byteLength(responseBody, 'utf8');
+    } else {
+      const serialized = JSON.stringify(responseBody);
+      if (typeof serialized === 'string') {
+        byteLength = Buffer.byteLength(serialized, 'utf8');
+      }
+    }
+  } catch {
+    return;
+  }
+  if (byteLength > 0) {
+    usageRecord.responseBytes = byteLength;
+    usageRecord.semanticBytes = byteLength;
+  }
+}
 /**
  * handleResponse
  *
@@ -207,6 +230,7 @@ export async function handleResponse(
   if (!unifiedResponse.stream && unifiedResponse.clientError) {
     const clientError = unifiedResponse.clientError;
     const responseBody = formatClientError(apiType, clientError);
+    setUnaryResponseBytes(usageRecord, responseBody);
     DebugManager.getInstance().addTransformedResponse(usageRecord.requestId!, responseBody);
     DebugManager.getInstance().flush(usageRecord.requestId!);
     await finalizeUsage(
@@ -531,11 +555,19 @@ export async function handleResponse(
     if (stallInspector) {
       stallInspector.setRequestId(usageRecord.requestId!);
       stallInspector.setProgressApiType(apiType);
+      usageInspector.setStallInspector(stallInspector);
       usageStorage.registerInFlight(
         usageRecord.requestId!,
         stallInspector,
         (usageRecord.apiKey as string | null) ?? null,
-        !!unifiedResponse.stream
+        !!unifiedResponse.stream,
+        {
+          provider: usageRecord.provider ?? null,
+          model: usageRecord.selectedModelName ?? null,
+          incomingApiType: usageRecord.incomingApiType ?? apiType,
+          outgoingApiType: usageRecord.outgoingApiType ?? null,
+          isPassthrough: !!usageRecord.isPassthrough,
+        }
       );
     }
 
@@ -908,6 +940,7 @@ export async function handleResponse(
     }
 
     // Record the usage.
+    setUnaryResponseBytes(usageRecord, responseBody);
     finalizeUsage(
       usageRecord,
       unifiedResponse,

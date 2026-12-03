@@ -464,7 +464,14 @@ export async function registerRawPassthroughRoutes(
             requestId,
             stallInspector,
             (request as any).keyName ?? null,
-            usageRecord.isStreamed
+            usageRecord.isStreamed,
+            {
+              provider: providerSlug,
+              model: requestedModel || null,
+              incomingApiType: 'raw',
+              outgoingApiType: observedApiType,
+              isPassthrough: false,
+            }
           );
           // pipeline() (not .pipe()) so an upstream error destroys the inspector
           // too and the for-await below terminates instead of hanging.
@@ -482,6 +489,11 @@ export async function registerRawPassthroughRoutes(
             await streamDone;
           } finally {
             reply.raw.removeListener('close', onClose);
+            const byteStats = stallInspector.getStats();
+            if (byteStats.bytesReceived > 0 || byteStats.semanticBytesReceived > 0) {
+              usageRecord.responseBytes = byteStats.bytesReceived;
+              usageRecord.semanticBytes = byteStats.semanticBytesReceived;
+            }
             stallInspector.destroy();
             await streamDone.catch(() => {});
           }

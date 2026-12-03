@@ -486,11 +486,58 @@ describe('raw passthrough routes', () => {
       requestId,
       expect.any(StallInspector),
       'allowed',
-      false
+      false,
+      {
+        provider: 'openrouter',
+        model: null,
+        incomingApiType: 'raw',
+        outgoingApiType: 'unknown',
+        isPassthrough: false,
+      }
     );
     const inspector = (usageStorage.registerInFlight as any).mock.calls[0][1] as StallInspector;
     expect(inspector.getStats().bytesReceived).toBe(upstreamResponseBody.byteLength);
     expect(usageStorage.deregisterInFlight).toHaveBeenCalledWith(requestId);
+    const savedRecord = (usageStorage.saveRequest as any).mock.calls[0][0];
+    expect(savedRecord.responseBytes).toBe(upstreamResponseBody.byteLength);
+    expect(savedRecord.semanticBytes).toBe(upstreamResponseBody.byteLength);
+  });
+
+  test('records distinct responseBytes and semanticBytes for raw Responses SSE streams', async () => {
+    const createdFrame =
+      'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1"}}\n\n';
+    const deltaFrame =
+      'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"hello"}\n\n';
+    const completedFrame =
+      'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":5,"output_tokens":2}}}\n\n';
+    upstreamResponseHeaders = { 'content-type': 'text/event-stream' };
+    upstreamResponseBody = Buffer.from(createdFrame + deltaFrame + completedFrame, 'utf8');
+
+    const response = await fastify.inject({
+      method: 'POST',
+      url: '/raw/openrouter/v1/responses',
+      headers: { authorization: 'Bearer plexus-secret', 'content-type': 'application/json' },
+      payload: JSON.stringify({ model: 'gpt-4.1', input: 'hi', stream: true }),
+    });
+
+    expect(response.statusCode).toBe(200);
+    const requestId = response.headers['x-plexus-request-id'];
+    expect(usageStorage.registerInFlight).toHaveBeenCalledWith(
+      requestId,
+      expect.any(StallInspector),
+      'allowed',
+      true,
+      {
+        provider: 'openrouter',
+        model: 'gpt-4.1',
+        incomingApiType: 'raw',
+        outgoingApiType: 'responses',
+        isPassthrough: false,
+      }
+    );
+    const savedRecord = (usageStorage.saveRequest as any).mock.calls[0][0];
+    expect(savedRecord.responseBytes).toBe(upstreamResponseBody.byteLength);
+    expect(savedRecord.semanticBytes).toBe(Buffer.byteLength(deltaFrame, 'utf8'));
   });
 
   test('marks streamed raw responses in live progress updates', async () => {

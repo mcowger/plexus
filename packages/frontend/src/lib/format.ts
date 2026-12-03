@@ -349,3 +349,35 @@ export function getEstimatedBytesPerToken(options: {
   // Default SSE stream overhead fallback
   return 140;
 }
+
+/**
+ * Resolve the effective bytes-per-token conversion ratio for an in-flight request,
+ * preferring the backend-supplied calibrated/default value when valid and falling
+ * back to the static protocol heuristic otherwise.
+ */
+export function resolveProgressBytesPerToken(
+  progress: {
+    isStreamed?: boolean | null;
+    bytesPerToken?: number | null;
+    bytesPerTokenSource?: 'calibrated' | 'default' | null;
+  },
+  log: {
+    incomingApiType?: string | null;
+    outgoingApiType?: string | null;
+  }
+): { bytesPerToken: number; isCalibrated: boolean } {
+  if (
+    progress.bytesPerToken != null &&
+    Number.isFinite(progress.bytesPerToken) &&
+    progress.bytesPerToken > 0
+  ) {
+    return {
+      bytesPerToken: progress.bytesPerToken,
+      isCalibrated: progress.bytesPerTokenSource === 'calibrated',
+    };
+  }
+  return {
+    bytesPerToken: getEstimatedBytesPerToken({ ...log, isStreamed: progress.isStreamed }),
+    isCalibrated: false,
+  };
+}

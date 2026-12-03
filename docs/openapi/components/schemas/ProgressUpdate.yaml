@@ -12,6 +12,8 @@ required:
   - bytesPerSec
   - semanticBytesReceived
   - semanticBytesPerSec
+  - bytesPerToken
+  - bytesPerTokenSource
   - state
   - elapsedMs
 properties:
@@ -47,6 +49,18 @@ properties:
       - 'null'
     minimum: 0
     description: Current semantic-byte throughput in bytes per second, or null until measurable.
+  bytesPerToken:
+    type: number
+    exclusiveMinimum: 0
+    description: Effective wire/semantic bytes-per-token conversion ratio used for live TPS estimation.
+  bytesPerTokenSource:
+    type: string
+    enum:
+      - calibrated
+      - default
+    description: >
+      Whether the bytes-per-token ratio was calibrated from recent `request_usage`
+      logs or fell back to the static protocol default.
   state:
     type: string
     enum:
