@@ -23,7 +23,7 @@ import { UsageStorageService } from '../observability/usage-storage';
 import { recordQuotaUsage } from '../quota/quota-middleware';
 import { CooldownManager } from '../runtime/cooldown-manager';
 import type { DebugLoggingInspector } from './debug-logging';
-import type { StallInspector } from './stall-inspector';
+import { applyByteStats, type StallInspector } from './stall-inspector';
 
 export interface ExtractedObservedUsage {
   inputTokens: number;
@@ -162,12 +162,7 @@ export class UsageInspector extends PassThrough {
   }
 
   private captureByteStats(): void {
-    if (!this.stallInspector) return;
-    const stats = this.stallInspector.getStats();
-    if (stats.bytesReceived > 0 || stats.semanticBytesReceived > 0) {
-      this.usageRecord.responseBytes = stats.bytesReceived;
-      this.usageRecord.semanticBytes = stats.semanticBytesReceived;
-    }
+    applyByteStats(this.usageRecord, this.stallInspector);
   }
 
   override _transform(chunk: any, encoding: BufferEncoding, callback: Function) {

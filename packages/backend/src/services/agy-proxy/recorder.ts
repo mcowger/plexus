@@ -10,7 +10,7 @@ import { sanitizeHeaders } from '../../utils/sanitize-headers';
 import { DEFAULT_STALL_CONFIG } from '../../utils/stall';
 import { normalizeGeminiUsage } from '../../utils/usage-normalizer';
 import { DebugLoggingInspector } from '../inspectors/debug-logging';
-import { StallInspector } from '../inspectors/stall-inspector';
+import { applyByteStats, StallInspector } from '../inspectors/stall-inspector';
 import { DebugManager } from '../observability/debug-manager';
 import type { UsageStorageService } from '../observability/usage-storage';
 import {
@@ -289,7 +289,7 @@ class AgyInferenceRecording implements RequestRecording {
     this.applyZeroCosts();
     this.record.durationMs = Date.now() - this.startTime;
     this.record.responseStatus = status < 400 ? 'success' : `HTTP ${status}`;
-    this.captureByteStats();
+    applyByteStats(this.record, this.stall);
     this.usageStorage.saveRequest(this.record as UsageRecord);
     this.debugManager.flush(this.requestId);
     this.usageStorage.deregisterInFlight(this.requestId);
@@ -306,7 +306,7 @@ class AgyInferenceRecording implements RequestRecording {
 
     this.record.durationMs = Date.now() - this.startTime;
     this.applyZeroCosts();
-    this.captureByteStats();
+    applyByteStats(this.record, this.stall);
     if (kind === 'cancelled') {
       this.record.responseStatus = 'cancelled';
       this.usageStorage.saveRequest(this.record as UsageRecord);
@@ -344,15 +344,6 @@ class AgyInferenceRecording implements RequestRecording {
       return;
     }
     this.debugManager.addRawResponse(this.requestId, truncated ? { ...wire, truncated } : wire);
-  }
-
-  /** Snapshots raw and semantic byte counts from StallInspector onto the usage record. */
-  private captureByteStats(): void {
-    const stats = this.stall.getStats();
-    if (stats.bytesReceived > 0 || stats.semanticBytesReceived > 0) {
-      this.record.responseBytes = stats.bytesReceived;
-      this.record.semanticBytes = stats.semanticBytesReceived;
-    }
   }
 
   /** Cloud Code inference is not billed through Plexus pricing, so costs are recorded as zero. */

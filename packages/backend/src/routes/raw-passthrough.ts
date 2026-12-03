@@ -16,6 +16,7 @@ import {
   extractRequestedServiceTier,
 } from '../services/dispatch/service-tier-metadata';
 import {
+  applyByteStats,
   BedrockEventStreamMetadataObserver,
   DebugLoggingInspector,
   extractUsageFromReconstructed,
@@ -489,11 +490,7 @@ export async function registerRawPassthroughRoutes(
             await streamDone;
           } finally {
             reply.raw.removeListener('close', onClose);
-            const byteStats = stallInspector.getStats();
-            if (byteStats.bytesReceived > 0 || byteStats.semanticBytesReceived > 0) {
-              usageRecord.responseBytes = byteStats.bytesReceived;
-              usageRecord.semanticBytes = byteStats.semanticBytesReceived;
-            }
+            applyByteStats(usageRecord, stallInspector);
             stallInspector.destroy();
             await streamDone.catch(() => {});
           }

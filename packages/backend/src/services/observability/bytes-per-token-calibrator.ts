@@ -173,7 +173,7 @@ export class BytesPerTokenCalibrator {
   }
 
   async refresh(): Promise<void> {
-    const db = getDatabase() as any;
+    const db = getDatabase();
     const schema = getSchema();
     const ru = schema.requestUsage;
 
