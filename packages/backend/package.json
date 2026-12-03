@@ -12,7 +12,7 @@
     "lint:migrations": "cd ../.. && bun run scripts/lint-migrations.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.6.0",
+    "@earendil-works/pi-ai": "1.7.0",
     "@fastify/bearer-auth": "^10.1.4",
     "@fastify/cors": "^11.4.3",
     "@fastify/formbody": "^9.0.2",
@@ -23,7 +23,7 @@
     "@peculiar/x509": "^3.1.0",
     "@plexus/shared": "workspace:*",
     "@sinclair/typebox": "^0.34.52",
-    "@smithy/core": "^3.41.0",
+    "@smithy/core": "^3.41.1",
     "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
     "drizzle-orm": "^0.45.4",
@@ -35,7 +35,7 @@
     "js-tiktoken": "^1.0.21",
     "parse-duration": "^2.1.11",
     "pkce-challenge": "^6.0.1",
-    "postgres": "^4.1.1",
+    "postgres": "^4.2.0",
     "reflect-metadata": "^0.2.2",
     "vanilla-jsoneditor": "3.13.1",
     "winston": "^3.19.0",
@@ -44,9 +44,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.17",
+    "@electric-sql/pglite": "^0.6.1",
     "@types/bun": "^1.4.5",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/winston": "^2.4.4",
     "drizzle-kit": "^0.31.11",
     "form-data": "^4.0.6"
