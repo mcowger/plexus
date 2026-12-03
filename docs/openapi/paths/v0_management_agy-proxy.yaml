@@ -1,0 +1,74 @@
+get:
+  tags:
+    - Management — Antigravity Proxy
+  summary: Get Antigravity proxy status (admin only)
+  description: |
+    Returns the persisted proxy settings, whether the listener is currently
+    running, and public metadata for the proxy certificate authority (CA).
+    The CA private key is never returned.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Proxy status.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/AgyProxyStatus.yaml
+    '401':
+      description: Authentication required or invalid credentials.
+    '500':
+      description: Internal server error.
+  operationId: getV0ManagementAgyProxy
+patch:
+  tags:
+    - Management — Antigravity Proxy
+  summary: Update Antigravity proxy settings (admin only)
+  description: |
+    Applies a partial update to the proxy settings. The listener is started,
+    stopped, or restarted to match the new settings. Settings are persisted only
+    when the listener change succeeds. If it fails, the previous listener is restored.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          additionalProperties: false
+          properties:
+            enabled:
+              type: boolean
+            host:
+              type: string
+              minLength: 1
+            port:
+              type: integer
+              minimum: 1
+              maximum: 65535
+        examples:
+          enable:
+            value:
+              enabled: true
+              port: 8899
+  responses:
+    '200':
+      description: Updated proxy status.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/AgyProxyStatus.yaml
+    '400':
+      description: Invalid body, or the listener could not start.
+    '401':
+      description: Authentication required or invalid credentials.
+    '409':
+      description: The configured port is already in use.
+    '500':
+      description: Internal server error.
+  operationId: patchV0ManagementAgyProxy

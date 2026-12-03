@@ -1,0 +1,44 @@
+type: object
+description: >
+  Antigravity proxy settings, runtime state, and CA metadata. The CA private
+  key is never included.
+required:
+  - settings
+  - running
+  - ca
+properties:
+  settings:
+    type: object
+    required:
+      - enabled
+      - host
+      - port
+    properties:
+      enabled:
+        type: boolean
+      host:
+        type: string
+        description: Interface address the proxy listens on.
+      port:
+        type: integer
+        minimum: 1
+        maximum: 65535
+  running:
+    type: boolean
+    description: Whether the proxy listener is currently accepting connections.
+  ca:
+    type: [object, 'null']
+    description: CA metadata, or null when no CA has been generated yet.
+    required:
+      - fingerprintSha256
+      - createdAt
+      - expiresAt
+    properties:
+      fingerprintSha256:
+        type: string
+      createdAt:
+        type: string
+        format: date-time
+      expiresAt:
+        type: string
+        format: date-time

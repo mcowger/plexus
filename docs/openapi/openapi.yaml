@@ -201,6 +201,8 @@ tags:
     description: OpenAI Images generation and edit compatible.
   - name: Inference — Models
     description: Model and catalog discovery.
+  - name: Management — Antigravity Proxy
+    description: Watch-only TLS proxy for Antigravity (agy) traffic and its proxy CA.
   - name: Management — Auth
     description: Admin-key verification and self-service identity.
   - name: Management — Config
@@ -587,6 +589,12 @@ paths:
     $ref: paths/v0_management_test.yaml
   /v0/management/restart:
     $ref: paths/v0_management_restart.yaml
+  /v0/management/agy-proxy:
+    $ref: paths/v0_management_agy-proxy.yaml
+  /v0/management/agy-proxy/ca.pem:
+    $ref: paths/v0_management_agy-proxy_ca.yaml
+  /v0/management/agy-proxy/ca/rotate:
+    $ref: paths/v0_management_agy-proxy_ca_rotate.yaml
   /v0/management/backup:
     $ref: paths/v0_management_backup.yaml
   /v0/management/logs/reset:
@@ -623,6 +631,8 @@ components:
   schemas:
     WebSearchCoercionAdapterOptions:
       $ref: ./components/schemas/WebSearchCoercionAdapterOptions.yaml
+    AgyProxyStatus:
+      $ref: ./components/schemas/AgyProxyStatus.yaml
     UsageSummary:
       $ref: ./components/schemas/UsageSummary.yaml
     UsageSummaryBreakdown:

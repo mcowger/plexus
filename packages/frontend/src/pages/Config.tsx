@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
+import { AgyProxySettings } from '../components/config/AgyProxySettings';
 import { BackupRestoreCard } from '../components/config/BackupRestoreCard';
 import { CardLayoutCard } from '../components/config/CardLayoutCard';
 import { CompactionSettings } from '../components/config/CompactionSettings';
@@ -1017,6 +1018,8 @@ export const Config = () => {
             onChange={setTrustedProxies}
             onSave={handleSaveTrustedProxies}
           />
+
+          <AgyProxySettings />
 
           <ModelMetadataCard loading={isMetadataRefreshLoading} onRefresh={handleRefreshMetadata} />
 

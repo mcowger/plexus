@@ -92,6 +92,26 @@ The dashboard is the operating view: configure providers and aliases, investigat
 
 **Protocol translation** handles OpenAI, Anthropic, Gemini, and compatible formats in both directions, including streaming and tool use. **MCP proxying** isolates sessions for streamable HTTP MCP servers. **Encryption at rest** protects API keys, OAuth tokens, provider secrets, and MCP headers with AES-256-GCM when `ENCRYPTION_KEY` is set. See [Configuration](docs/CONFIGURATION.md) for the full operating model.
 
+## Watch-only proxy for Antigravity (agy)
+
+Some clients can't be pointed at a gateway: Google Antigravity (`agy`) signs in with your own Google account, and its gateway mode turns that sign-in off. Plexus can instead sit in the path as a transparent TLS proxy and log what passes through, with the client still talking to Google as itself.
+
+- **Nothing is modified.** Plexus does not modify any part of a request or response. Bodies, credentials, and application headers go through as received, and Plexus doesn't translate, retry, cache, reroute, or rotate keys. agy keeps using your own OAuth session. Because it only watches, it does none of the things enforcement against key-rotation and gateway tools is aimed at, so it is built not to trigger bans.
+- **Full observability.** Inference calls show up in the request log with model, token usage (including reasoning tokens), finish reason, tool counts, latency, and live throughput. With debug capture on, traces hold the exact wire request and response.
+- **Off by default, opt-in.** An admin enables it in Config → Antigravity Proxy and picks the bind address and port. Plexus generates a CA (valid 5 years) that you download and trust on the client, and the CA can be rotated from the same page.
+- **Limited targets.** The proxy only tunnels to Google hosts (`*.googleapis.com`, `*.googleusercontent.com`, `*.run.app` on port 443). Other `CONNECT` requests get a 403.
+
+Point the client at it:
+
+```sh
+export HTTPS_PROXY=http://<plexus-host>:<port>
+cat /etc/ssl/certs/ca-certificates.crt plexus-ca.pem > bundle.pem
+export SSL_CERT_FILE=$PWD/bundle.pem
+agy
+```
+
+There is no proxy authentication, so anyone who can reach the port can use it; bind it to a trusted network. See [docs/AGY.md](docs/AGY.md) for the design and details.
+
 ---
 
 ## Admin CLI

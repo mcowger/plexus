@@ -1,0 +1,38 @@
+post:
+  tags:
+    - Management — Antigravity Proxy
+  summary: Rotate the proxy CA (admin only)
+  description: |
+    Generates a new certificate authority and replaces all per-host certificates
+    issued by the previous CA. Every client must trust the new CA
+    (`/v0/management/agy-proxy/ca.pem`) before traffic through the proxy will
+    succeed again.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: The new CA metadata.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - fingerprintSha256
+              - createdAt
+              - expiresAt
+            properties:
+              fingerprintSha256:
+                type: string
+              createdAt:
+                type: string
+                format: date-time
+              expiresAt:
+                type: string
+                format: date-time
+    '401':
+      description: Authentication required or invalid credentials.
+    '500':
+      description: Internal server error.
+  operationId: postV0ManagementAgyProxyCaRotate
