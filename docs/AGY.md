@@ -44,11 +44,24 @@ We evaluated `mockttp` and dropped it. It's heavy (graphql, lodash, a native pos
 The proxy is optional and off by default. The admin sets the bind host and port (default `0.0.0.0:8899`). Anyone who can reach the port can use it, and that's an accepted risk. There is no proxy auth.
 
 1. `Bun.listen` accepts plain TCP, reads the `CONNECT host:port` line, and answers `HTTP/1.1 200 Connection Established`.
-2. Only these targets are tunneled: port 443 on `googleapis.com`, `*.googleapis.com`, `*.googleusercontent.com`, and `*.run.app` (matched on a dot boundary). Any other `CONNECT` gets `HTTP/1.1 403 Forbidden` and the connection closes, with no server or certificate created. This keeps the open port from working as a general forward proxy into internal networks. If agy starts using another host, add it to the allowlist (`isAllowedConnectTarget` in `proxy-service.ts`).
+2. Only these targets are intercepted: port 443 on `googleapis.com`, `*.googleapis.com`, `*.googleusercontent.com`, and `*.run.app` (matched on a dot boundary). Any other `CONNECT` gets `HTTP/1.1 403 Forbidden` and the connection closes, with no server or certificate created, unless [pass-through](#pass-through-for-non-google-https) is on and the client is allowed. This keeps the open port from working as a general forward proxy into internal networks. If agy starts using another host, add it to the allowlist (`isAllowedConnectTarget` in `proxy-service.ts`).
 3. Plexus terminates TLS for every allowed host. Deciding what to keep happens at recording time.
 4. Each host gets an internal `Bun.serve` on an ephemeral loopback port, with `http2: true` and a leaf cert for that host. Plexus creates it on the first `CONNECT` and caches it. The hostname is known from the `CONNECT` line before the TLS handshake starts, which works around the startup-only SNI limit.
 5. The front socket and the internal server are piped in both directions, with backpressure handled through `drain`. When either side closes, queued bytes are flushed and the other side is ended too.
 6. The front listener maps each loopback peer port to the original client address, so the handler can recover the real source IP through `server.requestIP(req)`.
+
+### Pass-through for non-Google HTTPS
+
+agy's children inherit `HTTPS_PROXY`: shell tools (`curl`, `git`, `npm`), stdio MCP servers, and remote HTTPS MCP servers all send their `CONNECT` to Plexus. With only the allowlist they get a 403. `NO_PROXY` can't fix that, because it excludes hosts one by one and every unlisted host still hits the 403 ([#1128](https://github.com/mcowger/plexus/issues/1128)).
+
+Pass-through is off by default. When an admin turns it on, a `CONNECT` outside the allowlist becomes an opaque TCP relay: Plexus opens the connection and pipes bytes both ways. It doesn't terminate TLS, create a certificate, or record anything, and the Google path is unchanged. It's gated by these rules, checked in order:
+
+1. **Allowed clients.** The client's source address must match an IP or CIDR in `passthroughAllowedClients` (IPv4-mapped IPv6 addresses are matched as IPv4). Enabling with an empty list is rejected, so the listener never relays for everyone, and so is a `/0` range. Anything else gets the same 403.
+2. **Destination screening.** Plexus resolves the name itself, drops every address in a blocked range, and connects to the remaining IP literal, never to the name a second time, so a hostname can't be re-resolved into a blocked range. If nothing is left, the client gets 403. A name that doesn't resolve or a connect that fails gets 502. IPv4 addresses are tried first.
+
+Blocked destination ranges: `0.0.0.0/8`, link-local (`169.254.0.0/16` and `fe80::/10`, which covers cloud metadata at `169.254.169.254`), multicast (`224.0.0.0/4`, `ff00::/8`), reserved (`240.0.0.0/4`, includes broadcast), and `::`. Three cloud metadata endpoints that sit inside otherwise reachable ranges are blocked individually: `fd00:ec2::254` (AWS IPv6, in ULA), `100.100.100.200` (Alibaba Cloud, in CGNAT), and `192.0.0.192` (Oracle Cloud). Loopback, RFC1918, CGNAT (Tailscale), and ULA addresses are otherwise deliberately reachable, because agy and its tools are often on the same host or network as Plexus. The destination port is not restricted. Someone on the allowed-client list can therefore reach any TCP service on Plexus's host and network; the allowed-client list is the control that limits who that is.
+
+Each relay is logged at info level with the client and destination (never bodies). Refusals log at debug level. Changing the settings applies to the running listener without a restart, and open relays whose client lost access are closed. There are no per-client tunnel limits or idle timeouts; an idle timeout would cut long-lived MCP streams.
 
 ### Forwarding
 
@@ -126,6 +139,7 @@ Memory use matches today's `/raw` route for streams: the recorder holds the resp
 ### Admin UI
 
 - Proxy settings: enabled, bind host, port.
+- Pass-through: an on/off switch and the allowed-clients list (one IP or CIDR per line). The switch stays disabled until at least one client is saved.
 - CA section:
   - download the CA cert chain (PEM);
   - show the fingerprint, creation date, and expiry;

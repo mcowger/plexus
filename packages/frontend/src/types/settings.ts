@@ -243,6 +243,8 @@ export interface AgyProxySettingsDto {
   enabled: boolean;
   host: string;
   port: number;
+  passthroughEnabled: boolean;
+  passthroughAllowedClients: string[];
 }
 
 export interface AgyProxyCaInfo {

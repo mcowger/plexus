@@ -10331,7 +10331,7 @@
           "Management — Antigravity Proxy"
         ],
         "summary": "Update Antigravity proxy settings (admin only)",
-        "description": "Applies a partial update to the proxy settings. The listener is started,\nstopped, or restarted to match the new settings. Settings are persisted only\nwhen the listener change succeeds. If it fails, the previous listener is restored.\n\n**Admin only** — limited principals receive 403.\n",
+        "description": "Applies a partial update to the proxy settings. The listener is started,\nstopped, or restarted to match the new settings. Settings are persisted only\nwhen the listener change succeeds. If it fails, the previous listener is restored.\nPass-through changes apply to a running listener in place, and open relays\nwhose client no longer has access are closed.\n\n**Admin only** — limited principals receive 403.\n",
         "security": [
           {
             "AdminKey": []
@@ -10356,6 +10356,19 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 65535
+                  },
+                  "passthroughEnabled": {
+                    "type": "boolean",
+                    "description": "Relay CONNECT requests to hosts outside the Google allowlist as opaque TCP (any destination port, no TLS termination, no recording) for clients listed in `passthroughAllowedClients`. Requires at least one allowed client. Destinations that are link-local (including cloud metadata), unspecified, multicast, or reserved are never relayed. Loopback and private ranges are reachable.\n"
+                  },
+                  "passthroughAllowedClients": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "string",
+                      "description": "A client IP address or CIDR range, IPv4 or IPv6. A /0 range is rejected."
+                    },
+                    "description": "Clients allowed to use pass-through. Empty means nobody."
                   }
                 }
               },
@@ -10364,6 +10377,15 @@
                   "value": {
                     "enabled": true,
                     "port": 8899
+                  }
+                },
+                "passthrough": {
+                  "value": {
+                    "passthroughEnabled": true,
+                    "passthroughAllowedClients": [
+                      "192.168.1.0/24",
+                      "127.0.0.1"
+                    ]
                   }
                 }
               }
@@ -10382,7 +10404,7 @@
             }
           },
           "400": {
-            "description": "Invalid body, or the listener could not start."
+            "description": "Invalid body, pass-through enabled with no allowed clients, or the listener could not start.\n"
           },
           "401": {
             "description": "Authentication required or invalid credentials."
@@ -11783,7 +11805,9 @@
             "required": [
               "enabled",
               "host",
-              "port"
+              "port",
+              "passthroughEnabled",
+              "passthroughAllowedClients"
             ],
             "properties": {
               "enabled": {
@@ -11797,6 +11821,17 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 65535
+              },
+              "passthroughEnabled": {
+                "type": "boolean",
+                "description": "Whether non-Google CONNECT targets are relayed for allowed clients."
+              },
+              "passthroughAllowedClients": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Client IP addresses or CIDR ranges allowed to use pass-through."
               }
             }
           },

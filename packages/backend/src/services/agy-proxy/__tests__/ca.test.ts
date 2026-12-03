@@ -1,3 +1,4 @@
+import 'reflect-metadata';
 import { describe, expect, spyOn, test } from 'bun:test';
 
 import * as x509 from '@peculiar/x509';

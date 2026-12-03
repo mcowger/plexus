@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
 import { configSettingsStore, readAgyProxySettings } from '../../services/agy-proxy';
+import { parseClientRange } from '../../services/agy-proxy/relay';
 import {
   AGY_SETTING_KEYS,
   type AgyProxyServiceApi,
@@ -10,10 +11,20 @@ import {
 } from '../../services/agy-proxy/types';
 import { logger } from '../../utils/logger';
 
+const MAX_ALLOWED_CLIENTS = 64;
+
+const clientRangeSchema = z
+  .string()
+  .trim()
+  .refine((value) => parseClientRange(value) !== null, 'Expected an IP address or CIDR range')
+  .refine((value) => parseClientRange(value)?.prefix !== 0, 'A /0 range would allow every client');
+
 const patchSchema = z.strictObject({
   enabled: z.boolean().optional(),
   host: z.string().trim().min(1).optional(),
   port: z.number().int().min(1).max(65535).optional(),
+  passthroughEnabled: z.boolean().optional(),
+  passthroughAllowedClients: z.array(clientRangeSchema).max(MAX_ALLOWED_CLIENTS).optional(),
 });
 
 interface AgyProxyStatus {
@@ -55,11 +66,13 @@ function settingEntries(settings: AgyProxySettings): [string, unknown][] {
     [AGY_SETTING_KEYS.enabled, settings.enabled],
     [AGY_SETTING_KEYS.host, settings.host],
     [AGY_SETTING_KEYS.port, settings.port],
+    [AGY_SETTING_KEYS.passthroughEnabled, settings.passthroughEnabled],
+    [AGY_SETTING_KEYS.passthroughAllowedClients, settings.passthroughAllowedClients],
   ];
 }
 
 /**
- * Writes the three keys in turn. The settings store has no batch write, so a
+ * Writes each key in turn. The settings store has no batch write, so a
  * failure can leave some keys written; callers restore with `restoreSettings`.
  */
 async function writeSettings(store: AgySettingsStore, settings: AgyProxySettings): Promise<void> {
@@ -79,7 +92,7 @@ async function restoreSettings(store: AgySettingsStore, settings: AgyProxySettin
 
 /**
  * Brings the running service in line with `next`. Starts or stops it as needed,
- * and restarts it when the bind address changes.
+ * and restarts it when the bind address changes. Pass-through changes apply in place.
  */
 async function applySettings(
   service: AgyProxyServiceApi,
@@ -91,7 +104,10 @@ async function applySettings(
     return;
   }
   const unchanged = previous.enabled && previous.host === next.host && previous.port === next.port;
-  if (unchanged && service.isRunning()) return;
+  if (unchanged && service.isRunning()) {
+    service.configure(next);
+    return;
+  }
   if (service.isRunning()) await service.stop();
   await service.start(next);
 }
@@ -134,7 +150,18 @@ export async function registerAgyProxyRoutes(
       enabled: patch.enabled ?? previous.enabled,
       host: patch.host ?? previous.host,
       port: patch.port ?? previous.port,
+      passthroughEnabled: patch.passthroughEnabled ?? previous.passthroughEnabled,
+      passthroughAllowedClients:
+        patch.passthroughAllowedClients ?? previous.passthroughAllowedClients,
     };
+
+    if (next.passthroughEnabled && next.passthroughAllowedClients.length === 0) {
+      return {
+        ok: false,
+        httpStatus: 400,
+        error: 'Pass-through needs at least one allowed client IP or CIDR range',
+      };
+    }
 
     try {
       await writeSettings(store, next);

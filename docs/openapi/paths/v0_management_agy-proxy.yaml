@@ -30,6 +30,8 @@ patch:
     Applies a partial update to the proxy settings. The listener is started,
     stopped, or restarted to match the new settings. Settings are persisted only
     when the listener change succeeds. If it fails, the previous listener is restored.
+    Pass-through changes apply to a running listener in place, and open relays
+    whose client no longer has access are closed.
 
     **Admin only** — limited principals receive 403.
   security:
@@ -51,11 +53,33 @@ patch:
               type: integer
               minimum: 1
               maximum: 65535
+            passthroughEnabled:
+              type: boolean
+              description: >
+                Relay CONNECT requests to hosts outside the Google allowlist as
+                opaque TCP (any destination port, no TLS termination, no recording) for
+                clients listed in `passthroughAllowedClients`. Requires at least
+                one allowed client. Destinations that are link-local (including
+                cloud metadata), unspecified, multicast, or reserved are never
+                relayed. Loopback and private ranges are reachable.
+            passthroughAllowedClients:
+              type: array
+              maxItems: 64
+              items:
+                type: string
+                description: A client IP address or CIDR range, IPv4 or IPv6. A /0 range is rejected.
+              description: Clients allowed to use pass-through. Empty means nobody.
         examples:
           enable:
             value:
               enabled: true
               port: 8899
+          passthrough:
+            value:
+              passthroughEnabled: true
+              passthroughAllowedClients:
+                - 192.168.1.0/24
+                - 127.0.0.1
   responses:
     '200':
       description: Updated proxy status.
@@ -64,7 +88,9 @@ patch:
           schema:
             $ref: ../components/schemas/AgyProxyStatus.yaml
     '400':
-      description: Invalid body, or the listener could not start.
+      description: >
+        Invalid body, pass-through enabled with no allowed clients, or the
+        listener could not start.
     '401':
       description: Authentication required or invalid credentials.
     '409':

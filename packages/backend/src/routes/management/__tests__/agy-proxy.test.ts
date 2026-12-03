@@ -44,6 +44,7 @@ function makeStore(initial: Record<string, unknown> = {}): AgySettingsStore & {
 
 interface FakeService extends AgyProxyServiceApi {
   started: AgyProxySettings[];
+  configured: AgyProxySettings[];
   stopCount: number;
   rotateCount: number;
   startError: Error | null;
@@ -53,6 +54,7 @@ function makeService(options: { running?: boolean } = {}): FakeService {
   let running = options.running ?? false;
   const service: FakeService = {
     started: [],
+    configured: [],
     stopCount: 0,
     rotateCount: 0,
     startError: null,
@@ -60,6 +62,9 @@ function makeService(options: { running?: boolean } = {}): FakeService {
       if (service.startError) throw service.startError;
       service.started.push(settings);
       running = true;
+    },
+    configure(settings) {
+      service.configured.push(settings);
     },
     async stop() {
       service.stopCount += 1;
@@ -136,7 +141,7 @@ describe('PATCH /v0/management/agy-proxy', () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(service.started).toEqual([{ enabled: true, host: '0.0.0.0', port: 9000 }]);
+    expect(service.started).toEqual([{ ...AGY_PROXY_DEFAULT_SETTINGS, enabled: true, port: 9000 }]);
     expect(res.json()).toMatchObject({
       settings: { enabled: true, host: '0.0.0.0', port: 9000 },
       running: true,
@@ -177,7 +182,7 @@ describe('PATCH /v0/management/agy-proxy', () => {
 
     expect(res.statusCode).toBe(200);
     expect(service.stopCount).toBe(1);
-    expect(service.started).toEqual([{ enabled: true, host: '0.0.0.0', port: 9100 }]);
+    expect(service.started).toEqual([{ ...AGY_PROXY_DEFAULT_SETTINGS, enabled: true, port: 9100 }]);
     await app.close();
   });
 
@@ -346,6 +351,109 @@ describe('PATCH /v0/management/agy-proxy', () => {
     expect(service.started.map((s) => s.port)).toEqual([9000, 9100]);
     expect(store.values.get(AGY_SETTING_KEYS.port)).toBe(9100);
     expect(service.isRunning()).toBe(true);
+    await app.close();
+  });
+
+  it('applies pass-through changes to a running service without restarting it', async () => {
+    const store = makeStore({ [AGY_SETTING_KEYS.enabled]: true });
+    const service = makeService({ running: true });
+    const app = await buildApp(service, store);
+    const clients = ['192.168.1.0/24', '::1'];
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v0/management/agy-proxy',
+      payload: { passthroughEnabled: true, passthroughAllowedClients: clients },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(service.stopCount).toBe(0);
+    expect(service.started).toEqual([]);
+    expect(service.configured).toEqual([
+      {
+        ...AGY_PROXY_DEFAULT_SETTINGS,
+        enabled: true,
+        passthroughEnabled: true,
+        passthroughAllowedClients: clients,
+      },
+    ]);
+    expect(store.values.get(AGY_SETTING_KEYS.passthroughAllowedClients)).toEqual(clients);
+    expect(res.json().settings).toMatchObject({
+      passthroughEnabled: true,
+      passthroughAllowedClients: clients,
+    });
+    await app.close();
+  });
+
+  it('rejects enabling pass-through when no client is allowed', async () => {
+    const store = makeStore({ [AGY_SETTING_KEYS.enabled]: true });
+    const service = makeService({ running: true });
+    const app = await buildApp(service, store);
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v0/management/agy-proxy',
+      payload: { passthroughEnabled: true },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(service.configured).toEqual([]);
+    expect(store.values.has(AGY_SETTING_KEYS.passthroughEnabled)).toBe(false);
+    await app.close();
+  });
+
+  it('rejects emptying the allowed clients while pass-through is on', async () => {
+    const store = makeStore({
+      [AGY_SETTING_KEYS.enabled]: true,
+      [AGY_SETTING_KEYS.passthroughEnabled]: true,
+      [AGY_SETTING_KEYS.passthroughAllowedClients]: ['10.0.0.0/8'],
+    });
+    const service = makeService({ running: true });
+    const app = await buildApp(service, store);
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v0/management/agy-proxy',
+      payload: { passthroughAllowedClients: [] },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(service.configured).toEqual([]);
+    expect(store.values.get(AGY_SETTING_KEYS.passthroughAllowedClients)).toEqual(['10.0.0.0/8']);
+    await app.close();
+  });
+
+  it.each(['not-an-ip', '10.0.0.0/33', '10.0.0.0/8/8', 'fe80::1%eth0'])(
+    'rejects the malformed allowed client %s',
+    async (entry) => {
+      const store = makeStore();
+      const service = makeService();
+      const app = await buildApp(service, store);
+
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/v0/management/agy-proxy',
+        payload: { passthroughAllowedClients: [entry] },
+      });
+
+      expect(res.statusCode).toBe(400);
+      expect(store.values.has(AGY_SETTING_KEYS.passthroughAllowedClients)).toBe(false);
+      await app.close();
+    }
+  );
+
+  it.each(['0.0.0.0/0', '::/0'])('rejects the match-everything range %s', async (entry) => {
+    const store = makeStore();
+    const app = await buildApp(makeService(), store);
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v0/management/agy-proxy',
+      payload: { passthroughAllowedClients: [entry] },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(store.values.has(AGY_SETTING_KEYS.passthroughAllowedClients)).toBe(false);
     await app.close();
   });
 });
