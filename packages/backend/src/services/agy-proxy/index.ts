@@ -32,12 +32,17 @@ export function getAgyProxyService(usageStorage: UsageStorageService): AgyProxyS
 export async function readAgyProxySettings(
   store: AgySettingsStore = configSettingsStore
 ): Promise<AgyProxySettings> {
-  const [enabled, host, port] = await Promise.all([
+  const [enabled, host, port, passthroughEnabled, passthroughAllowedClients] = await Promise.all([
     store.get<boolean>(AGY_SETTING_KEYS.enabled, AGY_PROXY_DEFAULT_SETTINGS.enabled),
     store.get<string>(AGY_SETTING_KEYS.host, AGY_PROXY_DEFAULT_SETTINGS.host),
     store.get<number>(AGY_SETTING_KEYS.port, AGY_PROXY_DEFAULT_SETTINGS.port),
+    store.get<boolean>(
+      AGY_SETTING_KEYS.passthroughEnabled,
+      AGY_PROXY_DEFAULT_SETTINGS.passthroughEnabled
+    ),
+    store.get<string[]>(AGY_SETTING_KEYS.passthroughAllowedClients, []),
   ]);
-  return { enabled, host, port };
+  return { enabled, host, port, passthroughEnabled, passthroughAllowedClients };
 }
 
 /** Persists the proxy settings keys (never the CA material). */
@@ -48,6 +53,8 @@ export async function writeAgyProxySettings(
   await store.set(AGY_SETTING_KEYS.enabled, settings.enabled);
   await store.set(AGY_SETTING_KEYS.host, settings.host);
   await store.set(AGY_SETTING_KEYS.port, settings.port);
+  await store.set(AGY_SETTING_KEYS.passthroughEnabled, settings.passthroughEnabled);
+  await store.set(AGY_SETTING_KEYS.passthroughAllowedClients, settings.passthroughAllowedClients);
 }
 
 /** Stops the proxy on process shutdown. No-op if it was never started. */

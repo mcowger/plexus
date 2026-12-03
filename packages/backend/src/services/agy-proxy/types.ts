@@ -4,12 +4,18 @@ export interface AgyProxySettings {
   enabled: boolean;
   host: string;
   port: number;
+  /** Relay CONNECTs outside the Google allowlist as opaque TCP, for `passthroughAllowedClients` only. */
+  passthroughEnabled: boolean;
+  /** Client IPs or CIDR ranges allowed to use pass-through. Empty means nobody. */
+  passthroughAllowedClients: string[];
 }
 
 export const AGY_PROXY_DEFAULT_SETTINGS: AgyProxySettings = {
   enabled: false,
   host: '0.0.0.0',
   port: 8899,
+  passthroughEnabled: false,
+  passthroughAllowedClients: [],
 };
 
 /** Keys in the system settings store (ConfigService.getSetting/setSetting). */
@@ -17,6 +23,8 @@ export const AGY_SETTING_KEYS = {
   enabled: 'agyProxy.enabled',
   host: 'agyProxy.host',
   port: 'agyProxy.port',
+  passthroughEnabled: 'agyProxy.passthroughEnabled',
+  passthroughAllowedClients: 'agyProxy.passthroughAllowedClients',
   caKeyPem: 'agyProxy.ca.keyPem',
   caCertPem: 'agyProxy.ca.certPem',
 } as const;
@@ -67,6 +75,8 @@ export type BeginRecording = (info: ProxiedRequestInfo) => RequestRecording | nu
 
 export interface AgyProxyServiceApi {
   start(settings: AgyProxySettings): Promise<void>;
+  /** Applies the pass-through policy of a running service without restarting its listener. */
+  configure(settings: AgyProxySettings): void;
   stop(): Promise<void>;
   isRunning(): boolean;
   getCaInfo(): Promise<CaInfo>;

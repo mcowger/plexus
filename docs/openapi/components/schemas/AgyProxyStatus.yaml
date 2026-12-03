@@ -13,6 +13,8 @@ properties:
       - enabled
       - host
       - port
+      - passthroughEnabled
+      - passthroughAllowedClients
     properties:
       enabled:
         type: boolean
@@ -23,6 +25,14 @@ properties:
         type: integer
         minimum: 1
         maximum: 65535
+      passthroughEnabled:
+        type: boolean
+        description: Whether non-Google CONNECT targets are relayed for allowed clients.
+      passthroughAllowedClients:
+        type: array
+        items:
+          type: string
+        description: Client IP addresses or CIDR ranges allowed to use pass-through.
   running:
     type: boolean
     description: Whether the proxy listener is currently accepting connections.

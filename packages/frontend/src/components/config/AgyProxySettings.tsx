@@ -1,4 +1,4 @@
-import { Download, Loader2, RotateCw, Save, ShieldCheck } from 'lucide-react';
+import { Download, Loader2, Network, RotateCw, Save, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { useToast } from '../../contexts/ToastContext';
@@ -31,6 +31,7 @@ export function AgyProxySettings() {
   const [status, setStatus] = useState<AgyProxyStatus | null>(null);
   const [host, setHost] = useState('');
   const [port, setPort] = useState('');
+  const [clients, setClients] = useState('');
   const [saving, setSaving] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [confirmRotate, setConfirmRotate] = useState(false);
@@ -44,6 +45,7 @@ export function AgyProxySettings() {
         if (cancelled) return;
         setStatus(s);
         syncAddress(s);
+        syncClients(s);
       })
       .catch(() => toast.error('Failed to load Antigravity proxy settings'));
     return () => {
@@ -61,6 +63,10 @@ export function AgyProxySettings() {
   const syncAddress = (next: AgyProxyStatus) => {
     setHost(next.settings.host);
     setPort(String(next.settings.port));
+  };
+
+  const syncClients = (next: AgyProxyStatus) => {
+    setClients(next.settings.passthroughAllowedClients.join('\n'));
   };
 
   const update = async (
@@ -103,6 +109,15 @@ export function AgyProxySettings() {
     if (next) syncAddress(next);
   };
 
+  const handleSaveClients = async () => {
+    const allowed = clients.split(/[\s,]+/).filter(Boolean);
+    const next = await update(
+      { passthroughAllowedClients: allowed },
+      'Pass-through allowed clients saved'
+    );
+    if (next) syncClients(next);
+  };
+
   const handleDownload = async () => {
     setDownloading(true);
     try {
@@ -137,6 +152,8 @@ export function AgyProxySettings() {
   const loaded = status !== null;
   const busy = saving || rotating;
   const currentPort = status?.settings.port ?? 0;
+  const passthroughEnabled = status?.settings.passthroughEnabled ?? false;
+  const hasSavedClients = (status?.settings.passthroughAllowedClients.length ?? 0) > 0;
 
   return (
     <Disclosure title="Antigravity Proxy" defaultOpen={false}>
@@ -193,6 +210,67 @@ export function AgyProxySettings() {
           >
             Save address
           </Button>
+        </div>
+
+        <div className="border-border-2 flex flex-col gap-3 rounded-md border p-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <Network size={16} className="text-primary mt-0.5" />
+              <div>
+                <p className="font-body text-text text-[12px] font-medium">Relay other HTTPS</p>
+                <p className="font-body text-text-muted text-[11px]">
+                  agy and the tools it launches inherit HTTPS_PROXY. When on, Plexus relays their
+                  non-Google HTTPS connections (any port) untouched and unrecorded, for the clients
+                  listed below only. Loopback and private networks are reachable; link-local
+                  addresses are not.
+                </p>
+              </div>
+            </div>
+            <Switch
+              checked={passthroughEnabled}
+              onChange={(enabled) =>
+                void update(
+                  { passthroughEnabled: enabled },
+                  `HTTPS pass-through ${enabled ? 'enabled' : 'disabled'}`
+                )
+              }
+              disabled={!loaded || busy || (!passthroughEnabled && !hasSavedClients)}
+              aria-label="Toggle HTTPS pass-through"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="agyPassthroughClients"
+              className="font-body text-text-secondary text-xs font-medium"
+            >
+              Allowed clients
+            </label>
+            <textarea
+              id="agyPassthroughClients"
+              value={clients}
+              onChange={(e) => setClients(e.target.value)}
+              disabled={!loaded || busy}
+              rows={3}
+              placeholder={'192.168.1.0/24\n127.0.0.1'}
+              className="text-text bg-bg-subtle border-border-glass focus:border-primary placeholder:text-text-muted w-full resize-y rounded-sm border px-2 py-1 font-mono text-[12px] outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <span className="text-text-muted text-xs">
+              One IP address or CIDR range per line. Save at least one before turning pass-through
+              on.
+            </span>
+          </div>
+          <div>
+            <Button
+              variant="secondary"
+              onClick={() => void handleSaveClients()}
+              disabled={!loaded || busy}
+              leftIcon={
+                saving ? <Loader2 className="animate-spin" size={14} /> : <Save size={14} />
+              }
+            >
+              Save allowed clients
+            </Button>
+          </div>
         </div>
 
         <div className="border-border-2 flex flex-col gap-3 rounded-md border p-3">

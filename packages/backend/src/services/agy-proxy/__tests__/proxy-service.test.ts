@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { connect as netConnect, type Socket as NetSocket } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 
@@ -6,8 +6,11 @@ import * as x509 from '@peculiar/x509';
 
 import { loadOrCreateCa } from '../ca';
 import { AgyProxyService, isAllowedConnectTarget, type UpstreamFetch } from '../proxy-service';
+import type { HostResolver } from '../relay';
 import {
+  AGY_PROXY_DEFAULT_SETTINGS,
   AGY_SETTING_KEYS,
+  type AgyProxySettings,
   type AgySettingsStore,
   type BeginRecording,
   type ProxiedRequestInfo,
@@ -67,20 +70,36 @@ afterEach(async () => {
   while (services.length > 0) await services.pop()?.stop();
 });
 
+const LOOPBACK_SETTINGS: AgyProxySettings = {
+  ...AGY_PROXY_DEFAULT_SETTINGS,
+  enabled: true,
+  host: '127.0.0.1',
+  port: 0,
+};
+
 function makeService(
-  options: { beginRecording?: BeginRecording; clock?: () => number; fetchImpl?: UpstreamFetch } = {}
+  options: {
+    beginRecording?: BeginRecording;
+    clock?: () => number;
+    fetchImpl?: UpstreamFetch;
+    resolveHost?: HostResolver;
+  } = {}
 ) {
   const store = new MemoryStore();
   const service = new AgyProxyService(store, options.beginRecording ?? (() => null), {
     fetchImpl: options.fetchImpl ?? rewriteToUpstream,
     clock: options.clock,
+    resolveHost: options.resolveHost,
   });
   services.push(service);
   return { service, store };
 }
 
-async function startService(service: AgyProxyService): Promise<number> {
-  await service.start({ enabled: true, host: '127.0.0.1', port: 0 });
+async function startService(
+  service: AgyProxyService,
+  overrides: Partial<AgyProxySettings> = {}
+): Promise<number> {
+  await service.start({ ...LOOPBACK_SETTINGS, ...overrides });
   const port = service.port;
   if (port === null) throw new Error('proxy did not bind a port');
   return port;
@@ -97,10 +116,10 @@ function proxiedFetch(
 }
 
 /** Opens a CONNECT tunnel to the proxy and resolves with the raw socket once it is established. */
-async function openTunnel(port: number, host: string): Promise<NetSocket> {
+async function openTunnel(port: number, host: string, targetPort = 443): Promise<NetSocket> {
   const established = Promise.withResolvers<NetSocket>();
   const socket = netConnect(port, '127.0.0.1', () => {
-    socket.write(`CONNECT ${host}:443 HTTP/1.1\r\nHost: ${host}:443\r\n\r\n`);
+    socket.write(`CONNECT ${host}:${targetPort} HTTP/1.1\r\nHost: ${host}:${targetPort}\r\n\r\n`);
   });
   socket.once('error', established.reject);
   socket.once('data', (chunk) => {
@@ -142,9 +161,9 @@ describe('AgyProxyService listener', () => {
     const blocker = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
     try {
       const { service } = makeService();
-      await expect(
-        service.start({ enabled: true, host: '127.0.0.1', port: blocker.port })
-      ).rejects.toThrow(/could not listen on 127\.0\.0\.1/);
+      await expect(service.start({ ...LOOPBACK_SETTINGS, port: blocker.port })).rejects.toThrow(
+        /could not listen on 127\.0\.0\.1/
+      );
       expect(service.isRunning()).toBe(false);
     } finally {
       blocker.stop(true);
@@ -383,6 +402,166 @@ describe('AgyProxyService CONNECT allowlist', () => {
   });
 });
 
+describe('AgyProxyService pass-through', () => {
+  /** Port the tests relay to; the spy below redirects it to the echo server. */
+  const RELAY_PORT = 9443;
+  /** Destination addresses the service tried to open on RELAY_PORT, in order. */
+  const relayed: string[] = [];
+  /** Plain TCP echo server standing in for every relayed destination. */
+  const echo = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: {
+      data(socket, chunk) {
+        socket.write(chunk);
+      },
+    },
+  });
+  const dnsRecords: Record<string, string[]> = {
+    'tools.lan.test': ['10.0.0.5'],
+    'mixed.test': ['169.254.169.254', '10.0.0.6'],
+    'rebind.test': ['169.254.169.254'],
+  };
+  const resolveHost: HostResolver = async (host) => dnsRecords[host] ?? [];
+  const allowLoopback = { passthroughEnabled: true, passthroughAllowedClients: ['127.0.0.1'] };
+
+  beforeEach(() => {
+    relayed.length = 0;
+    const realConnect = Bun.connect.bind(Bun);
+    spyOn(Bun, 'connect').mockImplementation(((options: { hostname: string; port: number }) => {
+      if (options.port !== RELAY_PORT) return realConnect(options as never);
+      relayed.push(options.hostname);
+      return realConnect({ ...options, hostname: '127.0.0.1', port: echo.port } as never);
+    }) as unknown as typeof Bun.connect);
+  });
+
+  afterAll(() => {
+    echo.stop(true);
+  });
+
+  async function echoThrough(raw: NetSocket): Promise<string> {
+    const echoed = Promise.withResolvers<string>();
+    raw.once('data', (chunk) => echoed.resolve(chunk.toString()));
+    raw.write('ping');
+    return echoed.promise;
+  }
+
+  test('relays an allowed client to loopback and private-range targets as opaque TCP', async () => {
+    const { service } = makeService();
+    const port = await startService(service, allowLoopback);
+
+    const targets = [
+      '127.0.0.1',
+      '10.1.2.3',
+      '172.16.0.9',
+      '192.168.1.50',
+      '100.64.0.1',
+      '[fd00::1]',
+    ];
+    for (const target of targets) {
+      const raw = await openTunnel(port, target, RELAY_PORT);
+      expect(await echoThrough(raw)).toBe('ping');
+      raw.destroy();
+    }
+
+    expect(relayed).toEqual([
+      '127.0.0.1',
+      '10.1.2.3',
+      '172.16.0.9',
+      '192.168.1.50',
+      '100.64.0.1',
+      'fd00::1',
+    ]);
+  });
+
+  test('relays on any destination port, not only 443', async () => {
+    const { service } = makeService();
+    const port = await startService(service, allowLoopback);
+
+    const raw = await openTunnel(port, '127.0.0.1', echo.port);
+
+    expect(await echoThrough(raw)).toBe('ping');
+    expect(relayed).toEqual([]);
+    raw.destroy();
+  });
+
+  test('connects to the validated address, never the name, and drops blocked addresses', async () => {
+    const { service } = makeService({ resolveHost });
+    const port = await startService(service, allowLoopback);
+
+    (await openTunnel(port, 'tools.lan.test', RELAY_PORT)).destroy();
+    (await openTunnel(port, 'mixed.test', RELAY_PORT)).destroy();
+    expect(await connectRaw(port, `rebind.test:${RELAY_PORT}`)).toMatch(
+      /^HTTP\/1\.1 403 Forbidden\r\n/
+    );
+
+    expect(relayed).toEqual(['10.0.0.5', '10.0.0.6']);
+  });
+
+  test.each([
+    '169.254.169.254',
+    '[fe80::1]',
+    '[::ffff:169.254.169.254]',
+    '[::ffff:a9fe:a9fe]',
+    '0.0.0.0',
+    '224.0.0.1',
+    '255.255.255.255',
+  ])('refuses link-local, unspecified, multicast and reserved target %s', async (target) => {
+    const { service } = makeService();
+    const port = await startService(service, allowLoopback);
+
+    expect(await connectRaw(port, `${target}:${RELAY_PORT}`)).toMatch(
+      /^HTTP\/1\.1 403 Forbidden\r\n/
+    );
+    expect(relayed).toEqual([]);
+  });
+
+  test.each([
+    ['pass-through is off', { passthroughAllowedClients: ['127.0.0.1'] }, `10.1.2.3:${RELAY_PORT}`],
+    [
+      'the client is not in the allowed list',
+      { passthroughEnabled: true, passthroughAllowedClients: ['192.168.9.0/24'] },
+      `10.1.2.3:${RELAY_PORT}`,
+    ],
+  ])('refuses a relay when %s', async (_reason, settings, authority) => {
+    const { service } = makeService();
+    const port = await startService(service, settings);
+
+    expect(await connectRaw(port, authority)).toMatch(/^HTTP\/1\.1 403 Forbidden\r\n/);
+    expect(relayed).toEqual([]);
+  });
+
+  test('Google hosts stay intercepted and recorded while pass-through is on', async () => {
+    const { service } = makeService();
+    const port = await startService(service, allowLoopback);
+    const ca = await service.getCaCertPem();
+
+    const response = await proxiedFetch(port, ca, `https://${UPSTREAM_HOST}/echo`, {
+      method: 'POST',
+      body: 'intercepted',
+    });
+
+    expect(await response.text()).toBe('intercepted');
+    expect(relayed).toEqual([]);
+  });
+
+  test('configure() closes open relays whose client lost access, and refuses new ones', async () => {
+    const { service } = makeService();
+    const port = await startService(service, allowLoopback);
+    const raw = await openTunnel(port, '10.1.2.3', RELAY_PORT);
+    raw.on('error', () => {});
+    const closed = Promise.withResolvers<void>();
+    raw.once('close', () => closed.resolve());
+
+    service.configure({ ...LOOPBACK_SETTINGS, passthroughAllowedClients: ['127.0.0.1'] });
+    await closed.promise;
+
+    expect(await connectRaw(port, `10.1.2.3:${RELAY_PORT}`)).toMatch(
+      /^HTTP\/1\.1 403 Forbidden\r\n/
+    );
+  });
+});
+
 describe('AgyProxyService teardown and lifecycle', () => {
   test('when the host server drops, the client socket is ended too', async () => {
     const { service } = makeService();
@@ -401,7 +580,7 @@ describe('AgyProxyService teardown and lifecycle', () => {
     try {
       const { service } = makeService();
       await expect(
-        service.start({ enabled: true, host: '127.0.0.1', port: blocker.port })
+        service.start({ ...LOOPBACK_SETTINGS, port: blocker.port })
       ).rejects.toMatchObject({ code: 'EADDRINUSE' });
     } finally {
       blocker.stop(true);

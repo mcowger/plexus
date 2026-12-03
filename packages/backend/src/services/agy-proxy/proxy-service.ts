@@ -1,3 +1,5 @@
+import type { BlockList } from 'node:net';
+
 import type { Socket, TCPSocketListener } from 'bun';
 
 import { logger } from '../../utils/logger';
@@ -11,6 +13,12 @@ import {
   loadOrCreateCa,
   rotateCa as rotateStoredCa,
 } from './ca';
+import {
+  buildClientAllowList,
+  type HostResolver,
+  isClientAllowed,
+  resolveRelayTargets,
+} from './relay';
 import {
   type AgyProxyServiceApi,
   type AgyProxySettings,
@@ -31,12 +39,16 @@ export interface AgyProxyServiceOptions {
   fetchImpl?: UpstreamFetch;
   /** Epoch-ms clock used for leaf expiry decisions. Defaults to Date.now. */
   clock?: () => number;
+  /** Resolves relay targets. Defaults to the system resolver; tests inject a fake. */
+  resolveHost?: HostResolver;
 }
 
 const RENEW_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_CONNECT_HEADER_BYTES = 16 * 1024;
 const HEADER_TERMINATOR = new Uint8Array([13, 10, 13, 10]); // \r\n\r\n
 const CONNECTION_ESTABLISHED = 'HTTP/1.1 200 Connection Established\r\n\r\n';
+/** The only port the Google allowlist intercepts. */
+const HTTPS_PORT = 443;
 
 type HostServer = Bun.Server<undefined>;
 
@@ -132,6 +144,8 @@ interface ClientConn {
   toClient: Pipe | null;
   /** Local port of the host server this tunnel runs through. */
   serverPort: number | null;
+  /** True when the tunnel is an opaque relay to a non-Google host rather than an intercepted one. */
+  relay: boolean;
 }
 
 interface UpstreamData {
@@ -149,6 +163,7 @@ function newClientConn(): ClientConn {
     toUpstream: null,
     toClient: null,
     serverPort: null,
+    relay: false,
   };
 }
 
@@ -194,7 +209,7 @@ function parseAuthority(authority: string): { host: string; port: number } | nul
  * Matches on a dot boundary ('.googleapis.com' suffix), plus the bare googleapis.com apex.
  */
 export function isAllowedConnectTarget(host: string, port: number): boolean {
-  if (port !== 443) return false;
+  if (port !== HTTPS_PORT) return false;
   const name = host.toLowerCase();
   return (
     name === 'googleapis.com' ||
@@ -209,6 +224,9 @@ function plainResponse(status: number, reason: string, extraHeader = ''): Uint8A
     `HTTP/1.1 ${status} ${reason}\r\n${extraHeader}Connection: close\r\nContent-Length: 0\r\n\r\n`
   );
 }
+
+/** Every address a relay target resolves to is in a range tunnels never reach. */
+class RelayRefusedError extends Error {}
 
 /**
  * Wraps a recording so that every call is guarded and only the first terminal
@@ -271,6 +289,7 @@ class RecordingRun {
  * Watch-only TLS-intercepting forward proxy for agy. Plain TCP listener accepts
  * CONNECT, then each host gets a loopback TLS server with a leaf cert signed by
  * the Plexus CA. Requests are forwarded upstream unchanged and tee'd to the recorder.
+ * Other CONNECT targets are refused, unless pass-through lets an allowed client relay them as opaque TCP.
  */
 export class AgyProxyService implements AgyProxyServiceApi {
   private listener: TCPSocketListener<ClientConn> | null = null;
@@ -288,6 +307,9 @@ export class AgyProxyService implements AgyProxyServiceApi {
   private lifecycle: Promise<void> = Promise.resolve();
   private readonly fetchImpl: UpstreamFetch;
   private readonly clock: () => number;
+  private readonly resolveHost: HostResolver | undefined;
+  /** Clients allowed to use pass-through; null while pass-through is off. */
+  private relayClients: BlockList | null = null;
 
   constructor(
     private readonly store: AgySettingsStore,
@@ -296,11 +318,13 @@ export class AgyProxyService implements AgyProxyServiceApi {
   ) {
     this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
     this.clock = options.clock ?? Date.now;
+    this.resolveHost = options.resolveHost;
   }
 
   async start(settings: AgyProxySettings): Promise<void> {
     return this.serialize(async () => {
       this.stopNow();
+      this.applyRelayPolicy(settings);
       await this.getCa();
       try {
         this.listener = Bun.listen<ClientConn>({
@@ -335,6 +359,13 @@ export class AgyProxyService implements AgyProxyServiceApi {
 
   isRunning(): boolean {
     return this.listener !== null;
+  }
+
+  configure(settings: AgyProxySettings): void {
+    this.applyRelayPolicy(settings);
+    for (const front of [...this.tunnels]) {
+      if (front.data.relay && !this.mayRelay(front.data.clientIp)) this.dropTunnel(front);
+    }
   }
 
   /** Bound port of the front listener, or null when stopped. Useful when settings.port is 0. */
@@ -703,7 +734,11 @@ export class AgyProxyService implements AgyProxyServiceApi {
       return;
     }
 
-    if (!isAllowedConnectTarget(target.host, target.port)) {
+    const intercept = isAllowedConnectTarget(target.host, target.port);
+    if (!intercept && !this.mayRelay(socket.remoteAddress)) {
+      logger.debug(
+        `agy proxy refused CONNECT ${target.host}:${target.port} from ${socket.remoteAddress}`
+      );
       socket.write(plainResponse(403, 'Forbidden'));
       socket.end();
       conn.phase = 'closed';
@@ -712,24 +747,21 @@ export class AgyProxyService implements AgyProxyServiceApi {
 
     conn.phase = 'connecting';
     conn.clientIp = socket.remoteAddress;
+    conn.relay = !intercept;
     if (rest.byteLength > 0) conn.early.push(rest);
 
     let upstream: Socket<UpstreamData>;
     try {
-      const entry = await this.hostEntry(target.host, target.port);
-      conn.serverPort = entry.localPort;
-      upstream = await Bun.connect<UpstreamData>({
-        hostname: '127.0.0.1',
-        port: entry.localPort,
-        data: { front: socket },
-        socket: this.upstreamHandlers(),
-      });
+      upstream = intercept
+        ? await this.connectToHostServer(socket, target)
+        : await this.connectRelay(socket, target);
     } catch (error) {
-      logger.warn(
-        `agy proxy could not set up tunnel to ${target.host}: ${error instanceof Error ? error.message : String(error)}`
-      );
+      const refused = error instanceof RelayRefusedError;
+      const message = error instanceof Error ? error.message : String(error);
+      if (refused) logger.debug(`agy proxy refused relay to ${target.host}: ${message}`);
+      else logger.warn(`agy proxy could not set up tunnel to ${target.host}: ${message}`);
       if (conn.phase === 'connecting') {
-        socket.write(plainResponse(502, 'Bad Gateway'));
+        socket.write(refused ? plainResponse(403, 'Forbidden') : plainResponse(502, 'Bad Gateway'));
         socket.end();
       }
       conn.phase = 'closed';
@@ -742,8 +774,12 @@ export class AgyProxyService implements AgyProxyServiceApi {
       return;
     }
     conn.upstream = upstream;
-    conn.upstreamLocalPort = upstream.localPort;
-    if (conn.clientIp) this.clientIpByPort.set(upstream.localPort, conn.clientIp);
+    if (intercept) {
+      conn.upstreamLocalPort = upstream.localPort;
+      if (conn.clientIp) this.clientIpByPort.set(upstream.localPort, conn.clientIp);
+    } else {
+      logger.info(`agy proxy relaying ${conn.clientIp} -> ${target.host}:${target.port}`);
+    }
     conn.toUpstream = new Pipe(upstream, socket);
     conn.toClient = new Pipe(socket, upstream);
     socket.write(CONNECTION_ESTABLISHED);
@@ -751,5 +787,60 @@ export class AgyProxyService implements AgyProxyServiceApi {
     this.tunnels.add(socket);
     for (const chunk of conn.early) conn.toUpstream.push(chunk);
     conn.early = [];
+  }
+
+  private async connectToHostServer(
+    front: Socket<ClientConn>,
+    target: { host: string; port: number }
+  ): Promise<Socket<UpstreamData>> {
+    const entry = await this.hostEntry(target.host, target.port);
+    front.data.serverPort = entry.localPort;
+    return Bun.connect<UpstreamData>({
+      hostname: '127.0.0.1',
+      port: entry.localPort,
+      data: { front },
+      socket: this.upstreamHandlers(),
+    });
+  }
+
+  /** Opens an opaque TCP connection to a non-Google target. TLS is never terminated and nothing is recorded. */
+  private async connectRelay(
+    front: Socket<ClientConn>,
+    target: { host: string; port: number }
+  ): Promise<Socket<UpstreamData>> {
+    const addresses = await resolveRelayTargets(target.host, this.resolveHost);
+    if (addresses.length === 0) {
+      throw new RelayRefusedError(
+        `${target.host} only resolves to link-local, multicast or reserved addresses`
+      );
+    }
+    let lastError: unknown;
+    for (const hostname of addresses) {
+      try {
+        return await Bun.connect<UpstreamData>({
+          hostname,
+          port: target.port,
+          data: { front },
+          socket: this.upstreamHandlers(),
+        });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError;
+  }
+
+  private applyRelayPolicy(settings: AgyProxySettings): void {
+    this.relayClients = settings.passthroughEnabled
+      ? buildClientAllowList(settings.passthroughAllowedClients)
+      : null;
+  }
+
+  private mayRelay(clientIp: string | null): boolean {
+    return (
+      this.relayClients !== null &&
+      clientIp !== null &&
+      isClientAllowed(this.relayClients, clientIp)
+    );
   }
 }

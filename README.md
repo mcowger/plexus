@@ -99,7 +99,8 @@ Some clients can't be pointed at a gateway: Google Antigravity (`agy`) signs in 
 - **Nothing is modified.** Plexus does not modify any part of a request or response. Bodies, credentials, and application headers go through as received, and Plexus doesn't translate, retry, cache, reroute, or rotate keys. agy keeps using your own OAuth session. Because it only watches, it does none of the things enforcement against key-rotation and gateway tools is aimed at, so it is built not to trigger bans.
 - **Full observability.** Inference calls show up in the request log with model, token usage (including reasoning tokens), finish reason, tool counts, latency, and live throughput. With debug capture on, traces hold the exact wire request and response.
 - **Off by default, opt-in.** An admin enables it in Config → Antigravity Proxy and picks the bind address and port. Plexus generates a CA (valid 5 years) that you download and trust on the client, and the CA can be rotated from the same page.
-- **Limited targets.** The proxy only tunnels to Google hosts (`*.googleapis.com`, `*.googleusercontent.com`, `*.run.app` on port 443). Other `CONNECT` requests get a 403.
+- **Limited targets.** The proxy only intercepts Google hosts (`*.googleapis.com`, `*.googleusercontent.com`, `*.run.app` on port 443). Other `CONNECT` requests get a 403 by default.
+- **Optional pass-through.** agy's shell tools and remote MCP servers inherit `HTTPS_PROXY` too. An admin can let a list of client IPs or CIDR ranges relay other `CONNECT` targets, on any port, through Plexus as an opaque TCP tunnel, with no TLS termination and no recording. Link-local destinations such as cloud metadata are never relayed; loopback and private networks are.
 
 Point the client at it:
 
