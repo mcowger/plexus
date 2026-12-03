@@ -441,6 +441,21 @@ describe('PATCH /v0/management/agy-proxy', () => {
       await app.close();
     }
   );
+
+  it.each(['0.0.0.0/0', '::/0'])('rejects the match-everything range %s', async (entry) => {
+    const store = makeStore();
+    const app = await buildApp(makeService(), store);
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: '/v0/management/agy-proxy',
+      payload: { passthroughAllowedClients: [entry] },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(store.values.has(AGY_SETTING_KEYS.passthroughAllowedClients)).toBe(false);
+    await app.close();
+  });
 });
 
 describe('GET /v0/management/agy-proxy/ca.pem', () => {

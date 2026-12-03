@@ -10366,7 +10366,7 @@
                     "maxItems": 64,
                     "items": {
                       "type": "string",
-                      "description": "A client IP address or CIDR range, IPv4 or IPv6."
+                      "description": "A client IP address or CIDR range, IPv4 or IPv6. A /0 range is rejected."
                     },
                     "description": "Clients allowed to use pass-through. Empty means nobody."
                   }

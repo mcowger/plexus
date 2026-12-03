@@ -16,7 +16,8 @@ const MAX_ALLOWED_CLIENTS = 64;
 const clientRangeSchema = z
   .string()
   .trim()
-  .refine((value) => parseClientRange(value) !== null, 'Expected an IP address or CIDR range');
+  .refine((value) => parseClientRange(value) !== null, 'Expected an IP address or CIDR range')
+  .refine((value) => parseClientRange(value)?.prefix !== 0, 'A /0 range would allow every client');
 
 const patchSchema = z.strictObject({
   enabled: z.boolean().optional(),

@@ -12,8 +12,9 @@ interface ClientRange {
 
 /**
  * Destinations a relayed tunnel never reaches. Loopback, RFC1918, CGNAT and ULA are deliberately
- * reachable (agy and its tools often share a host or network with Plexus). These ranges are not:
- * "this network", link-local (cloud metadata lives at 169.254.169.254), multicast, and reserved.
+ * reachable (agy and its tools often share a host or network with Plexus). These are not:
+ * "this network", link-local (cloud metadata lives at 169.254.169.254), multicast, reserved, and
+ * the metadata endpoints that sit inside the ranges left open above.
  * BlockList matches IPv4-mapped IPv6 addresses against the IPv4 rules.
  */
 const NEVER_RELAYED = new BlockList();
@@ -24,6 +25,9 @@ NEVER_RELAYED.addSubnet('240.0.0.0', 4, 'ipv4');
 NEVER_RELAYED.addAddress('::', 'ipv6');
 NEVER_RELAYED.addSubnet('fe80::', 10, 'ipv6');
 NEVER_RELAYED.addSubnet('ff00::', 8, 'ipv6');
+NEVER_RELAYED.addAddress('fd00:ec2::254', 'ipv6'); // AWS metadata over IPv6, inside ULA
+NEVER_RELAYED.addAddress('100.100.100.200', 'ipv4'); // Alibaba Cloud metadata, inside CGNAT
+NEVER_RELAYED.addAddress('192.0.0.192', 'ipv4'); // Oracle Cloud metadata
 
 /** Parses "10.0.0.0/8", "192.168.1.5", "fd00::/8" or "::1". Returns null when malformed. */
 export function parseClientRange(text: string): ClientRange | null {

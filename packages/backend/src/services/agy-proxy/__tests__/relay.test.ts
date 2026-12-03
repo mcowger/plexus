@@ -67,6 +67,8 @@ describe('isRelayDestinationAllowed', () => {
     '172.16.5.5',
     '192.168.0.1',
     '100.64.0.1',
+    '100.100.100.201',
+    'fd00:ec2::1',
     'fd00::1',
     '8.8.8.8',
     '2606:4700::1111',
@@ -90,6 +92,11 @@ describe('isRelayDestinationAllowed', () => {
     'ff02::1',
     '::ffff:169.254.169.254',
     '::ffff:a9fe:a9fe',
+    'fd00:ec2::254',
+    'fd00:ec2:0:0:0:0:0:254',
+    '100.100.100.200',
+    '::ffff:100.100.100.200',
+    '192.0.0.192',
   ])('blocks link-local, unspecified, multicast and reserved address %s', (ip) => {
     expect(isRelayDestinationAllowed(ip)).toBe(false);
   });
