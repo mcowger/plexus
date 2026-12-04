@@ -18,7 +18,7 @@ import {
   handleUsageTool,
 } from './operations';
 import { errorResponse } from './responses';
-import { DESTRUCTIVE_OPERATIONS, requireDestructiveAck } from './security';
+import { isDestructiveOperation, requireDestructiveAck } from './security';
 import {
   type ManagementShimContext,
   McpToolError,
@@ -32,7 +32,7 @@ export async function handleToolCall(
   shimContext: ManagementShimContext
 ) {
   try {
-    if (DESTRUCTIVE_OPERATIONS.has(input.operation)) {
+    if (isDestructiveOperation(toolName, input.operation)) {
       requireDestructiveAck(input);
     }
 

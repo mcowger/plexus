@@ -167,4 +167,94 @@ describe('Plexus management MCP routes - operations', () => {
     expect(JSON.parse(body.result.content[0].text).data.message).toContain('refresh completed');
     expect(JSON.parse(body.result.content[0].text).data.sources.modelsDev.count).toBe(20);
   });
+
+  test('requires destructive acknowledgement for plexus_operations reset_logs', async () => {
+    const blockedResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name: 'plexus_operations',
+          arguments: { operation: 'reset_logs' },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const blockedBody = fixture.parseJsonRpcResponse(blockedResponse);
+    const blockedPayload = JSON.parse(blockedBody.result.content[0].text);
+    expect(blockedPayload.ok).toBe(false);
+    expect(blockedPayload.error.type).toBe('confirmation_required');
+    expect(blockedPayload.error.code).toBe(400);
+
+    const allowedResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 2,
+        params: {
+          name: 'plexus_operations',
+          arguments: { operation: 'reset_logs', destructive: 'acknowledged' },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const allowedBody = fixture.parseJsonRpcResponse(allowedResponse);
+    const allowedPayload = JSON.parse(allowedBody.result.content[0].text);
+    expect(allowedPayload.ok).toBe(true);
+    expect(allowedPayload.data.success).toBe(true);
+  });
+
+  test('requires destructive acknowledgement for plexus_operations restart', async () => {
+    const blockedResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name: 'plexus_operations',
+          arguments: { operation: 'restart' },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const blockedBody = fixture.parseJsonRpcResponse(blockedResponse);
+    const blockedPayload = JSON.parse(blockedBody.result.content[0].text);
+    expect(blockedPayload.ok).toBe(false);
+    expect(blockedPayload.error.type).toBe('confirmation_required');
+    expect(blockedPayload.error.code).toBe(400);
+  });
+
+  test('allows plexus_mcp_gateway restart without destructive acknowledgement', async () => {
+    const injectMock = fixture.fastify.inject as unknown as jest.Mock;
+    const previousInject = injectMock.getMockImplementation();
+    injectMock.mockImplementation(async (options: any) => {
+      const url = typeof options === 'string' ? options : options?.url;
+      const method = (
+        typeof options === 'string' ? 'GET' : (options?.method ?? 'GET')
+      ).toUpperCase();
+      if (method === 'POST' && url === '/v0/management/mcp-servers/test-server/restart') {
+        const serialized = JSON.stringify({ success: true });
+        return {
+          statusCode: 200,
+          body: serialized,
+          rawPayload: Buffer.from(serialized),
+        };
+      }
+      return previousInject!(options);
+    });
+
+    const response = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name: 'plexus_mcp_gateway',
+          arguments: { operation: 'restart', id: 'test-server' },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const body = fixture.parseJsonRpcResponse(response);
+    const payload = JSON.parse(body.result.content[0].text);
+    expect(payload.ok).toBe(true);
+    expect(payload.data.success).toBe(true);
+  });
 });

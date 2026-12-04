@@ -91,16 +91,21 @@ export async function handleProviderTool(
           input.query
         )
       );
-    case 'fetch_models':
+    case 'fetch_models': {
+      const payload: Record<string, unknown> = { ...(input.body ?? {}) };
+      if (input.id && !payload.provider && !payload.url) {
+        payload.provider = input.id;
+      }
       return successResponse(
         input.operation,
         await callManagementRoute(
           shimContext,
           'POST',
           '/v0/management/providers/fetch-models',
-          input.body ?? {}
+          payload
         )
       );
+    }
     default:
       throw unsupportedOperation(input.operation, [
         'list',
@@ -424,26 +429,26 @@ export async function handleQuotaTool(
       );
       return successResponse(input.operation, status);
     }
-    case 'clear':
+    case 'clear': {
+      const payload: Record<string, unknown> = { ...(input.body ?? {}) };
+      if (input.id && !payload.key) {
+        payload.key = input.id;
+      }
       return successResponse(
         input.operation,
-        await callManagementRoute(
-          shimContext,
-          'POST',
-          '/v0/management/quota/clear',
-          input.body ?? {}
-        )
+        await callManagementRoute(shimContext, 'POST', '/v0/management/quota/clear', payload)
       );
-    case 'recompute':
+    }
+    case 'recompute': {
+      const payload: Record<string, unknown> = { ...(input.body ?? {}) };
+      if (input.id && !payload.key) {
+        payload.key = input.id;
+      }
       return successResponse(
         input.operation,
-        await callManagementRoute(
-          shimContext,
-          'POST',
-          '/v0/management/quota/recompute',
-          input.body ?? {}
-        )
+        await callManagementRoute(shimContext, 'POST', '/v0/management/quota/recompute', payload)
       );
+    }
     default:
       throw unsupportedOperation(input.operation, [
         'list',
@@ -539,9 +544,11 @@ export async function handleSettingsTool(
     });
   }
 
-  if (!(input.category in categories)) {
+  const normalizedCategory = input.category === 'exploration_rate' ? 'exploration' : input.category;
+
+  if (!(normalizedCategory in categories)) {
     throw new McpToolError(
-      `settings category '${input.category}' was not found.`,
+      `settings category '${input.category}' was not found. Valid categories: all, failover, cooldown, timeout, stall, trusted_proxies, vision_fallthrough, background_exploration, exploration (or exploration_rate).`,
       'not_found',
       404
     );
@@ -552,7 +559,7 @@ export async function handleSettingsTool(
     await callManagementRoute(
       shimContext,
       'GET',
-      categories[input.category as keyof typeof categories]
+      categories[normalizedCategory as keyof typeof categories]
     )
   );
 }

@@ -191,6 +191,20 @@ export function createPlexusMcpTestFixture(): PlexusMcpTestFixture {
       if (method === 'GET' && path === '/v0/management/providers') {
         return json(setConfigSnapshot().providers ?? {});
       }
+      if (method === 'POST' && path === '/v0/management/providers/fetch-models') {
+        const payload = (request.payload ?? {}) as Record<string, unknown>;
+        if (typeof payload.provider === 'string' && payload.provider) {
+          const provider = setConfigSnapshot().providers?.[payload.provider];
+          if (!provider) {
+            return json({ error: `Provider '${payload.provider}' not found` }, 404);
+          }
+          return json({ data: [{ id: `${payload.provider}/model-1` }] });
+        }
+        if (typeof payload.url === 'string' && payload.url) {
+          return json({ data: [{ id: 'adhoc-model-1' }] });
+        }
+        return json({ error: { message: 'Invalid request body', type: 'validation_error' } }, 400);
+      }
       if (method === 'GET' && path === '/v0/management/pi/providers') {
         return json({ data: ['anthropic', 'openai'] });
       }

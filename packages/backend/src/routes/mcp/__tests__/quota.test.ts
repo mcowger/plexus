@@ -249,4 +249,105 @@ describe('Plexus management MCP routes - quota', () => {
     expect(body.result.isError).toBe(true);
     expect(JSON.parse(body.result.content[0].text).error.code).toBe(400);
   });
+
+  test('plexus_quota clear accepts id as fallback for body.key and honors explicit body.key', async () => {
+    const fallbackResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name: 'plexus_quota',
+          arguments: {
+            operation: 'clear',
+            id: 'test-key',
+            destructive: 'acknowledged',
+          },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const fallbackBody = JSON.parse(
+      fixture.parseJsonRpcResponse(fallbackResponse).result.content[0].text
+    );
+
+    expect(fallbackBody.ok).toBe(true);
+    expect(fallbackBody.data).toEqual(
+      expect.objectContaining({ success: true, key: 'test-key', quota: null })
+    );
+
+    const explicitResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 2,
+        params: {
+          name: 'plexus_quota',
+          arguments: {
+            operation: 'clear',
+            id: 'ignored-key',
+            body: { key: 'test-key', quota: 'daily' },
+            destructive: 'acknowledged',
+          },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const explicitBody = JSON.parse(
+      fixture.parseJsonRpcResponse(explicitResponse).result.content[0].text
+    );
+
+    expect(explicitBody.ok).toBe(true);
+    expect(explicitBody.data).toEqual(
+      expect.objectContaining({ success: true, key: 'test-key', quota: 'daily' })
+    );
+  });
+
+  test('plexus_quota recompute accepts id as fallback for body.key and honors explicit body.key', async () => {
+    const fallbackResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name: 'plexus_quota',
+          arguments: {
+            operation: 'recompute',
+            id: 'test-key',
+            body: { quota: 'daily' },
+          },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const fallbackBody = JSON.parse(
+      fixture.parseJsonRpcResponse(fallbackResponse).result.content[0].text
+    );
+
+    expect(fallbackBody.ok).toBe(true);
+    expect(fallbackBody.data).toEqual(
+      expect.objectContaining({ success: true, key: 'test-key', quota: 'daily', usage: 42 })
+    );
+
+    const explicitResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 2,
+        params: {
+          name: 'plexus_quota',
+          arguments: {
+            operation: 'recompute',
+            id: 'ignored-key',
+            body: { key: 'test-key', quota: 'daily' },
+          },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const explicitBody = JSON.parse(
+      fixture.parseJsonRpcResponse(explicitResponse).result.content[0].text
+    );
+
+    expect(explicitBody.ok).toBe(true);
+    expect(explicitBody.data).toEqual(
+      expect.objectContaining({ success: true, key: 'test-key', quota: 'daily', usage: 42 })
+    );
+  });
 });

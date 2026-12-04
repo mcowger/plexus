@@ -22,21 +22,17 @@ export async function registerCooldownRoutes(fastify: FastifyInstance) {
     return reply.send({ success: true });
   });
 
-  fastify.delete(
-    '/v0/management/cooldowns/:provider',
-    { preHandler: requireAdmin },
-    (request, reply) => {
-      const params = request.params as any;
-      const query = request.query as any;
-      const provider = params.provider as string;
-      const model = query.model as string | undefined;
+  // Using wildcard to support provider slugs containing '/' (e.g. "org/provider")
+  fastify.delete('/v0/management/cooldowns/*', { preHandler: requireAdmin }, (request, reply) => {
+    const provider = (request.params as { '*': string })['*'];
+    const query = request.query as { model?: string };
+    const model = query.model;
 
-      logger.info(
-        `[AUDIT] admin cleared cooldown for provider='${provider}' model='${model ?? '*'}'`
-      );
+    logger.info(
+      `[AUDIT] admin cleared cooldown for provider='${provider}' model='${model ?? '*'}'`
+    );
 
-      CooldownManager.getInstance().clearCooldown(provider, model);
-      return reply.send({ success: true });
-    }
-  );
+    CooldownManager.getInstance().clearCooldown(provider, model);
+    return reply.send({ success: true });
+  });
 }
