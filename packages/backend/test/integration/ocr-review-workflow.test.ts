@@ -13,6 +13,7 @@ const marker = '<!-- ocr-review-detail -->';
 
 describe('OCR review workflow', () => {
   let comments: { id?: number; user: { login: string }; body: string }[];
+  let liveLabels: { name: string }[];
   let github: {
     paginate: ReturnType<typeof mock>;
     rest: {
@@ -21,11 +22,15 @@ describe('OCR review workflow', () => {
         createComment: ReturnType<typeof mock>;
         updateComment: ReturnType<typeof mock>;
       };
+      pulls: {
+        get: ReturnType<typeof mock>;
+      };
     };
   };
 
   beforeEach(() => {
     comments = [];
+    liveLabels = [];
     github = {
       paginate: mock(async () => comments),
       rest: {
@@ -40,11 +45,25 @@ describe('OCR review workflow', () => {
           }),
           updateComment: mock(),
         },
+        pulls: {
+          get: mock(async () => ({ data: { labels: liveLabels } })),
+        },
       },
     };
   });
 
-  async function runGate(eventName = 'pull_request_target', action = 'opened') {
+  async function runGate(
+    eventName = 'pull_request_target',
+    action = 'opened',
+    options: {
+      submitter?: string;
+      payloadLabels?: { name: string }[];
+      liveLabels?: { name: string }[];
+    } = {}
+  ) {
+    if (options.liveLabels) {
+      liveLabels = options.liveLabels;
+    }
     const core = { info: mock(), setOutput: mock() };
     await runInNewContext(`(async () => { ${gate.with.script} })()`, {
       github,
@@ -52,7 +71,14 @@ describe('OCR review workflow', () => {
       context: {
         eventName,
         repo: { owner: 'owner', repo: 'plexus' },
-        payload: { action, pull_request: { number: 123 } },
+        payload: {
+          action,
+          pull_request: {
+            number: 123,
+            ...(options.submitter ? { user: { login: options.submitter } } : {}),
+            labels: options.payloadLabels ?? [],
+          },
+        },
       },
     });
     return core;
@@ -134,6 +160,87 @@ describe('OCR review workflow', () => {
     github.rest.issues.createComment.mockRejectedValue(new Error('GitHub API unavailable'));
 
     await expect(runGate()).rejects.toThrow('GitHub API unavailable');
+  });
+
+  it('skips automatic review without claiming when skip-code-review is present and submitter is mcowger', async () => {
+    const core = await runGate('pull_request_target', 'opened', {
+      submitter: 'mcowger',
+      payloadLabels: [{ name: 'skip-code-review' }],
+      liveLabels: [{ name: 'skip-code-review' }],
+    });
+
+    expect(github.rest.pulls.get).toHaveBeenCalledWith({
+      owner: 'owner',
+      repo: 'plexus',
+      pull_number: 123,
+    });
+    expect(core.setOutput).toHaveBeenCalledWith('should_run', 'false');
+    expect(github.paginate).not.toHaveBeenCalled();
+    expect(github.rest.issues.createComment).not.toHaveBeenCalled();
+  });
+
+  it('honors skip-code-review from live PR labels even when webhook payload labels are empty', async () => {
+    const core = await runGate('pull_request_target', 'opened', {
+      submitter: 'mcowger',
+      payloadLabels: [],
+      liveLabels: [{ name: 'skip-code-review' }],
+    });
+
+    expect(github.rest.pulls.get).toHaveBeenCalledTimes(1);
+    expect(core.setOutput).toHaveBeenCalledWith('should_run', 'false');
+    expect(github.paginate).not.toHaveBeenCalled();
+    expect(github.rest.issues.createComment).not.toHaveBeenCalled();
+  });
+
+  it('runs automatic review for mcowger when skip-code-review is absent from live labels even if payload labels are stale', async () => {
+    const core = await runGate('pull_request_target', 'reopened', {
+      submitter: 'mcowger',
+      payloadLabels: [{ name: 'skip-code-review' }],
+      liveLabels: [],
+    });
+
+    expect(github.rest.pulls.get).toHaveBeenCalledTimes(1);
+    expect(core.setOutput).toHaveBeenCalledWith('should_run', 'true');
+    expect(github.paginate).toHaveBeenCalledTimes(1);
+    expect(github.rest.issues.createComment).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not skip when skip-code-review is present on a PR submitted by someone else', async () => {
+    const core = await runGate('pull_request_target', 'opened', {
+      submitter: 'contributor',
+      payloadLabels: [{ name: 'skip-code-review' }],
+      liveLabels: [{ name: 'skip-code-review' }],
+    });
+
+    expect(github.rest.pulls.get).not.toHaveBeenCalled();
+    expect(core.setOutput).toHaveBeenCalledWith('should_run', 'true');
+    expect(github.paginate).toHaveBeenCalledTimes(1);
+    expect(github.rest.issues.createComment).toHaveBeenCalledTimes(1);
+  });
+
+  it('matches submitter and skip-code-review label case-insensitively', async () => {
+    const core = await runGate('pull_request_target', 'opened', {
+      submitter: 'MCowger',
+      liveLabels: [{ name: 'Skip-Code-Review' }],
+    });
+
+    expect(github.rest.pulls.get).toHaveBeenCalledTimes(1);
+    expect(core.setOutput).toHaveBeenCalledWith('should_run', 'false');
+    expect(github.paginate).not.toHaveBeenCalled();
+    expect(github.rest.issues.createComment).not.toHaveBeenCalled();
+  });
+
+  it('still runs explicit issue_comment reruns when skip-code-review is present on a mcowger PR', async () => {
+    const core = await runGate('issue_comment', 'created', {
+      submitter: 'mcowger',
+      payloadLabels: [{ name: 'skip-code-review' }],
+      liveLabels: [{ name: 'skip-code-review' }],
+    });
+
+    expect(core.setOutput).toHaveBeenCalledWith('should_run', 'true');
+    expect(github.rest.pulls.get).not.toHaveBeenCalled();
+    expect(github.paginate).not.toHaveBeenCalled();
+    expect(github.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
   async function runVerdict(result: unknown, outcome = 'success') {
