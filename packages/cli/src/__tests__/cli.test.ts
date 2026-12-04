@@ -571,6 +571,69 @@ describe('first-class resource commands', () => {
     expect(mock.stderr).toContain('HTTP 404: Not Found');
     expect(mock.stderr).toContain("run 'plexuscli api list'");
   });
+
+  it('maps usage --model to incomingModelAlias and filters logs recent --level client-side', async () => {
+    const usageMock = createMockRuntime(() => Response.json({ data: [], total: 0 }));
+    const usageCode = await run(
+      ['usage', 'list', '--model', 'gpt-5', '--json'],
+      {},
+      usageMock.runtime
+    );
+    expect(usageCode).toBe(0);
+    expect(usageMock.calls[0]?.url).toContain('incomingModelAlias=gpt-5');
+    expect(usageMock.calls[0]?.url).not.toContain('model=');
+
+    const logsMock = createMockRuntime(() =>
+      Response.json({
+        data: [
+          { level: 'info', message: 'ok' },
+          { level: 'error', message: 'boom' },
+        ],
+        total: 2,
+      })
+    );
+    const logsCode = await run(
+      ['logs', 'recent', '--level', 'error', '--json'],
+      {},
+      logsMock.runtime
+    );
+    expect(logsCode).toBe(0);
+    expect(logsMock.calls[0]?.url).not.toContain('level=');
+    expect(JSON.parse(logsMock.stdout)).toEqual({
+      data: [{ level: 'error', message: 'boom' }],
+      total: 1,
+    });
+  });
+
+  it('rejects unsupported value flags on resource commands and api commands', async () => {
+    const mock = createMockRuntime(() => Response.json({}));
+
+    const resCode = await run(['providers', 'list', '--limit', '5'], {}, mock.runtime);
+    expect(resCode).toBe(2);
+    expect(mock.stderr).toContain("Option --limit is not supported for 'providers list'");
+
+    const apiMock = createMockRuntime(() => Response.json(document));
+    const apiCode = await run(['api', 'call', 'getKey', '--limit', '5'], {}, apiMock.runtime);
+    expect(apiCode).toBe(2);
+    expect(apiMock.stderr).toContain('Option --limit is not supported with api commands');
+  });
+
+  it('requires confirmation for mcp-servers stop and restart unless --yes is passed', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }), { confirm: false });
+
+    const stopCancelled = await run(['mcp-servers', 'stop', 'docs'], {}, mock.runtime);
+    expect(stopCancelled).toBe(2);
+    expect(mock.calls).toHaveLength(0);
+
+    const restartCancelled = await run(['mcp-servers', 'restart', 'docs'], {}, mock.runtime);
+    expect(restartCancelled).toBe(2);
+    expect(mock.calls).toHaveLength(0);
+
+    const restartYes = await run(['mcp-servers', 'restart', 'docs', '-y'], {}, mock.runtime);
+    expect(restartYes).toBe(0);
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.calls[0]?.url).toBe('http://localhost:4000/v0/management/mcp-servers/docs/restart');
+  });
 });
 
 describe('bundled skill freshness', () => {

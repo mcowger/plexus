@@ -61,4 +61,17 @@ describe('DELETE /v0/management/cooldowns', () => {
     expect(clearCooldown).toHaveBeenCalledTimes(1);
     expect(clearCooldown).toHaveBeenCalledWith();
   });
+
+  test('rejects trailing slash with empty provider instead of clearing all cooldowns', async () => {
+    const res = await fastify.inject({
+      method: 'DELETE',
+      url: '/v0/management/cooldowns/',
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      error: { message: 'Provider is required', type: 'validation_error', code: 400 },
+    });
+    expect(clearCooldown).not.toHaveBeenCalled();
+  });
 });

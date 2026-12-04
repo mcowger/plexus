@@ -1,5 +1,6 @@
 import { encodePathPreservingSlashes, RESOURCE_COMMANDS, runResourceCommand } from './commands';
 import { formatOutput, type Json, type OutputFormat } from './format';
+import { paginateAll } from './pagination';
 import { plexusCliSkill } from './skill';
 
 export { formatOutput, type Json, type OutputFormat };
@@ -230,13 +231,6 @@ export function buildRequest(
   return { url: `${path}${query.size ? `?${query}` : ''}`, headers };
 }
 
-function getPaginatedData(value: Json): { data: Json[]; total: number } | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const { data, total } = value;
-  if (!Array.isArray(data) || typeof total !== 'number') return undefined;
-  return { data, total };
-}
-
 async function fetchAllPages(
   baseUrl: string,
   operation: Operation,
@@ -250,31 +244,24 @@ async function fetchAllPages(
   if (!parameterNames.has('limit') || !parameterNames.has('offset')) {
     throw new CliError('--all requires documented limit and offset parameters');
   }
-  const allData: Json[] = [];
-  let offset = typeof params.get('offset') === 'number' ? (params.get('offset') as number) : 0;
-  let total: number | undefined;
-  let limit = typeof params.get('limit') === 'number' ? (params.get('limit') as number) : undefined;
-
-  while (total === undefined || allData.length < total) {
-    const pageParams = new Map(params);
-    pageParams.set('offset', offset);
-    const request = buildRequest(operation, pageParams);
-    const response = await fetcher(`${baseUrl}${request.url}`, {
-      method: operation.method.toUpperCase(),
-      headers,
-    });
-    const text = await response.text();
-    if (!response.ok) throw new CliError(`HTTP ${response.status}: ${text}`, 1);
-    const page = getPaginatedData(JSON.parse(text) as Json);
-    if (!page) throw new CliError('--all requires a paginated { data, total } response');
-    total = page.total;
-    limit ??= page.data.length;
-    if (!limit || page.data.length === 0) break;
-    allData.push(...page.data);
-    offset += page.data.length;
-  }
-
-  return { data: allData, total: total ?? allData.length, limit: limit ?? 0, offset: 0 };
+  return paginateAll({
+    initialOffset: typeof params.get('offset') === 'number' ? (params.get('offset') as number) : 0,
+    initialLimit:
+      typeof params.get('limit') === 'number' ? (params.get('limit') as number) : undefined,
+    createError: (message, exitCode = 2) => new CliError(message, exitCode),
+    fetchPage: async (offset) => {
+      const pageParams = new Map(params);
+      pageParams.set('offset', offset);
+      const request = buildRequest(operation, pageParams);
+      const response = await fetcher(`${baseUrl}${request.url}`, {
+        method: operation.method.toUpperCase(),
+        headers,
+      });
+      const text = await response.text();
+      if (!response.ok) throw new CliError(`HTTP ${response.status}: ${text}`, 1);
+      return JSON.parse(text) as Json;
+    },
+  });
 }
 
 const HELP = `Usage: plexuscli [options] <command> [args]
@@ -376,6 +363,12 @@ export async function run(
         createError: (message, exitCode = 2) => new CliError(message, exitCode),
         readBody: (required) => readJsonBody(args, runtime, required),
       });
+    }
+
+    for (const flag of args.flags.keys()) {
+      throw new CliError(
+        `Option --${flag} is not supported with api commands (use --param ${flag}=value)`
+      );
     }
 
     const specResponse = await runtime.fetch(`${baseUrl}${OPENAPI_PATH}`, { cache: 'no-store' });

@@ -25,6 +25,11 @@ export async function registerCooldownRoutes(fastify: FastifyInstance) {
   // Using wildcard to support provider slugs containing '/' (e.g. "org/provider")
   fastify.delete('/v0/management/cooldowns/*', { preHandler: requireAdmin }, (request, reply) => {
     const provider = (request.params as { '*': string })['*'];
+    if (!provider) {
+      return reply.code(400).send({
+        error: { message: 'Provider is required', type: 'validation_error', code: 400 },
+      });
+    }
     const query = request.query as { model?: string };
     const model = query.model;
 

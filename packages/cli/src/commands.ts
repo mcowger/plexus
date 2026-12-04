@@ -1,4 +1,5 @@
 import { formatOutput, type Json, type OutputFormat } from './format';
+import { paginateAll } from './pagination';
 
 export const RESOURCE_COMMANDS = new Set([
   'status',
@@ -238,46 +239,54 @@ async function sendAndPrint(
 async function fetchPaginated(
   ctx: CommandContext,
   path: string,
-  query: URLSearchParams
+  query: URLSearchParams,
+  transform?: (payload: unknown) => unknown
 ): Promise<number> {
+  let result: unknown;
   if (!ctx.args.all) {
-    return sendAndPrint(ctx, 'GET', appendQuery(path, query));
+    const response = await requestJson(ctx, 'GET', appendQuery(path, query));
+    if (response.rawText === '') return 0;
+    result = response.data;
+  } else {
+    result = await paginateAll({
+      initialOffset: Number(query.get('offset') ?? 0),
+      initialLimit: query.has('limit') ? Number(query.get('limit')) : undefined,
+      createError: ctx.createError,
+      fetchPage: async (offset) => {
+        const pageQuery = new URLSearchParams(query);
+        pageQuery.set('offset', String(offset));
+        const { data } = await requestJson(ctx, 'GET', appendQuery(path, pageQuery));
+        return data;
+      },
+    });
   }
 
-  const allData: unknown[] = [];
-  let offset = Number(query.get('offset') ?? 0);
-  if (!Number.isFinite(offset) || offset < 0) offset = 0;
-  let total: number | undefined;
-  let limit = query.has('limit') ? Number(query.get('limit')) : undefined;
-
-  while (total === undefined || allData.length < total) {
-    const pageQuery = new URLSearchParams(query);
-    pageQuery.set('offset', String(offset));
-    const { data } = await requestJson(ctx, 'GET', appendQuery(path, pageQuery));
-    if (
-      !data ||
-      typeof data !== 'object' ||
-      Array.isArray(data) ||
-      !Array.isArray((data as Record<string, unknown>).data) ||
-      typeof (data as Record<string, unknown>).total !== 'number'
-    ) {
-      throw ctx.createError('--all requires a paginated { data, total } response', 2);
-    }
-    const page = data as { data: unknown[]; total: number };
-    total = page.total;
-    limit ??= page.data.length;
-    if (!limit || page.data.length === 0) break;
-    allData.push(...page.data);
-    offset += page.data.length;
-  }
-
-  ctx.runtime.stdout(
-    formatOutput(
-      { data: allData, total: total ?? allData.length, limit: limit ?? 0, offset: 0 },
-      ctx.output
-    )
-  );
+  const finalPayload = transform ? transform(result) : result;
+  ctx.runtime.stdout(formatOutput(finalPayload, ctx.output));
   return 0;
+}
+
+function filterLogsByLevel(payload: unknown, level: string): unknown {
+  const target = level.toLowerCase();
+  const matches = (entry: unknown) =>
+    Boolean(entry) &&
+    typeof entry === 'object' &&
+    typeof (entry as Record<string, unknown>).level === 'string' &&
+    ((entry as Record<string, unknown>).level as string).toLowerCase() === target;
+
+  if (Array.isArray(payload)) {
+    return payload.filter(matches);
+  }
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    Array.isArray((payload as Record<string, unknown>).data)
+  ) {
+    const record = payload as Record<string, unknown>;
+    const filtered = (record.data as unknown[]).filter(matches);
+    return { ...record, data: filtered, total: filtered.length };
+  }
+  return payload;
 }
 
 function formatLogEvent(raw: string, output: OutputFormat): string {
@@ -586,7 +595,7 @@ async function handleUsage(ctx: CommandContext, action?: string, id?: string): P
     limit: ctx.args.flags.get('limit'),
     offset: ctx.args.flags.get('offset'),
     provider: ctx.args.flags.get('provider'),
-    model: ctx.args.flags.get('model'),
+    incomingModelAlias: ctx.args.flags.get('model'),
     apiKey: ctx.args.flags.get('key'),
   });
   switch (action) {
@@ -662,12 +671,17 @@ async function handleDebug(ctx: CommandContext, action?: string, id?: string): P
 async function handleLogs(ctx: CommandContext, action?: string, arg?: string): Promise<number> {
   switch (action) {
     case 'recent': {
+      const level = ctx.args.flags.get('level');
       const query = buildQuery(ctx.args.params, {
         limit: ctx.args.flags.get('limit'),
         offset: ctx.args.flags.get('offset'),
-        level: ctx.args.flags.get('level'),
       });
-      return fetchPaginated(ctx, '/v0/system/logs/recent', query);
+      return fetchPaginated(
+        ctx,
+        '/v0/system/logs/recent',
+        query,
+        level ? (payload) => filterLogsByLevel(payload, level) : undefined
+      );
     }
     case 'tail':
       return streamLogs(ctx);
@@ -783,6 +797,9 @@ async function handleMcpServers(
     case 'stop':
     case 'restart': {
       const name = requireArg(ctx, id, `plexuscli mcp-servers ${action} <id>`);
+      if (action !== 'start') {
+        await confirmRisky(ctx, `POST /v0/management/mcp-servers/${name}/${action}`);
+      }
       return sendAndPrint(
         ctx,
         'POST',
@@ -830,8 +847,34 @@ async function handleSettings(
   return sendAndPrint(ctx, 'GET', route);
 }
 
+const ALLOWED_FLAGS_BY_COMMAND: Record<string, readonly string[]> = {
+  'usage:list': ['limit', 'offset', 'provider', 'model', 'key'],
+  'usage:summary': ['limit', 'offset', 'provider', 'model', 'key'],
+  'errors:list': ['limit', 'offset'],
+  'debug:logs': ['limit', 'offset'],
+  'logs:recent': ['limit', 'offset', 'level'],
+  'quotas:clear': ['quota'],
+  'quotas:recompute': ['quota'],
+  'cooldowns:clear': ['provider', 'model'],
+};
+
+function assertAllowedFlags(ctx: CommandContext, resource: string, action?: string): void {
+  if (ctx.args.flags.size === 0) return;
+  const key = action ? `${resource}:${action}` : resource;
+  const allowed = new Set(ALLOWED_FLAGS_BY_COMMAND[key] ?? []);
+  for (const flag of ctx.args.flags.keys()) {
+    if (!allowed.has(flag)) {
+      const label = action ? `${resource} ${action}` : resource;
+      throw ctx.createError(`Option --${flag} is not supported for '${label}'`, 2);
+    }
+  }
+}
+
 export async function runResourceCommand(ctx: CommandContext): Promise<number> {
   const [resource, action, target] = ctx.args.positionals;
+  if (resource) {
+    assertAllowedFlags(ctx, resource, action);
+  }
   switch (resource) {
     case 'status':
       return handleStatus(ctx);

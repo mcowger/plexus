@@ -16,6 +16,7 @@
     "src/commands.ts",
     "src/format.ts",
     "src/index.ts",
+    "src/pagination.ts",
     "src/skill.ts"
   ],
   "type": "module",
