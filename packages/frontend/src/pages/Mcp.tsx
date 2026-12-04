@@ -1,6 +1,6 @@
 import type { McpServerSetConfig } from '@plexus/shared';
 import { clsx } from 'clsx';
-import { Download, Package, Plus } from 'lucide-react';
+import { Download, Package, Plus, Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import plexusCliSkill from '../../../../.agents/skills/plexus-cli/SKILL.md' with { type: 'text' };
@@ -42,6 +42,7 @@ import type { McpUpstreamOAuthStatus } from '../types/mcp';
 const LOCAL_MCP_DEFAULT_PORT = 7345;
 const CLI_BUNX_COMMAND = 'bunx @mcowger/plexus-cli';
 const CLI_GLOBAL_INSTALL_COMMAND = 'bun install -g @mcowger/plexus-cli';
+const CLI_SKILLS_ADD_COMMAND = 'npx skills add mcowger/plexus --skill plexus-cli';
 
 const EMPTY_SERVER: RemoteMcpServer = {
   mode: 'remote_http',
@@ -825,6 +826,20 @@ export const McpPage: React.FC = () => {
                   )}
                 >
                   <Download size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCopySkill(CLI_SKILLS_ADD_COMMAND, 'npx skills add command')}
+                  title={`Copy: ${CLI_SKILLS_ADD_COMMAND}`}
+                  aria-label="Copy npx skills add command for Plexus CLI skill"
+                  className={clsx(
+                    'inline-flex items-center justify-center px-2 py-1.5 text-xs',
+                    'from-secondary to-primary bg-gradient-to-br text-[#1A1006]',
+                    'hover:brightness-105',
+                    'border-r border-[#1A1006]/20'
+                  )}
+                >
+                  <Terminal size={14} />
                 </button>
                 <button
                   type="button"

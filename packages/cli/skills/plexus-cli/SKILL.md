@@ -1,24 +1,54 @@
 ---
 name: plexus-cli
 description: >-
-  Use this skill to inspect or administer a running Plexus instance through
-  plexuscli. Use it before plexus-rest-api whenever `bun run plexuscli` or
-  `plexuscli` is available; it is the preferred interface for live
-  request/debug-trace/error/system-log review and runtime configuration.
+  Use this skill to inspect or administer a running Plexus instance. Prefer
+  Plexus MCP tools when available; they are more efficient than CLI or REST
+  calls. Fall back to `bun run plexuscli` or `plexuscli`, then plexus-rest-api,
+  for live request/debug-trace/error/system-log review and runtime configuration.
 ---
 
 # Plexus Management CLI
 
-Use `plexuscli` to call the Management API. The CLI discovers the running
-server's public OpenAPI document on each invocation, so use `api list` and
-`api describe` when an operation ID is uncertain.
+Prefer Plexus MCP tools to call the Management API. When MCP is unavailable
+for the target instance or required operation, use `plexuscli`. The CLI
+discovers the running server's public OpenAPI document on each invocation,
+so use `api list` and `api describe` when an operation ID is uncertain.
 
 ## Preference
 
-Use this skill whenever either `bun run plexuscli --help` or
-`plexuscli --help` succeeds. Use `plexus-rest-api` only when neither command
-is available or when this CLI intentionally does not support the required API
-operation, such as SSE streaming.
+1. Use the available Plexus MCP tools first. Confirm they target the intended
+   instance and support the required operation. Discover their tool schemas
+   rather than guessing tool names or arguments. Do not run CLI commands or
+   raw REST calls for an operation MCP can perform.
+2. Fall back to the CLI when MCP is unavailable for the target instance or
+   does not support the required operation, and either `bun run plexuscli --help`
+   or `plexuscli --help` succeeds.
+3. Use `plexus-rest-api` only when neither MCP nor the CLI is available for
+   the required operation, such as SSE streaming unsupported by both.
+
+The setup and command examples below apply to the CLI fallback. With MCP,
+use its configured connection; the same secret-handling and runtime-change
+precautions apply. Do not switch interfaces to bypass authentication,
+validation, or permission errors.
+
+With any interface, never print supplied keys and avoid broad key/config
+reads unless the user requested them. Run delete, restore, restart, reset,
+clear, rotate, or disable operations only when the user explicitly requested
+that action; do not rely on MCP tools to prompt for confirmation.
+
+## Installing or Running `plexuscli`
+
+Outside a Plexus repo checkout, install or run `@mcowger/plexus-cli` using Bun or npm:
+
+```bash
+# Install globally
+npm install -g @mcowger/plexus-cli
+bun install -g @mcowger/plexus-cli
+
+# Or run on demand without installing
+npx @mcowger/plexus-cli --help
+bunx @mcowger/plexus-cli --help
+```
 
 ## Local Dev Setup
 
@@ -55,22 +85,34 @@ avoid broad key/config reads unless the user requested them.
 
 ## CLI Conventions
 
-- `api list` prints the available supported management operations.
-- `api describe <operationId>` shows parameters and body requirements.
-- `api call <operationId>` invokes an operation. An operation ID alone is a
-  shorthand for `api call`.
-- Use `--param name=value` for path/query parameters. JSON literals are
-  coerced, so `--param limit=50` is numeric and
-  `--param fields='["requestId"]'` is an array.
-- Use `--body '{...}'` or `--body-file payload.json` for writes.
-- Use `--output json|yaml|table`. Non-interactive output defaults to JSON;
-  interactive output defaults to a deterministic table.
-- Use `--all` only for standardized paginated list operations.
-- `DELETE` and operations named delete, restore, restart, reset, clear,
-  rotate, or disable prompt for confirmation. Use `--yes` only when the user
-  explicitly requested that action.
-- The CLI deliberately hides SSE operations, including live system-log
-  streaming. Use the recent-log endpoint instead.
+Prefer the first-class resource commands for common inspection and edit tasks — they call `/v0/management/*` directly without an extra OpenAPI fetch, and `update` commands automatically send `?merge=deep` so you can pass minimal JSON deltas:
+
+- `status` — config counts, active cooldowns, and debug state
+- `providers list | get <id> | put|create|update <id> | delete <id> | fetch-models <id>`
+- `aliases list | get <id> | put|create|update <id> | delete <id> | delete-all`
+- `keys list | get <id> | put|create|update <id> | disable <id> | delete <id>`
+- `quotas list | get|put|create|update|delete <id> | status <key> | clear <key> [--quota <q>] | recompute <key> --quota <q>`
+- `usage list | summary | delete <requestId>` (supports `--limit`, `--offset`, `--provider`, `--model`, `--key`, `--all`)
+- `errors list` (supports `--limit`, `--offset`, `--all`)
+- `debug state | on | off | update | logs | get <requestId> | delete <requestId> | clear`
+- `logs recent | tail | level [debug|info|warn|error|verbose|silly|reset]` (`tail` streams live SSE logs)
+- `cooldowns list | clear [provider] [--model <m>]`
+- `mcp-servers list | get|put|create|update|delete|status|start|stop|restart|logs|tools <id>`
+- `settings get [category]`
+
+OpenAPI fallback for any other management endpoint:
+
+- `api list [filter]` prints matching management operations (filter matches id, path, summary, or tags).
+- `api describe <operationId>` shows parameters and the `requestBody` schema.
+- `api call <operationId>` invokes an operation. An operation ID alone is a shorthand for `api call`.
+
+Common flags:
+
+- `--body '{...}'`, `-f / --body-file payload.json`, or JSON on stdin (`--body -`) for writes.
+- `--param name=value` for arbitrary query/path parameters (JSON literals are coerced).
+- `-o / --output json|yaml|table`, or shorthands `--json`, `--yaml`, `--table`. Non-interactive output defaults to JSON; interactive output defaults to a table (automatically unwrapping `{ data }` lists and `{ [id]: obj }` maps).
+- `--all` retrieves every page from paginated list endpoints.
+- `-y / --yes` skips risky-operation confirmation; use only when the user explicitly requested that action.
 
 ## Common Read Workflows
 

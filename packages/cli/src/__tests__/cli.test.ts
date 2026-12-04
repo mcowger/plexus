@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import {
   buildRequest,
@@ -10,6 +12,7 @@ import {
   parseArgs,
   run,
 } from '../cli';
+import { plexusCliSkill } from '../skill';
 
 const document = {
   paths: {
@@ -274,5 +277,314 @@ describe('execution', () => {
     );
     expect(exitCode).toBe(2);
     expect(stderr).toContain('--all can only be used with GET operations');
+  });
+
+  it('filters api list and includes requestBody in api describe', async () => {
+    const richDoc = {
+      paths: {
+        '/v0/management/providers': {
+          get: { operationId: 'listProviders', tags: ['Providers'], summary: 'List providers' },
+          post: {
+            operationId: 'createProvider',
+            tags: ['Providers'],
+            requestBody: {
+              required: true,
+              content: {
+                'application/json': {
+                  schema: { type: 'object', properties: { url: { type: 'string' } } },
+                },
+              },
+            },
+          },
+        },
+        '/v0/management/keys': {
+          get: { operationId: 'listKeys', tags: ['Keys'], summary: 'List keys' },
+        },
+      },
+    };
+
+    let listOut = '';
+    const listCode = await run(
+      ['api', 'list', 'keys', '--json'],
+      {},
+      {
+        fetch: async () => Response.json(richDoc),
+        stdin: async () => '',
+        stdout: (t) => {
+          listOut += t;
+        },
+        stderr: () => {},
+        isTTY: true,
+        confirm: async () => true,
+      }
+    );
+    expect(listCode).toBe(0);
+    expect(JSON.parse(listOut).map((o: { id: string }) => o.id)).toEqual(['listKeys']);
+
+    let descOut = '';
+    const descCode = await run(
+      ['api', 'describe', 'createProvider', '--json'],
+      {},
+      {
+        fetch: async () => Response.json(richDoc),
+        stdin: async () => '',
+        stdout: (t) => {
+          descOut += t;
+        },
+        stderr: () => {},
+        isTTY: true,
+        confirm: async () => true,
+      }
+    );
+    expect(descCode).toBe(0);
+    expect(JSON.parse(descOut).requestBody).toMatchObject({
+      required: true,
+      content: { 'application/json': { schema: { type: 'object' } } },
+    });
+  });
+});
+
+describe('table formatting and flags', () => {
+  it('unwraps paginated { data, total } responses in table mode', () => {
+    const out = formatOutput(
+      {
+        data: [
+          { requestId: 'r1', status: 200 },
+          { requestId: 'r2', status: 500 },
+        ],
+        total: 2,
+      },
+      'table'
+    );
+    expect(out).toContain('requestId  status');
+    expect(out).toContain('r1         200');
+    expect(out).toContain('r2         500');
+  });
+
+  it('converts record maps into rows with id first and truncates long cells in table mode', () => {
+    const longUrl = `https://example.com/${'a'.repeat(80)}`;
+    const out = formatOutput(
+      {
+        openrouter: { enabled: true, url: longUrl },
+        wokey: { enabled: false, url: 'https://wokey.test' },
+      },
+      'table'
+    );
+    expect(out.split('\n')[0]).toStartWith('id');
+    expect(out).toContain('openrouter');
+    expect(out).toContain('wokey');
+    expect(out).toContain('…');
+    // JSON remains untruncated
+    expect(formatOutput({ openrouter: { url: longUrl } }, 'json')).toContain(longUrl);
+  });
+
+  it('supports shorthand flags and --flag=value syntax', () => {
+    const args = parseArgs(
+      [
+        'usage',
+        'list',
+        '--json',
+        '-y',
+        '--limit=25',
+        '--provider=wokey',
+        '--key',
+        'dev',
+        '--url=http://plexus.local',
+      ],
+      {}
+    );
+    expect(args.output).toBe('json');
+    expect(args.yes).toBe(true);
+    expect(args.url).toBe('http://plexus.local');
+    expect(args.flags.get('limit')).toBe('25');
+    expect(args.flags.get('provider')).toBe('wokey');
+    expect(args.flags.get('key')).toBe('dev');
+  });
+});
+
+describe('first-class resource commands', () => {
+  function createMockRuntime(
+    handler: (url: string, init?: RequestInit) => Promise<Response> | Response,
+    options: { isTTY?: boolean; confirm?: boolean } = {}
+  ) {
+    let stdout = '';
+    let stderr = '';
+    const calls: Array<{ url: string; method: string; body?: string; headers: Headers }> = [];
+    return {
+      runtime: {
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          calls.push({
+            url,
+            method: (init?.method ?? 'GET').toUpperCase(),
+            body: typeof init?.body === 'string' ? init.body : undefined,
+            headers: new Headers(init?.headers),
+          });
+          return handler(url, init);
+        },
+        stdin: async () => '',
+        stdout: (t: string) => {
+          stdout += t;
+        },
+        stderr: (t: string) => {
+          stderr += t;
+        },
+        isTTY: options.isTTY ?? false,
+        confirm: async () => options.confirm ?? false,
+      },
+      get stdout() {
+        return stdout;
+      },
+      get stderr() {
+        return stderr;
+      },
+      calls,
+    };
+  }
+
+  it('runs providers update with merge=deep and fetch-models without fetching OpenAPI', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }));
+
+    const updateCode = await run(
+      ['providers', 'update', 'org/wokey', '--body', '{"enabled":true}'],
+      { PLEXUS_ADMIN_KEY: 'secret' },
+      mock.runtime
+    );
+    expect(updateCode).toBe(0);
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.calls[0]).toMatchObject({
+      method: 'PATCH',
+      url: 'http://localhost:4000/v0/management/providers/org/wokey?merge=deep',
+      body: '{"enabled":true}',
+    });
+    expect(mock.calls[0]?.headers.get('x-admin-key')).toBe('secret');
+
+    const fetchCode = await run(['providers', 'fetch-models', 'wokey'], {}, mock.runtime);
+    expect(fetchCode).toBe(0);
+    expect(mock.calls[1]).toMatchObject({
+      method: 'POST',
+      url: 'http://localhost:4000/v0/management/providers/fetch-models',
+      body: JSON.stringify({ provider: 'wokey' }),
+    });
+  });
+
+  it('fetches status in parallel across config, cooldowns, and debug', async () => {
+    const mock = createMockRuntime((url) => {
+      if (url.endsWith('/config/status')) return Response.json({ providerCount: 2 });
+      if (url.endsWith('/cooldowns')) return Response.json([]);
+      if (url.endsWith('/debug')) return Response.json({ enabled: false });
+      return new Response('not found', { status: 404 });
+    });
+
+    const code = await run(['status', '--json'], {}, mock.runtime);
+    expect(code).toBe(0);
+    expect(JSON.parse(mock.stdout)).toEqual({
+      config: { providerCount: 2 },
+      cooldowns: [],
+      debug: { enabled: false },
+    });
+  });
+
+  it('handles quotas clear/recompute and cooldowns clear with slash provider', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }));
+
+    const clearCode = await run(
+      ['quotas', 'clear', 'dev-key', '--quota', 'daily', '-y'],
+      {},
+      mock.runtime
+    );
+    expect(clearCode).toBe(0);
+    expect(mock.calls[0]).toMatchObject({
+      method: 'POST',
+      url: 'http://localhost:4000/v0/management/quota/clear',
+      body: JSON.stringify({ key: 'dev-key', quota: 'daily' }),
+    });
+
+    const recomputeCode = await run(
+      ['quotas', 'recompute', 'dev-key', '--quota', 'daily'],
+      {},
+      mock.runtime
+    );
+    expect(recomputeCode).toBe(0);
+    expect(mock.calls[1]).toMatchObject({
+      method: 'POST',
+      url: 'http://localhost:4000/v0/management/quota/recompute',
+      body: JSON.stringify({ key: 'dev-key', quota: 'daily' }),
+    });
+
+    const cooldownCode = await run(
+      ['cooldowns', 'clear', 'org/wokey', '--model', 'gpt-5', '-y'],
+      {},
+      mock.runtime
+    );
+    expect(cooldownCode).toBe(0);
+    expect(mock.calls[2]).toMatchObject({
+      method: 'DELETE',
+      url: 'http://localhost:4000/v0/management/cooldowns/org/wokey?model=gpt-5',
+    });
+  });
+
+  it('streams SSE events for logs tail', async () => {
+    const encoder = new TextEncoder();
+    const sseBody = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'data: {"timestamp":"2026-12-04T00:00:00Z","level":"info","message":"hello"}\n\n'
+          )
+        );
+        controller.close();
+      },
+    });
+    const mock = createMockRuntime(
+      () =>
+        new Response(sseBody, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        }),
+      { isTTY: true }
+    );
+
+    const code = await run(['logs', 'tail'], {}, mock.runtime);
+    expect(code).toBe(0);
+    expect(mock.stdout).toBe('[2026-12-04T00:00:00Z] INFO: hello\n');
+  });
+
+  it('supports settings get exploration_rate and reports valid categories on 404', async () => {
+    const mock = createMockRuntime(() => Response.json({ rate: 0.1 }));
+
+    const okCode = await run(['settings', 'get', 'exploration_rate'], {}, mock.runtime);
+    expect(okCode).toBe(0);
+    expect(mock.calls[0]?.url).toBe('http://localhost:4000/v0/management/config/exploration-rate');
+
+    const badCode = await run(['settings', 'get', 'bogus'], {}, mock.runtime);
+    expect(badCode).toBe(2);
+    expect(mock.stderr).toContain("Unknown settings category 'bogus'");
+    expect(mock.stderr).toContain('exploration_rate');
+  });
+
+  it('adds an api list hint when a resource command receives 404 or 405', async () => {
+    const mock = createMockRuntime(() => new Response('Not Found', { status: 404 }));
+
+    const code = await run(['providers', 'list'], {}, mock.runtime);
+    expect(code).toBe(1);
+    expect(mock.stderr).toContain('HTTP 404: Not Found');
+    expect(mock.stderr).toContain("run 'plexuscli api list'");
+  });
+});
+
+describe('bundled skill freshness', () => {
+  it('matches .agents/skills/plexus-cli/SKILL.md and packages/cli/skills/plexus-cli/SKILL.md', async () => {
+    const repoRoot = join(import.meta.dir, '../../../..');
+    const sourceSkill = await readFile(
+      join(repoRoot, '.agents/skills/plexus-cli/SKILL.md'),
+      'utf8'
+    );
+    const packagedSkill = await readFile(
+      join(repoRoot, 'packages/cli/skills/plexus-cli/SKILL.md'),
+      'utf8'
+    );
+    expect(packagedSkill).toBe(sourceSkill);
+    expect(plexusCliSkill).toBe(sourceSkill);
   });
 });

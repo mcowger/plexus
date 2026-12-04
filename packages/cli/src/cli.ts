@@ -1,12 +1,15 @@
+import { encodePathPreservingSlashes, RESOURCE_COMMANDS, runResourceCommand } from './commands';
+import { formatOutput, type Json, type OutputFormat } from './format';
 import { plexusCliSkill } from './skill';
+
+export { formatOutput, type Json, type OutputFormat };
 
 export const DEFAULT_URL = 'http://localhost:4000';
 const OPENAPI_PATH = '/.well-known/plexus/openapi.json';
 const ALLOWED_PATH = /^\/v0\/(management\/|system\/logs\/)/;
 const HTTP_METHODS = new Set(['delete', 'get', 'head', 'patch', 'post', 'put']);
 const RISKY_OPERATION = /delete|restore|restart|reset|clear|rotate|disable/i;
-
-export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+const VALUE_FLAGS = new Set(['limit', 'offset', 'provider', 'model', 'key', 'quota', 'level']);
 
 interface OpenApiOperation {
   operationId?: string;
@@ -36,10 +39,11 @@ export interface ParsedArgs {
   positionals: string[];
   url: string;
   adminKey?: string;
-  output?: 'json' | 'yaml' | 'table';
+  output?: OutputFormat;
   yes: boolean;
   all: boolean;
   params: Map<string, Json>;
+  flags: Map<string, string>;
   body?: string;
   bodyFile?: string;
   help: boolean;
@@ -70,27 +74,42 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     yes: false,
     all: false,
     params: new Map(),
+    flags: new Map(),
     help: false,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === undefined) continue;
+    const rawArg = argv[index];
+    if (rawArg === undefined) continue;
+
+    let arg = rawArg;
+    let inlineValue: string | undefined;
+    if (rawArg.startsWith('--') && rawArg.includes('=')) {
+      const eq = rawArg.indexOf('=');
+      arg = rawArg.slice(0, eq);
+      inlineValue = rawArg.slice(eq + 1);
+    }
+
     const value = (): string => {
+      if (inlineValue !== undefined) return inlineValue;
       const next = argv[++index];
       if (next === undefined || next.startsWith('--'))
         throw new CliError(`${arg} requires a value`);
       return next;
     };
+
     if (arg === '--url') result.url = value();
     else if (arg === '--admin-key') result.adminKey = value();
-    else if (arg === '--output') {
+    else if (arg === '--output' || arg === '-o') {
       const output = value();
       if (output !== 'json' && output !== 'yaml' && output !== 'table') {
         throw new CliError('--output must be json, yaml, or table');
       }
       result.output = output;
-    } else if (arg === '--param') {
+    } else if (arg === '--json') result.output = 'json';
+    else if (arg === '--yaml') result.output = 'yaml';
+    else if (arg === '--table') result.output = 'table';
+    else if (arg === '--param') {
       const parameter = value();
       const separator = parameter.indexOf('=');
       if (separator < 1) throw new CliError('--param must use name=value');
@@ -99,12 +118,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         parseJsonLiteral(parameter.slice(separator + 1))
       );
     } else if (arg === '--body') result.body = value();
-    else if (arg === '--body-file') result.bodyFile = value();
-    else if (arg === '--yes') result.yes = true;
+    else if (arg === '--body-file' || arg === '-f') result.bodyFile = value();
+    else if (arg === '--yes' || arg === '-y') result.yes = true;
     else if (arg === '--all') result.all = true;
     else if (arg === '--help' || arg === '-h') result.help = true;
-    else if (arg.startsWith('--')) throw new CliError(`Unknown option: ${arg}`);
-    else result.positionals.push(arg);
+    else if (arg.startsWith('--') && VALUE_FLAGS.has(arg.slice(2))) {
+      result.flags.set(arg.slice(2), value());
+    } else if (arg.startsWith('-')) throw new CliError(`Unknown option: ${arg}`);
+    else result.positionals.push(rawArg);
   }
   if (result.body && result.bodyFile)
     throw new CliError('Use either --body or --body-file, not both');
@@ -194,8 +215,11 @@ export function buildRequest(
       continue;
     }
     const encoded = typeof value === 'string' ? value : JSON.stringify(value);
-    if (parameter.in === 'path')
-      path = path.replace(`{${parameter.name}}`, encodeURIComponent(encoded));
+    if (parameter.in === 'path') {
+      const replacement =
+        parameter.name === '*' ? encodePathPreservingSlashes(encoded) : encodeURIComponent(encoded);
+      path = path.replace(`{${parameter.name}}`, replacement);
+    }
     if (parameter.in === 'query') query.set(parameter.name, encoded);
     if (parameter.in === 'header') headers.set(parameter.name, encoded);
   }
@@ -204,52 +228,6 @@ export function buildRequest(
       throw new CliError(`Unknown parameter: ${name}`);
   }
   return { url: `${path}${query.size ? `?${query}` : ''}`, headers };
-}
-
-function yaml(value: unknown, indent = ''): string {
-  if (Array.isArray(value)) {
-    return value.length === 0
-      ? '[]'
-      : value.map((item) => `${indent}- ${yaml(item, `${indent}  `)}`).join('\n');
-  }
-  if (value && typeof value === 'object') {
-    const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right));
-    return entries.length === 0
-      ? '{}'
-      : entries
-          .map(([key, item]) =>
-            item && typeof item === 'object'
-              ? `${indent}${key}:\n${yaml(item, `${indent}  `)}`
-              : `${indent}${key}: ${yaml(item, `${indent}  `)}`
-          )
-          .join('\n');
-  }
-  return JSON.stringify(value) ?? 'null';
-}
-
-function table(value: unknown): string {
-  const rows = Array.isArray(value) ? value : [value];
-  if (!rows.every((row) => row && typeof row === 'object' && !Array.isArray(row)))
-    return JSON.stringify(value, null, 2);
-  const records = rows as Array<Record<string, unknown>>;
-  const columns = [...new Set(records.flatMap((row) => Object.keys(row)))].sort();
-  const cells = records.map((row) => columns.map((column) => formatCell(row[column])));
-  const widths = columns.map((column, index) =>
-    Math.max(column.length, ...cells.map((row) => (row[index] ?? '').length))
-  );
-  const line = (row: string[]) =>
-    row
-      .map((cell, index) => cell.padEnd(widths[index] ?? 0))
-      .join('  ')
-      .trimEnd();
-  return [line(columns), line(widths.map((width) => '-'.repeat(width))), ...cells.map(line)].join(
-    '\n'
-  );
-}
-
-function formatCell(value: unknown): string {
-  if (value === undefined) return '';
-  return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
 function getPaginatedData(value: Json): { data: Json[]; total: number } | undefined {
@@ -299,31 +277,47 @@ async function fetchAllPages(
   return { data: allData, total: total ?? allData.length, limit: limit ?? 0, offset: 0 };
 }
 
-export function formatOutput(value: unknown, output: 'json' | 'yaml' | 'table'): string {
-  if (output === 'yaml') return `${yaml(value)}\n`;
-  if (output === 'table') return `${table(value)}\n`;
-  return `${JSON.stringify(value, null, 2)}\n`;
-}
-
-const HELP = `Usage: plexuscli [options] <skill|api> [operation]
+const HELP = `Usage: plexuscli [options] <command> [args]
 
 AGENTS: Run \`plexuscli skill\` to print the \`plexus-cli\` skill and understand how to use this tool.
 
-Commands:
+Resource commands:
+  status                 Config counts, active cooldowns, and debug state
+  providers              list | get <id> | put|create|update <id> | delete <id> | fetch-models <id>
+  aliases                list | get <id> | put|create|update <id> | delete <id> | delete-all
+  keys                   list | get <id> | put|create|update <id> | disable <id> | delete <id>
+  quotas                 list | get|put|create|update|delete <id> | status <key> | clear <key> | recompute <key>
+  usage                  list | summary | delete <requestId>
+  errors                 list
+  debug                  state | on | off | update | logs | get <requestId> | delete <requestId> | clear
+  logs                   recent | tail | level [debug|info|warn|error|reset]
+  cooldowns              list | clear [provider] [--model M]
+  mcp-servers            list | get|put|create|update|delete|status|start|stop|restart|logs|tools <id>
+  settings               get [category]
+
+OpenAPI fallback & skill:
   skill                  Print the bundled plexus-cli SKILL.md
-  api list               List discovered management operations
-  api describe OPERATION Describe a discovered operation
+  api list [filter]      List discovered management operations
+  api describe OPERATION Describe parameters and request body schema
   api call OPERATION     Call a discovered operation
 
 Options:
   --url URL              Plexus URL (default: PLEXUS_URL or ${DEFAULT_URL})
   --admin-key KEY        Admin key (default: PLEXUS_ADMIN_KEY)
-  --param name=value     Parameter; JSON literals are coerced
   --body JSON            JSON request body, or - to read stdin
-  --body-file FILE       JSON request body file
+  -f, --body-file FILE   JSON request body file
+  --param name=value     Query/path parameter; JSON literals are coerced
+  --limit N              Page size for list commands
+  --offset N             Page offset for list commands
+  --provider ID          Filter by provider (usage/cooldowns)
+  --model ID             Filter by model (usage/cooldowns)
+  --key NAME             Filter by key (usage)
+  --quota NAME           Target quota name (quotas clear/recompute)
+  --level LEVEL          Filter by log level (logs recent)
   --all                  Retrieve every page from a paginated list operation
-  --output json|yaml|table
-  --yes                  Skip risky-operation confirmation
+  -o, --output FORMAT    Output format: json, yaml, or table
+  --json|--yaml|--table  Shorthand for --output
+  -y, --yes              Skip risky-operation confirmation
 
 Exit status: 0 success or help; 1 network or HTTP failure; 2 invalid input, refused action, or unsupported stream operation.
 `;
@@ -335,6 +329,22 @@ export interface Runtime {
   stderr: (text: string) => void;
   isTTY: boolean;
   confirm: (message: string) => Promise<boolean>;
+}
+
+async function readJsonBody(
+  args: ParsedArgs,
+  runtime: Runtime,
+  required: boolean
+): Promise<string | undefined> {
+  let body = args.body;
+  if (args.bodyFile) body = await Bun.file(args.bodyFile).text();
+  if (body === '-') body = await runtime.stdin();
+  if (!body && !runtime.isTTY) body = (await runtime.stdin()).trim() || undefined;
+  if (required && !body) {
+    throw new CliError('This operation requires --body, --body-file, or JSON on stdin');
+  }
+  if (body) JSON.parse(body);
+  return body;
 }
 
 export async function run(
@@ -352,19 +362,42 @@ export async function run(
       runtime.stdout(plexusCliSkill);
       return 0;
     }
+
     const baseUrl = args.url.replace(/\/$/, '');
+    const output = args.output ?? (runtime.isTTY ? 'table' : 'json');
+    const [group, action, identifier] = args.positionals;
+
+    if (group && RESOURCE_COMMANDS.has(group)) {
+      return await runResourceCommand({
+        baseUrl,
+        args,
+        output,
+        runtime,
+        createError: (message, exitCode = 2) => new CliError(message, exitCode),
+        readBody: (required) => readJsonBody(args, runtime, required),
+      });
+    }
+
     const specResponse = await runtime.fetch(`${baseUrl}${OPENAPI_PATH}`, { cache: 'no-store' });
     if (!specResponse.ok)
       throw new CliError(`OpenAPI fetch failed: HTTP ${specResponse.status}`, 1);
     const operations = discoverOperations(
       (await specResponse.json()) as { paths?: Record<string, Record<string, unknown>> }
     );
-    const [group, action, identifier] = args.positionals;
-    const output = args.output ?? (runtime.isTTY ? 'table' : 'json');
-    if (group === 'api' && action === 'list' && !identifier) {
+
+    if (group === 'api' && action === 'list') {
+      const needle = identifier?.toLowerCase();
+      const filtered = needle
+        ? operations.filter(({ id, path, operation }) => {
+            const haystack = [id, path, operation.summary ?? '', ...(operation.tags ?? [])]
+              .join(' ')
+              .toLowerCase();
+            return haystack.includes(needle);
+          })
+        : operations;
       runtime.stdout(
         formatOutput(
-          operations.map(({ id, method, path, operation }) => ({
+          filtered.map(({ id, method, path, operation }) => ({
             id,
             method: method.toUpperCase(),
             path,
@@ -376,6 +409,7 @@ export async function run(
       );
       return 0;
     }
+
     const operation =
       group === 'api'
         ? operations.find((candidate) => candidate.id === identifier)
@@ -391,6 +425,9 @@ export async function run(
             description: operation.operation.description ?? operation.operation.summary ?? '',
             parameters: operation.operation.parameters ?? [],
             requiresBody: Boolean(operation.operation.requestBody?.required),
+            ...(operation.operation.requestBody
+              ? { requestBody: operation.operation.requestBody }
+              : {}),
           },
           output
         )
@@ -398,7 +435,9 @@ export async function run(
       return 0;
     }
     if (group === 'api' && action !== 'call')
-      throw new CliError('Use: api list, api describe <operation>, or api call <operation>');
+      throw new CliError(
+        'Use: api list [filter], api describe <operation>, or api call <operation>'
+      );
     if (
       isRisky(operation) &&
       !args.yes &&
@@ -406,14 +445,11 @@ export async function run(
     ) {
       throw new CliError('Operation cancelled');
     }
-    let body = args.body;
-    if (args.bodyFile) body = await Bun.file(args.bodyFile).text();
-    if (body === '-') body = await runtime.stdin();
-    if (!body && !runtime.isTTY) body = (await runtime.stdin()).trim() || undefined;
-    if (operation.operation.requestBody?.required && !body) {
-      throw new CliError('This operation requires --body, --body-file, or JSON on stdin');
-    }
-    if (body) JSON.parse(body);
+    const body = await readJsonBody(
+      args,
+      runtime,
+      Boolean(operation.operation.requestBody?.required)
+    );
     const request = buildRequest(operation, args.params);
     if (args.adminKey) request.headers.set('x-admin-key', args.adminKey);
     if (body) request.headers.set('content-type', 'application/json');
