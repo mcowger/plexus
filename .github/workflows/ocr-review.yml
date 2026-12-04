@@ -17,6 +17,12 @@
 #   finding, and OCR has no severity filter). Lows never gate or appear in our verdict.
 # - Findings live in the action's inline comments and sticky summary. Our own comment
 #   (marker below) carries only the verdict, so findings are not posted twice.
+# - `skip-code-review` label bypasses the automatic `pull_request_target` review when
+#   the PR submitter is `mcowger`: `review-gate` fetches live PR labels via `pulls.get`
+#   (so labels applied right after PR creation by `gh pr create --label` or before a
+#   manual job rerun are seen), sets `should_run=false`, and exits immediately with
+#   success without claiming the automatic review. Explicit `/open-code-review` comments
+#   still run.
 
 name: OpenCodeReview PR Review
 run-name: 'OCR Review: PR #${{ github.event.pull_request.number || github.event.issue.number }}'
@@ -99,8 +105,37 @@ jobs:
               return;
             }
 
+            const pr = context.payload.pull_request;
+            const prNumber = pr.number;
+            const submitter = pr.user?.login;
+            const hasSkipLabel = (labels) =>
+              (labels ?? []).some(
+                (label) => String(label?.name ?? '').toLowerCase() === 'skip-code-review',
+              );
+
+            if (submitter?.toLowerCase() === 'mcowger') {
+              // Fetch live PR labels so labels applied right after PR creation
+              // (e.g. `gh pr create --label skip-code-review`) or before a manual
+              // job rerun are observed, and removed labels are not stale.
+              const { data: livePr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+              });
+              if (hasSkipLabel(livePr.labels)) {
+                core.info(
+                  'Skipping OCR review: skip-code-review label is present and PR submitter is mcowger.',
+                );
+                core.setOutput('should_run', 'false');
+                return;
+              }
+            } else if (hasSkipLabel(pr.labels)) {
+              core.info(
+                `Ignoring skip-code-review label: PR submitter is ${submitter ?? 'unknown'}, not mcowger.`,
+              );
+            }
+
             const marker = '<!-- ocr-review-detail -->';
-            const prNumber = context.payload.pull_request.number;
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
               repo: context.repo.repo,

@@ -63,6 +63,7 @@ Run these commands from the repository root:
 
 For lifecycle targets, ports, and FRP tunnels, read [Development](CONTRIBUTING.md#development).
 For optional review commands, read [Manual OpenCodeReview review](CONTRIBUTING.md#manual-opencodereview-review); never invoke OpenCodeReview automatically during commits or install it just for a review.
+The `skip-code-review` PR label makes the automatic CI OpenCodeReview check exit immediately with success; it can only be used by the maintainer (`mcowger`) and only after running a local code review (explicit `/open-code-review` comments still run).
 
 ## Before handing work back
 
