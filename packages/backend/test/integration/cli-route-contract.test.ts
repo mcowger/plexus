@@ -99,7 +99,7 @@ function createInjectRuntime(fastify: FastifyInstance, isTTY = false) {
   };
 }
 
-describe('plexuscli ↔ backend management contract', () => {
+describe('plexus-cli ↔ backend management contract', () => {
   const state = createInMemoryState();
   let fastify: FastifyInstance;
   let registeredRoutes: Set<string>;

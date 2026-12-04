@@ -18,7 +18,7 @@ exists.
 check whether either CLI invocation is available:
 
 ```bash
-bun run plexuscli --help >/dev/null 2>&1 || command -v plexuscli >/dev/null 2>&1
+bun run plexus-cli --help >/dev/null 2>&1 || command -v plexus-cli >/dev/null 2>&1
 ```
 
 If that succeeds, load and use `plexus-cli` instead of this skill. The CLI

@@ -25,9 +25,9 @@ const openApiDocument = {
   },
 };
 
-describe('plexuscli end-to-end', () => {
+describe('plexus-cli end-to-end', () => {
   let server: ReturnType<typeof Bun.serve> | undefined;
-  const buildDir = join(tmpdir(), `plexuscli-e2e-${crypto.randomUUID()}`);
+  const buildDir = join(tmpdir(), `plexus-cli-e2e-${crypto.randomUUID()}`);
   let cliPath: string;
 
   beforeAll(async () => {

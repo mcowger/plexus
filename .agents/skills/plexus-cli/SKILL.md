@@ -3,14 +3,14 @@ name: plexus-cli
 description: >-
   Use this skill to inspect or administer a running Plexus instance. Prefer
   Plexus MCP tools when available; they are more efficient than CLI or REST
-  calls. Fall back to `bun run plexuscli` or `plexuscli`, then plexus-rest-api,
+  calls. Fall back to `bun run plexus-cli` or `plexus-cli`, then plexus-rest-api,
   for live request/debug-trace/error/system-log review and runtime configuration.
 ---
 
 # Plexus Management CLI
 
 Prefer Plexus MCP tools to call the Management API. When MCP is unavailable
-for the target instance or required operation, use `plexuscli`. The CLI
+for the target instance or required operation, use `plexus-cli`. The CLI
 discovers the running server's public OpenAPI document on each invocation,
 so use `api list` and `api describe` when an operation ID is uncertain.
 
@@ -21,8 +21,8 @@ so use `api list` and `api describe` when an operation ID is uncertain.
    rather than guessing tool names or arguments. Do not run CLI commands or
    raw REST calls for an operation MCP can perform.
 2. Fall back to the CLI when MCP is unavailable for the target instance or
-   does not support the required operation, and either `bun run plexuscli --help`
-   or `plexuscli --help` succeeds.
+   does not support the required operation, and either `bun run plexus-cli --help`
+   or `plexus-cli --help` succeeds.
 3. Use `plexus-rest-api` only when neither MCP nor the CLI is available for
    the required operation, such as SSE streaming unsupported by both.
 
@@ -36,7 +36,7 @@ reads unless the user requested them. Run delete, restore, restart, reset,
 clear, rotate, or disable operations only when the user explicitly requested
 that action; do not rely on MCP tools to prompt for confirmation.
 
-## Installing or Running `plexuscli`
+## Installing or Running `plexus-cli`
 
 Outside a Plexus repo checkout, install or run `@mcowger/plexus-cli` using Bun or npm:
 
@@ -69,10 +69,10 @@ export PLEXUS_ADMIN_KEY=password
 Run the checkout-local CLI:
 
 ```bash
-PLEXUSCLI='bun run plexuscli'
+PLEXUSCLI='bun run plexus-cli'
 ```
 
-After installation, use `PLEXUSCLI=plexuscli` instead. Verify access before
+After installation, use `PLEXUSCLI=plexus-cli` instead. Verify access before
 making a change:
 
 ```bash
@@ -80,8 +80,9 @@ $PLEXUSCLI api call getV0ManagementAuthVerify
 ```
 
 For a remote instance, require `PLEXUS_URL` and `PLEXUS_ADMIN_KEY` from the
-user. Never print a supplied key. The CLI does not redact API responses, so
-avoid broad key/config reads unless the user requested them.
+user. Never print a supplied key. The CLI redacts the fields Plexus uses to authenticate (`api_key`, key `secret`,
+quota-checker credentials, auth header values, and MCP `env` values) unless `--show-secrets` is passed, but
+still avoid broad key/config reads unless the user requested them.
 
 ## CLI Conventions
 
@@ -112,6 +113,7 @@ Common flags:
 - `--param name=value` for arbitrary query/path parameters (JSON literals are coerced).
 - `-o / --output json|yaml|table`, or shorthands `--json`, `--yaml`, `--table`. Non-interactive output defaults to JSON; interactive output defaults to a table (automatically unwrapping `{ data }` lists and `{ [id]: obj }` maps).
 - `--all` retrieves every page from paginated list endpoints.
+- `--show-secrets` prints credential fields unredacted; use only when the user explicitly needs a secret value.
 - `-y / --yes` skips risky-operation confirmation; use only when the user explicitly requested that action.
 
 ## Common Read Workflows

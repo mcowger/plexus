@@ -67,7 +67,7 @@
       "name": "@mcowger/plexus-cli",
       "version": "0.0.1",
       "bin": {
-        "plexuscli": "src/index.ts",
+        "plexus-cli": "src/index.ts",
       },
     },
     "packages/frontend": {
