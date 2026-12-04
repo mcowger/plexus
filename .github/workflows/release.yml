@@ -360,11 +360,11 @@ jobs:
             plexus-linux-arm64
             plexus-macos
             plexus.exe
-            plexuscli-linux-amd64
-            plexuscli-linux-arm64
-            plexuscli-macos-amd64
-            plexuscli-macos-arm64
-            plexuscli.exe
+            plexus-cli-linux-amd64
+            plexus-cli-linux-arm64
+            plexus-cli-macos-amd64
+            plexus-cli-macos-arm64
+            plexus-cli.exe
           retention-days: 1
 
   # ── Build Docker Image (per-arch, cache-isolated) ─────────────────────
@@ -568,10 +568,10 @@ jobs:
             release/plexus-linux-arm64
             release/plexus-macos
             release/plexus.exe
-            release/plexuscli-linux-amd64
-            release/plexuscli-linux-arm64
-            release/plexuscli-macos-amd64
-            release/plexuscli-macos-arm64
-            release/plexuscli.exe
+            release/plexus-cli-linux-amd64
+            release/plexus-cli-linux-arm64
+            release/plexus-cli-macos-amd64
+            release/plexus-cli-macos-arm64
+            release/plexus-cli.exe
           draft: false
           prerelease: false

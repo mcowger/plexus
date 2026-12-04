@@ -118,6 +118,7 @@ export interface CommandArgs {
   output?: OutputFormat;
   yes: boolean;
   all: boolean;
+  showSecrets: boolean;
   params: Map<string, Json>;
   flags: Map<string, string>;
   body?: string;
@@ -192,7 +193,7 @@ async function confirmRisky(ctx: CommandContext, description: string): Promise<v
 function formatHttpError(status: number, rawText: string): string {
   const base = `HTTP ${status}: ${rawText}`;
   if (status === 404 || status === 405) {
-    return `${base}\nHint: this server may not support this shortcut; run 'plexuscli api list' to see supported endpoints.`;
+    return `${base}\nHint: this server may not support this shortcut; run 'plexus-cli api list' to see supported endpoints.`;
   }
   return base;
 }
@@ -231,7 +232,7 @@ async function sendAndPrint(
   if (typeof result.data === 'string' && result.data === result.rawText) {
     ctx.runtime.stdout(`${result.rawText}\n`);
   } else {
-    ctx.runtime.stdout(formatOutput(result.data, ctx.output));
+    ctx.runtime.stdout(formatOutput(result.data, ctx.output, ctx.args.showSecrets));
   }
   return 0;
 }
@@ -262,7 +263,7 @@ async function fetchPaginated(
   }
 
   const finalPayload = transform ? transform(result) : result;
-  ctx.runtime.stdout(formatOutput(finalPayload, ctx.output));
+  ctx.runtime.stdout(formatOutput(finalPayload, ctx.output, ctx.args.showSecrets));
   return 0;
 }
 
@@ -352,7 +353,8 @@ async function handleStatus(ctx: CommandContext): Promise<number> {
         cooldowns: cooldowns.data,
         debug: debug.data,
       },
-      ctx.output
+      ctx.output,
+      ctx.args.showSecrets
     )
   );
   return 0;
@@ -363,7 +365,7 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
     case 'list':
       return sendAndPrint(ctx, 'GET', '/v0/management/providers');
     case 'get': {
-      const slug = requireArg(ctx, id, 'plexuscli providers get <id>');
+      const slug = requireArg(ctx, id, 'plexus-cli providers get <id>');
       return sendAndPrint(
         ctx,
         'GET',
@@ -372,7 +374,7 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
     }
     case 'put':
     case 'create': {
-      const slug = requireArg(ctx, id, `plexuscli providers ${action} <id> --body '{...}'`);
+      const slug = requireArg(ctx, id, `plexus-cli providers ${action} <id> --body '{...}'`);
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -382,7 +384,7 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
       );
     }
     case 'update': {
-      const slug = requireArg(ctx, id, "plexuscli providers update <id> --body '{...}'");
+      const slug = requireArg(ctx, id, "plexus-cli providers update <id> --body '{...}'");
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -392,7 +394,7 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
       );
     }
     case 'delete': {
-      const slug = requireArg(ctx, id, 'plexuscli providers delete <id>');
+      const slug = requireArg(ctx, id, 'plexus-cli providers delete <id>');
       await confirmRisky(ctx, `DELETE /v0/management/providers/${slug}`);
       const query = buildQuery(ctx.args.params);
       return sendAndPrint(
@@ -406,7 +408,7 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
       if (body) {
         return sendAndPrint(ctx, 'POST', '/v0/management/providers/fetch-models', body);
       }
-      const slug = requireArg(ctx, id, 'plexuscli providers fetch-models <id>');
+      const slug = requireArg(ctx, id, 'plexus-cli providers fetch-models <id>');
       return sendAndPrint(
         ctx,
         'POST',
@@ -416,7 +418,7 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
     }
     default:
       throw ctx.createError(
-        'Usage: plexuscli providers <list|get|put|create|update|delete|fetch-models> [id]',
+        'Usage: plexus-cli providers <list|get|put|create|update|delete|fetch-models> [id]',
         2
       );
   }
@@ -427,7 +429,7 @@ async function handleAliases(ctx: CommandContext, action?: string, id?: string):
     case 'list':
       return sendAndPrint(ctx, 'GET', '/v0/management/aliases');
     case 'get': {
-      const slug = requireArg(ctx, id, 'plexuscli aliases get <id>');
+      const slug = requireArg(ctx, id, 'plexus-cli aliases get <id>');
       return sendAndPrint(
         ctx,
         'GET',
@@ -436,7 +438,7 @@ async function handleAliases(ctx: CommandContext, action?: string, id?: string):
     }
     case 'put':
     case 'create': {
-      const slug = requireArg(ctx, id, `plexuscli aliases ${action} <id> --body '{...}'`);
+      const slug = requireArg(ctx, id, `plexus-cli aliases ${action} <id> --body '{...}'`);
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -446,7 +448,7 @@ async function handleAliases(ctx: CommandContext, action?: string, id?: string):
       );
     }
     case 'update': {
-      const slug = requireArg(ctx, id, "plexuscli aliases update <id> --body '{...}'");
+      const slug = requireArg(ctx, id, "plexus-cli aliases update <id> --body '{...}'");
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -456,7 +458,7 @@ async function handleAliases(ctx: CommandContext, action?: string, id?: string):
       );
     }
     case 'delete': {
-      const slug = requireArg(ctx, id, 'plexuscli aliases delete <id>');
+      const slug = requireArg(ctx, id, 'plexus-cli aliases delete <id>');
       await confirmRisky(ctx, `DELETE /v0/management/models/${slug}`);
       return sendAndPrint(
         ctx,
@@ -470,7 +472,7 @@ async function handleAliases(ctx: CommandContext, action?: string, id?: string):
     }
     default:
       throw ctx.createError(
-        'Usage: plexuscli aliases <list|get|put|create|update|delete|delete-all> [id]',
+        'Usage: plexus-cli aliases <list|get|put|create|update|delete|delete-all> [id]',
         2
       );
   }
@@ -481,17 +483,17 @@ async function handleKeys(ctx: CommandContext, action?: string, id?: string): Pr
     case 'list':
       return sendAndPrint(ctx, 'GET', '/v0/management/keys');
     case 'get': {
-      const name = requireArg(ctx, id, 'plexuscli keys get <id>');
+      const name = requireArg(ctx, id, 'plexus-cli keys get <id>');
       return sendAndPrint(ctx, 'GET', `/v0/management/keys/${encodeURIComponent(name)}`);
     }
     case 'put':
     case 'create': {
-      const name = requireArg(ctx, id, `plexuscli keys ${action} <id> --body '{...}'`);
+      const name = requireArg(ctx, id, `plexus-cli keys ${action} <id> --body '{...}'`);
       const body = await ctx.readBody(true);
       return sendAndPrint(ctx, 'PUT', `/v0/management/keys/${encodeURIComponent(name)}`, body);
     }
     case 'update': {
-      const name = requireArg(ctx, id, "plexuscli keys update <id> --body '{...}'");
+      const name = requireArg(ctx, id, "plexus-cli keys update <id> --body '{...}'");
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -501,18 +503,18 @@ async function handleKeys(ctx: CommandContext, action?: string, id?: string): Pr
       );
     }
     case 'disable': {
-      const name = requireArg(ctx, id, 'plexuscli keys disable <id>');
+      const name = requireArg(ctx, id, 'plexus-cli keys disable <id>');
       await confirmRisky(ctx, `POST /v0/management/keys/${name}/disable`);
       return sendAndPrint(ctx, 'POST', `/v0/management/keys/${encodeURIComponent(name)}/disable`);
     }
     case 'delete': {
-      const name = requireArg(ctx, id, 'plexuscli keys delete <id>');
+      const name = requireArg(ctx, id, 'plexus-cli keys delete <id>');
       await confirmRisky(ctx, `DELETE /v0/management/keys/${name}`);
       return sendAndPrint(ctx, 'DELETE', `/v0/management/keys/${encodeURIComponent(name)}`);
     }
     default:
       throw ctx.createError(
-        'Usage: plexuscli keys <list|get|put|create|update|disable|delete> [id]',
+        'Usage: plexus-cli keys <list|get|put|create|update|disable|delete> [id]',
         2
       );
   }
@@ -523,12 +525,12 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
     case 'list':
       return sendAndPrint(ctx, 'GET', '/v0/management/user-quotas');
     case 'get': {
-      const name = requireArg(ctx, id, 'plexuscli quotas get <id>');
+      const name = requireArg(ctx, id, 'plexus-cli quotas get <id>');
       return sendAndPrint(ctx, 'GET', `/v0/management/user-quotas/${encodeURIComponent(name)}`);
     }
     case 'put':
     case 'create': {
-      const name = requireArg(ctx, id, `plexuscli quotas ${action} <id> --body '{...}'`);
+      const name = requireArg(ctx, id, `plexus-cli quotas ${action} <id> --body '{...}'`);
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -538,7 +540,7 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
       );
     }
     case 'update': {
-      const name = requireArg(ctx, id, "plexuscli quotas update <id> --body '{...}'");
+      const name = requireArg(ctx, id, "plexus-cli quotas update <id> --body '{...}'");
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -548,16 +550,16 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
       );
     }
     case 'delete': {
-      const name = requireArg(ctx, id, 'plexuscli quotas delete <id>');
+      const name = requireArg(ctx, id, 'plexus-cli quotas delete <id>');
       await confirmRisky(ctx, `DELETE /v0/management/user-quotas/${name}`);
       return sendAndPrint(ctx, 'DELETE', `/v0/management/user-quotas/${encodeURIComponent(name)}`);
     }
     case 'status': {
-      const key = requireArg(ctx, id, 'plexuscli quotas status <key>');
+      const key = requireArg(ctx, id, 'plexus-cli quotas status <key>');
       return sendAndPrint(ctx, 'GET', `/v0/management/quota/status/${encodeURIComponent(key)}`);
     }
     case 'clear': {
-      const key = requireArg(ctx, id, 'plexuscli quotas clear <key> [--quota <name>]');
+      const key = requireArg(ctx, id, 'plexus-cli quotas clear <key> [--quota <name>]');
       const quota = ctx.args.flags.get('quota');
       await confirmRisky(
         ctx,
@@ -567,11 +569,11 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
       return sendAndPrint(ctx, 'POST', '/v0/management/quota/clear', JSON.stringify(payload));
     }
     case 'recompute': {
-      const key = requireArg(ctx, id, 'plexuscli quotas recompute <key> --quota <name>');
+      const key = requireArg(ctx, id, 'plexus-cli quotas recompute <key> --quota <name>');
       const quota = ctx.args.flags.get('quota');
       if (!quota) {
         throw ctx.createError(
-          'Missing required --quota <name>. Usage: plexuscli quotas recompute <key> --quota <name>',
+          'Missing required --quota <name>. Usage: plexus-cli quotas recompute <key> --quota <name>',
           2
         );
       }
@@ -584,7 +586,7 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
     }
     default:
       throw ctx.createError(
-        'Usage: plexuscli quotas <list|get|put|create|update|delete|status|clear|recompute> [id]',
+        'Usage: plexus-cli quotas <list|get|put|create|update|delete|status|clear|recompute> [id]',
         2
       );
   }
@@ -604,18 +606,18 @@ async function handleUsage(ctx: CommandContext, action?: string, id?: string): P
     case 'summary':
       return sendAndPrint(ctx, 'GET', appendQuery('/v0/management/usage/summary', query));
     case 'delete': {
-      const requestId = requireArg(ctx, id, 'plexuscli usage delete <requestId>');
+      const requestId = requireArg(ctx, id, 'plexus-cli usage delete <requestId>');
       await confirmRisky(ctx, `DELETE /v0/management/usage/${requestId}`);
       return sendAndPrint(ctx, 'DELETE', `/v0/management/usage/${encodeURIComponent(requestId)}`);
     }
     default:
-      throw ctx.createError('Usage: plexuscli usage <list|summary|delete> [requestId]', 2);
+      throw ctx.createError('Usage: plexus-cli usage <list|summary|delete> [requestId]', 2);
   }
 }
 
 async function handleErrors(ctx: CommandContext, action?: string): Promise<number> {
   if (action !== 'list') {
-    throw ctx.createError('Usage: plexuscli errors list [--limit N] [--offset N] [--all]', 2);
+    throw ctx.createError('Usage: plexus-cli errors list [--limit N] [--offset N] [--all]', 2);
   }
   const query = buildQuery(ctx.args.params, {
     limit: ctx.args.flags.get('limit'),
@@ -644,11 +646,11 @@ async function handleDebug(ctx: CommandContext, action?: string, id?: string): P
       return fetchPaginated(ctx, '/v0/management/debug/logs', query);
     }
     case 'get': {
-      const requestId = requireArg(ctx, id, 'plexuscli debug get <requestId>');
+      const requestId = requireArg(ctx, id, 'plexus-cli debug get <requestId>');
       return sendAndPrint(ctx, 'GET', `/v0/management/debug/logs/${encodeURIComponent(requestId)}`);
     }
     case 'delete': {
-      const requestId = requireArg(ctx, id, 'plexuscli debug delete <requestId>');
+      const requestId = requireArg(ctx, id, 'plexus-cli debug delete <requestId>');
       await confirmRisky(ctx, `DELETE /v0/management/debug/logs/${requestId}`);
       return sendAndPrint(
         ctx,
@@ -662,7 +664,7 @@ async function handleDebug(ctx: CommandContext, action?: string, id?: string): P
     }
     default:
       throw ctx.createError(
-        'Usage: plexuscli debug <state|on|off|update|logs|get|delete|clear> [requestId]',
+        'Usage: plexus-cli debug <state|on|off|update|logs|get|delete|clear> [requestId]',
         2
       );
   }
@@ -701,7 +703,7 @@ async function handleLogs(ctx: CommandContext, action?: string, arg?: string): P
       );
     }
     default:
-      throw ctx.createError('Usage: plexuscli logs <recent|tail|level> [level|reset]', 2);
+      throw ctx.createError('Usage: plexus-cli logs <recent|tail|level> [level|reset]', 2);
   }
 }
 
@@ -727,7 +729,7 @@ async function handleCooldowns(ctx: CommandContext, action?: string, id?: string
       );
     }
     default:
-      throw ctx.createError('Usage: plexuscli cooldowns <list|clear> [provider] [--model M]', 2);
+      throw ctx.createError('Usage: plexus-cli cooldowns <list|clear> [provider] [--model M]', 2);
   }
 }
 
@@ -740,12 +742,12 @@ async function handleMcpServers(
     case 'list':
       return sendAndPrint(ctx, 'GET', '/v0/management/mcp-servers');
     case 'get': {
-      const name = requireArg(ctx, id, 'plexuscli mcp-servers get <id>');
+      const name = requireArg(ctx, id, 'plexus-cli mcp-servers get <id>');
       return sendAndPrint(ctx, 'GET', `/v0/management/mcp-servers/${encodeURIComponent(name)}`);
     }
     case 'put':
     case 'create': {
-      const name = requireArg(ctx, id, `plexuscli mcp-servers ${action} <id> --body '{...}'`);
+      const name = requireArg(ctx, id, `plexus-cli mcp-servers ${action} <id> --body '{...}'`);
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -755,7 +757,7 @@ async function handleMcpServers(
       );
     }
     case 'update': {
-      const name = requireArg(ctx, id, "plexuscli mcp-servers update <id> --body '{...}'");
+      const name = requireArg(ctx, id, "plexus-cli mcp-servers update <id> --body '{...}'");
       const body = await ctx.readBody(true);
       return sendAndPrint(
         ctx,
@@ -765,12 +767,12 @@ async function handleMcpServers(
       );
     }
     case 'delete': {
-      const name = requireArg(ctx, id, 'plexuscli mcp-servers delete <id>');
+      const name = requireArg(ctx, id, 'plexus-cli mcp-servers delete <id>');
       await confirmRisky(ctx, `DELETE /v0/management/mcp-servers/${name}`);
       return sendAndPrint(ctx, 'DELETE', `/v0/management/mcp-servers/${encodeURIComponent(name)}`);
     }
     case 'status': {
-      const name = requireArg(ctx, id, 'plexuscli mcp-servers status <id>');
+      const name = requireArg(ctx, id, 'plexus-cli mcp-servers status <id>');
       return sendAndPrint(
         ctx,
         'GET',
@@ -778,7 +780,7 @@ async function handleMcpServers(
       );
     }
     case 'logs': {
-      const name = requireArg(ctx, id, 'plexuscli mcp-servers logs <id>');
+      const name = requireArg(ctx, id, 'plexus-cli mcp-servers logs <id>');
       return sendAndPrint(
         ctx,
         'GET',
@@ -786,7 +788,7 @@ async function handleMcpServers(
       );
     }
     case 'tools': {
-      const name = requireArg(ctx, id, 'plexuscli mcp-servers tools <id>');
+      const name = requireArg(ctx, id, 'plexus-cli mcp-servers tools <id>');
       return sendAndPrint(
         ctx,
         'GET',
@@ -796,7 +798,7 @@ async function handleMcpServers(
     case 'start':
     case 'stop':
     case 'restart': {
-      const name = requireArg(ctx, id, `plexuscli mcp-servers ${action} <id>`);
+      const name = requireArg(ctx, id, `plexus-cli mcp-servers ${action} <id>`);
       if (action !== 'start') {
         await confirmRisky(ctx, `POST /v0/management/mcp-servers/${name}/${action}`);
       }
@@ -808,7 +810,7 @@ async function handleMcpServers(
     }
     default:
       throw ctx.createError(
-        'Usage: plexuscli mcp-servers <list|get|put|create|update|delete|status|start|stop|restart|logs|tools> [id]',
+        'Usage: plexus-cli mcp-servers <list|get|put|create|update|delete|status|start|stop|restart|logs|tools> [id]',
         2
       );
   }
@@ -820,7 +822,7 @@ async function handleSettings(
   category?: string
 ): Promise<number> {
   if (action !== 'get') {
-    throw ctx.createError('Usage: plexuscli settings get [category]', 2);
+    throw ctx.createError('Usage: plexus-cli settings get [category]', 2);
   }
   if (!category || category === 'all') {
     const entries = await Promise.all(
@@ -829,7 +831,7 @@ async function handleSettings(
         return [key, result.data] as const;
       })
     );
-    ctx.runtime.stdout(formatOutput(Object.fromEntries(entries), ctx.output));
+    ctx.runtime.stdout(formatOutput(Object.fromEntries(entries), ctx.output, ctx.args.showSecrets));
     return 0;
   }
 

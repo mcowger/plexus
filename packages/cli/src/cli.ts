@@ -43,6 +43,7 @@ export interface ParsedArgs {
   output?: OutputFormat;
   yes: boolean;
   all: boolean;
+  showSecrets: boolean;
   params: Map<string, Json>;
   flags: Map<string, string>;
   body?: string;
@@ -74,6 +75,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     adminKey: env.PLEXUS_ADMIN_KEY,
     yes: false,
     all: false,
+    showSecrets: false,
     params: new Map(),
     flags: new Map(),
     help: false,
@@ -122,6 +124,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     else if (arg === '--body-file' || arg === '-f') result.bodyFile = value();
     else if (arg === '--yes' || arg === '-y') result.yes = true;
     else if (arg === '--all') result.all = true;
+    else if (arg === '--show-secrets') result.showSecrets = true;
     else if (arg === '--help' || arg === '-h') result.help = true;
     else if (arg.startsWith('--') && VALUE_FLAGS.has(arg.slice(2))) {
       result.flags.set(arg.slice(2), value());
@@ -264,9 +267,9 @@ async function fetchAllPages(
   });
 }
 
-const HELP = `Usage: plexuscli [options] <command> [args]
+const HELP = `Usage: plexus-cli [options] <command> [args]
 
-AGENTS: Run \`plexuscli skill\` to print the \`plexus-cli\` skill and understand how to use this tool.
+AGENTS: Run \`plexus-cli skill\` to print the \`plexus-cli\` skill and understand how to use this tool.
 
 Resource commands:
   status                 Config counts, active cooldowns, and debug state
@@ -305,6 +308,7 @@ Options:
   -o, --output FORMAT    Output format: json, yaml, or table
   --json|--yaml|--table  Shorthand for --output
   -y, --yes              Skip risky-operation confirmation
+  --show-secrets         Print credential fields (api_key, secret, tokens) unredacted
 
 Exit status: 0 success or help; 1 network or HTTP failure; 2 invalid input, refused action, or unsupported stream operation.
 `;
@@ -453,7 +457,8 @@ export async function run(
       runtime.stdout(
         formatOutput(
           await fetchAllPages(baseUrl, operation, args.params, request.headers, runtime.fetch),
-          output
+          output,
+          args.showSecrets
         )
       );
       return 0;
@@ -470,7 +475,7 @@ export async function run(
     }
     if (!responseText) return 0;
     try {
-      runtime.stdout(formatOutput(JSON.parse(responseText) as Json, output));
+      runtime.stdout(formatOutput(JSON.parse(responseText) as Json, output, args.showSecrets));
     } catch {
       runtime.stdout(`${responseText}\n`);
     }

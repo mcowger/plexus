@@ -108,6 +108,74 @@ describe('arguments and output', () => {
   it('formats tables with deterministic columns', () => {
     expect(formatOutput([{ b: 2, a: 'one' }], 'table')).toBe('a    b\n---  -\none  2\n');
   });
+
+  it('redacts the fields used to authenticate in every output format', () => {
+    const payload = {
+      openai: {
+        api_key: 'sk-live-123',
+        headers: { Authorization: 'Bearer abc', 'x-api-key': 'k-456', 'set-cookie': ['c=789'] },
+        quota_checker: {
+          type: 'zenmux',
+          options: { managementApiKey: 'mk-1', apiKey: 'ok-2', authCookie: 'ac-3', session: 's-4' },
+        },
+        models: { m: { max_tokens: 100 } },
+      },
+      keys: [{ name: 'a', secret: 'plx-789' }],
+      mcp: { local: { env: { TOKEN: 'env-5' } } },
+      compaction: { headroom: { apiKey: 'hr-6' } },
+    };
+    for (const format of ['json', 'yaml', 'table'] as const) {
+      const out = formatOutput(payload, format);
+      for (const leaked of [
+        'sk-live-123',
+        'Bearer abc',
+        'k-456',
+        'c=789',
+        'mk-1',
+        'ok-2',
+        'ac-3',
+        's-4',
+        'plx-789',
+        'env-5',
+        'hr-6',
+      ]) {
+        expect(out).not.toContain(leaked);
+      }
+    }
+    expect(formatOutput(payload, 'json')).toContain('"max_tokens": 100');
+  });
+
+  it('keeps usage apiKey key names and unrelated token fields visible', () => {
+    const out = formatOutput(
+      { usage: [{ requestId: 'r1', apiKey: 'team-a', tokensInput: 5, accessTokenTtl: 60 }] },
+      'json'
+    );
+    expect(out).toContain('"apiKey": "team-a"');
+    expect(out).toContain('"accessTokenTtl": 60');
+  });
+
+  it('redacts only auth headers and keeps other header values', () => {
+    const out = formatOutput(
+      {
+        routingContext: {
+          headers: {
+            'content-type': 'application/json',
+            'user-agent': 'curl/8',
+            'x-api-key': 'k-1',
+          },
+        },
+      },
+      'json'
+    );
+    expect(out).toContain('application/json');
+    expect(out).toContain('curl/8');
+    expect(out).not.toContain('k-1');
+  });
+
+  it('prints credentials unredacted with --show-secrets', () => {
+    expect(parseArgs(['providers', 'list', '--show-secrets'], {}).showSecrets).toBe(true);
+    expect(formatOutput({ api_key: 'sk-live-123' }, 'json', true)).toContain('sk-live-123');
+  });
 });
 
 describe('execution', () => {
@@ -149,7 +217,7 @@ describe('execution', () => {
         confirm: async () => false,
       }
     );
-    expect(stdout).toContain('AGENTS: Run `plexuscli skill`');
+    expect(stdout).toContain('AGENTS: Run `plexus-cli skill`');
   });
 
   it('fetches the schema without caching and uses JSON for non-TTY output', async () => {
@@ -569,7 +637,7 @@ describe('first-class resource commands', () => {
     const code = await run(['providers', 'list'], {}, mock.runtime);
     expect(code).toBe(1);
     expect(mock.stderr).toContain('HTTP 404: Not Found');
-    expect(mock.stderr).toContain("run 'plexuscli api list'");
+    expect(mock.stderr).toContain("run 'plexus-cli api list'");
   });
 
   it('maps usage --model to incomingModelAlias and filters logs recent --level client-side', async () => {

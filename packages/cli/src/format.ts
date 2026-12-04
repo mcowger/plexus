@@ -91,7 +91,73 @@ function table(value: unknown): string {
   );
 }
 
-export function formatOutput(value: unknown, output: OutputFormat): string {
+const REDACTED = '[REDACTED]';
+
+// Fields the backend actually uses to authenticate (see ProviderConfigSchema, KeyConfigSchema,
+// quota checker option schemas, CompactionHeadroomSchema, MCP server schemas).
+const SECRET_FIELDS = new Set(['api_key', 'secret']);
+// Checker/headroom options. `apiKey` is only a credential here; usage records use it for a key name.
+const SECRET_OPTION_FIELDS = new Set([
+  'apiKey',
+  'managementApiKey',
+  'session',
+  'token',
+  'authCookie',
+  'sessionCookie',
+]);
+const OPTION_PARENTS = new Set(['options', 'headroom']);
+// MCP local-server env values are credentials under arbitrary names, so every value is hidden.
+const SECRET_ENV_FIELD = 'env';
+// Same list and matching as the backend's sanitizeHeaders (utils/sanitize-headers.ts).
+const SENSITIVE_HEADERS = [
+  'authorization',
+  'x-admin-key',
+  'x-auth-token',
+  'x-api-key',
+  'x-goog-api-key',
+  'api-key',
+  'cookie',
+];
+
+function redactHeaders(headers: unknown): unknown {
+  if (!isPlainObject(headers)) return headers;
+  return Object.fromEntries(
+    Object.entries(headers).map(([name, value]) => {
+      const lower = name.toLowerCase();
+      return [
+        name,
+        SENSITIVE_HEADERS.some((h) => lower.includes(h)) ? redactStrings(value) : value,
+      ];
+    })
+  );
+}
+
+function redactStrings(value: unknown): unknown {
+  if (typeof value === 'string') return value === '' ? value : REDACTED;
+  if (Array.isArray(value)) return value.map(redactStrings);
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactStrings(v)]));
+  }
+  return value;
+}
+
+export function redactSecrets(value: unknown, parentKey?: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => redactSecrets(item, parentKey));
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, nested]) => {
+      if (key === 'headers') return [key, redactHeaders(nested)];
+      const secret =
+        SECRET_FIELDS.has(key) ||
+        key === SECRET_ENV_FIELD ||
+        (SECRET_OPTION_FIELDS.has(key) && parentKey !== undefined && OPTION_PARENTS.has(parentKey));
+      return [key, secret ? redactStrings(nested) : redactSecrets(nested, key)];
+    })
+  );
+}
+
+export function formatOutput(input: unknown, output: OutputFormat, showSecrets = false): string {
+  const value = showSecrets ? input : redactSecrets(input);
   if (output === 'yaml') return `${yaml(value)}\n`;
   if (output === 'table') return `${table(value)}\n`;
   return `${JSON.stringify(value, null, 2)}\n`;

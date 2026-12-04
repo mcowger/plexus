@@ -105,11 +105,11 @@ jobs:
             plexus-linux-arm64
             plexus-macos
             plexus.exe
-            plexuscli-linux-amd64
-            plexuscli-linux-arm64
-            plexuscli-macos-amd64
-            plexuscli-macos-arm64
-            plexuscli.exe
+            plexus-cli-linux-amd64
+            plexus-cli-linux-arm64
+            plexus-cli-macos-amd64
+            plexus-cli-macos-arm64
+            plexus-cli.exe
           draft: false
           prerelease: true
           tag_name: dev-${{ steps.sha.outputs.sha }}

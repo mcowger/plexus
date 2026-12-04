@@ -25,7 +25,7 @@ Success means:
 
 ## Staging Baseline
 
-Read-only `plexuscli` measurements showed:
+Read-only `plexus-cli` measurements showed:
 
 - Preset summaries: approximately 0.94–1.03 seconds and 2–8 KiB.
 - A 5,000-row projected breakdown response: approximately 1.35 MiB.

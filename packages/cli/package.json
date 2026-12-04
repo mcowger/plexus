@@ -7,7 +7,7 @@
     "url": "https://github.com/mcowger/plexus"
   },
   "bin": {
-    "plexuscli": "src/index.ts"
+    "plexus-cli": "src/index.ts"
   },
   "files": [
     "README.md",
