@@ -1,12 +1,17 @@
 name: Release
-run-name: Release ${{ github.event_name == 'push' && github.ref_name || 'auto-calculated tag' }}
+run-name: ${{ inputs.cli_only && 'Publish CLI only' || format('Release {0}', github.event_name == 'push' && github.ref_name || 'auto-calculated tag') }}
 
 on:
   push:
     tags:
       - '[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9].[0-9]+' # CalVer: YYYY.MM.DD.N
   workflow_dispatch:
-    # No inputs — the tag is auto-calculated (CalVer YYYY.MM.DD.N) from
+    inputs:
+      cli_only:
+        description: Publish only the CLI to npm (no tag, binaries, Docker images, or GitHub release)
+        type: boolean
+        default: false
+    # Without cli_only the tag is auto-calculated (CalVer YYYY.MM.DD.N) from
     # existing git tags, mirroring scripts/release.ts.
 
 permissions:
@@ -19,6 +24,7 @@ jobs:
   # ── Setup: resolve/create the tag ──────────────────────────────────────
   setup:
     name: Setup
+    if: ${{ !inputs.cli_only }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release_tag.outputs.tag }}
@@ -493,6 +499,8 @@ jobs:
   publish-cli:
     name: Publish CLI to npm
     needs: [setup, quality-gates]
+    # With cli_only, setup (and everything depending on it) is skipped; run anyway.
+    if: ${{ always() && (inputs.cli_only || (needs.setup.result == 'success' && needs.quality-gates.result == 'success')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
