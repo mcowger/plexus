@@ -28,11 +28,14 @@ Set the target URL and management key. The local Plexus dev stack defaults to
 export PLEXUS_URL="http://localhost:<PORT>"
 export PLEXUS_ADMIN_KEY=password
 
-plexuscli api call getV0ManagementAuthVerify
+plexuscli status
+plexuscli providers list
+plexuscli logs recent --limit 50
+plexuscli logs tail
 plexuscli api list
 ```
 
-Use `--url` and `--admin-key` to override the environment for one invocation.
+Use `--url` and `--admin-key` to override the environment for one invocation, and `--json`, `--yaml`, or `--table` (`-o`) to control output format. Resource `update` commands send deep-merge `PATCH` requests (`?merge=deep`) so you only need to pass the fields you are changing.
 
 ## Agent guidance
 

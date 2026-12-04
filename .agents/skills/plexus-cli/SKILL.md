@@ -36,6 +36,20 @@ reads unless the user requested them. Run delete, restore, restart, reset,
 clear, rotate, or disable operations only when the user explicitly requested
 that action; do not rely on MCP tools to prompt for confirmation.
 
+## Installing or Running `plexuscli`
+
+Outside a Plexus repo checkout, install or run `@mcowger/plexus-cli` using Bun or npm:
+
+```bash
+# Install globally
+npm install -g @mcowger/plexus-cli
+bun install -g @mcowger/plexus-cli
+
+# Or run on demand without installing
+npx @mcowger/plexus-cli --help
+bunx @mcowger/plexus-cli --help
+```
+
 ## Local Dev Setup
 
 Get the active worktree server port; do not derive it manually:
@@ -71,22 +85,34 @@ avoid broad key/config reads unless the user requested them.
 
 ## CLI Conventions
 
-- `api list` prints the available supported management operations.
-- `api describe <operationId>` shows parameters and body requirements.
-- `api call <operationId>` invokes an operation. An operation ID alone is a
-  shorthand for `api call`.
-- Use `--param name=value` for path/query parameters. JSON literals are
-  coerced, so `--param limit=50` is numeric and
-  `--param fields='["requestId"]'` is an array.
-- Use `--body '{...}'` or `--body-file payload.json` for writes.
-- Use `--output json|yaml|table`. Non-interactive output defaults to JSON;
-  interactive output defaults to a deterministic table.
-- Use `--all` only for standardized paginated list operations.
-- `DELETE` and operations named delete, restore, restart, reset, clear,
-  rotate, or disable prompt for confirmation. Use `--yes` only when the user
-  explicitly requested that action.
-- The CLI deliberately hides SSE operations, including live system-log
-  streaming. Use the recent-log endpoint instead.
+Prefer the first-class resource commands for common inspection and edit tasks — they call `/v0/management/*` directly without an extra OpenAPI fetch, and `update` commands automatically send `?merge=deep` so you can pass minimal JSON deltas:
+
+- `status` — config counts, active cooldowns, and debug state
+- `providers list | get <id> | put|create|update <id> | delete <id> | fetch-models <id>`
+- `aliases list | get <id> | put|create|update <id> | delete <id> | delete-all`
+- `keys list | get <id> | put|create|update <id> | disable <id> | delete <id>`
+- `quotas list | get|put|create|update|delete <id> | status <key> | clear <key> [--quota <q>] | recompute <key> --quota <q>`
+- `usage list | summary | delete <requestId>` (supports `--limit`, `--offset`, `--provider`, `--model`, `--key`, `--all`)
+- `errors list` (supports `--limit`, `--offset`, `--all`)
+- `debug state | on | off | update | logs | get <requestId> | delete <requestId> | clear`
+- `logs recent | tail | level [debug|info|warn|error|verbose|silly|reset]` (`tail` streams live SSE logs)
+- `cooldowns list | clear [provider] [--model <m>]`
+- `mcp-servers list | get|put|create|update|delete|status|start|stop|restart|logs|tools <id>`
+- `settings get [category]`
+
+OpenAPI fallback for any other management endpoint:
+
+- `api list [filter]` prints matching management operations (filter matches id, path, summary, or tags).
+- `api describe <operationId>` shows parameters and the `requestBody` schema.
+- `api call <operationId>` invokes an operation. An operation ID alone is a shorthand for `api call`.
+
+Common flags:
+
+- `--body '{...}'`, `-f / --body-file payload.json`, or JSON on stdin (`--body -`) for writes.
+- `--param name=value` for arbitrary query/path parameters (JSON literals are coerced).
+- `-o / --output json|yaml|table`, or shorthands `--json`, `--yaml`, `--table`. Non-interactive output defaults to JSON; interactive output defaults to a table (automatically unwrapping `{ data }` lists and `{ [id]: obj }` maps).
+- `--all` retrieves every page from paginated list endpoints.
+- `-y / --yes` skips risky-operation confirmation; use only when the user explicitly requested that action.
 
 ## Common Read Workflows
 

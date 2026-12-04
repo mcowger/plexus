@@ -1,0 +1,906 @@
+import { formatOutput, type Json, type OutputFormat } from './format';
+import { paginateAll } from './pagination';
+
+export const RESOURCE_COMMANDS = new Set([
+  'status',
+  'providers',
+  'aliases',
+  'keys',
+  'quotas',
+  'usage',
+  'errors',
+  'debug',
+  'logs',
+  'cooldowns',
+  'mcp-servers',
+  'settings',
+]);
+
+const SETTINGS_CATEGORIES = {
+  failover: '/v0/management/config/failover',
+  cooldown: '/v0/management/config/cooldown',
+  timeout: '/v0/management/config/timeout',
+  stall: '/v0/management/config/stall',
+  trusted_proxies: '/v0/management/config/trusted-proxies',
+  vision_fallthrough: '/v0/management/config/vision-fallthrough',
+  background_exploration: '/v0/management/config/background-exploration',
+  exploration: '/v0/management/config/exploration-rate',
+} as const;
+
+const EXTRA_SETTINGS_CATEGORIES: Record<string, string> = {
+  exploration_rate: '/v0/management/config/exploration-rate',
+  compaction: '/v0/management/config/compaction',
+  capture_trace_on_error: '/v0/management/config/capture-trace-on-error',
+  mcp_enabled: '/v0/management/config/mcp-enabled',
+};
+
+/**
+ * Every backend route pattern invoked by first-class resource commands.
+ * Verified against the real Fastify route table in backend integration tests
+ * so route renames/removals cannot silently break the CLI.
+ */
+export const CLI_RESOURCE_ROUTES: ReadonlyArray<{ method: string; path: string }> = [
+  // status
+  { method: 'GET', path: '/v0/management/config/status' },
+  { method: 'GET', path: '/v0/management/cooldowns' },
+  { method: 'GET', path: '/v0/management/debug' },
+  // providers
+  { method: 'GET', path: '/v0/management/providers' },
+  { method: 'GET', path: '/v0/management/providers/*' },
+  { method: 'PUT', path: '/v0/management/providers/*' },
+  { method: 'PATCH', path: '/v0/management/providers/*' },
+  { method: 'DELETE', path: '/v0/management/providers/*' },
+  { method: 'POST', path: '/v0/management/providers/fetch-models' },
+  // aliases
+  { method: 'GET', path: '/v0/management/aliases' },
+  { method: 'GET', path: '/v0/management/aliases/*' },
+  { method: 'PUT', path: '/v0/management/aliases/*' },
+  { method: 'PATCH', path: '/v0/management/aliases/*' },
+  { method: 'DELETE', path: '/v0/management/models/*' },
+  { method: 'DELETE', path: '/v0/management/models' },
+  // keys
+  { method: 'GET', path: '/v0/management/keys' },
+  { method: 'GET', path: '/v0/management/keys/:name' },
+  { method: 'PUT', path: '/v0/management/keys/:name' },
+  { method: 'PATCH', path: '/v0/management/keys/:name' },
+  { method: 'POST', path: '/v0/management/keys/:name/disable' },
+  { method: 'DELETE', path: '/v0/management/keys/:name' },
+  // quotas
+  { method: 'GET', path: '/v0/management/user-quotas' },
+  { method: 'GET', path: '/v0/management/user-quotas/:name' },
+  { method: 'PUT', path: '/v0/management/user-quotas/:name' },
+  { method: 'PATCH', path: '/v0/management/user-quotas/:name' },
+  { method: 'DELETE', path: '/v0/management/user-quotas/:name' },
+  { method: 'GET', path: '/v0/management/quota/status/:key' },
+  { method: 'POST', path: '/v0/management/quota/clear' },
+  { method: 'POST', path: '/v0/management/quota/recompute' },
+  // usage & errors
+  { method: 'GET', path: '/v0/management/usage' },
+  { method: 'GET', path: '/v0/management/usage/summary' },
+  { method: 'DELETE', path: '/v0/management/usage/:requestId' },
+  { method: 'GET', path: '/v0/management/errors' },
+  // debug
+  { method: 'PATCH', path: '/v0/management/debug' },
+  { method: 'GET', path: '/v0/management/debug/logs' },
+  { method: 'GET', path: '/v0/management/debug/logs/:requestId' },
+  { method: 'DELETE', path: '/v0/management/debug/logs/:requestId' },
+  { method: 'DELETE', path: '/v0/management/debug/logs' },
+  // logs
+  { method: 'GET', path: '/v0/system/logs/recent' },
+  { method: 'GET', path: '/v0/system/logs/stream' },
+  { method: 'GET', path: '/v0/management/logging/level' },
+  { method: 'PUT', path: '/v0/management/logging/level' },
+  { method: 'DELETE', path: '/v0/management/logging/level' },
+  // cooldowns
+  { method: 'DELETE', path: '/v0/management/cooldowns' },
+  { method: 'DELETE', path: '/v0/management/cooldowns/*' },
+  // mcp-servers
+  { method: 'GET', path: '/v0/management/mcp-servers' },
+  { method: 'GET', path: '/v0/management/mcp-servers/:serverName' },
+  { method: 'PUT', path: '/v0/management/mcp-servers/:serverName' },
+  { method: 'PATCH', path: '/v0/management/mcp-servers/:serverName' },
+  { method: 'DELETE', path: '/v0/management/mcp-servers/:serverName' },
+  { method: 'GET', path: '/v0/management/mcp-servers/:serverName/status' },
+  { method: 'GET', path: '/v0/management/mcp-servers/:serverName/process-logs' },
+  { method: 'GET', path: '/v0/management/mcp-servers/:serverName/tools' },
+  { method: 'POST', path: '/v0/management/mcp-servers/:serverName/start' },
+  { method: 'POST', path: '/v0/management/mcp-servers/:serverName/stop' },
+  { method: 'POST', path: '/v0/management/mcp-servers/:serverName/restart' },
+  // settings
+  ...Object.values(SETTINGS_CATEGORIES).map((path) => ({ method: 'GET', path })),
+  ...Object.values(EXTRA_SETTINGS_CATEGORIES).map((path) => ({ method: 'GET', path })),
+];
+
+export interface CommandArgs {
+  positionals: string[];
+  url: string;
+  adminKey?: string;
+  output?: OutputFormat;
+  yes: boolean;
+  all: boolean;
+  params: Map<string, Json>;
+  flags: Map<string, string>;
+  body?: string;
+  bodyFile?: string;
+  help: boolean;
+}
+
+export interface CommandRuntime {
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  stdin: () => Promise<string>;
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+  isTTY: boolean;
+  confirm: (message: string) => Promise<boolean>;
+}
+
+export interface CommandContext {
+  baseUrl: string;
+  args: CommandArgs;
+  output: OutputFormat;
+  runtime: CommandRuntime;
+  createError: (message: string, exitCode?: number) => Error;
+  readBody: (required: boolean) => Promise<string | undefined>;
+}
+
+export function encodePathPreservingSlashes(value: string): string {
+  return value
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/');
+}
+
+function buildHeaders(adminKey: string | undefined, hasBody: boolean): Headers {
+  const headers = new Headers();
+  if (adminKey) headers.set('x-admin-key', adminKey);
+  if (hasBody) headers.set('content-type', 'application/json');
+  return headers;
+}
+
+function buildQuery(
+  params: Map<string, Json>,
+  extra?: Record<string, string | undefined>
+): URLSearchParams {
+  const query = new URLSearchParams();
+  for (const [key, value] of params.entries()) {
+    if (value === undefined || value === null) continue;
+    query.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+  }
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) {
+      if (value !== undefined && value !== '') query.set(key, value);
+    }
+  }
+  return query;
+}
+
+function appendQuery(path: string, query: URLSearchParams): string {
+  return query.size > 0 ? `${path}?${query}` : path;
+}
+
+function requireArg(ctx: CommandContext, value: string | undefined, usage: string): string {
+  if (!value) throw ctx.createError(`Missing argument. Usage: ${usage}`, 2);
+  return value;
+}
+
+async function confirmRisky(ctx: CommandContext, description: string): Promise<void> {
+  if (ctx.args.yes) return;
+  const approved = await ctx.runtime.confirm(`Run risky ${description}?`);
+  if (!approved) throw ctx.createError('Operation cancelled', 2);
+}
+
+function formatHttpError(status: number, rawText: string): string {
+  const base = `HTTP ${status}: ${rawText}`;
+  if (status === 404 || status === 405) {
+    return `${base}\nHint: this server may not support this shortcut; run 'plexuscli api list' to see supported endpoints.`;
+  }
+  return base;
+}
+
+async function requestJson(
+  ctx: CommandContext,
+  method: string,
+  path: string,
+  body?: string
+): Promise<{ status: number; data: unknown; rawText: string }> {
+  const response = await ctx.runtime.fetch(`${ctx.baseUrl}${path}`, {
+    method,
+    headers: buildHeaders(ctx.args.adminKey, body !== undefined),
+    body,
+  });
+  const rawText = await response.text();
+  if (!response.ok) {
+    throw ctx.createError(formatHttpError(response.status, rawText), 1);
+  }
+  if (!rawText) return { status: response.status, data: undefined, rawText: '' };
+  try {
+    return { status: response.status, data: JSON.parse(rawText), rawText };
+  } catch {
+    return { status: response.status, data: rawText, rawText };
+  }
+}
+
+async function sendAndPrint(
+  ctx: CommandContext,
+  method: string,
+  path: string,
+  body?: string
+): Promise<number> {
+  const result = await requestJson(ctx, method, path, body);
+  if (result.rawText === '') return 0;
+  if (typeof result.data === 'string' && result.data === result.rawText) {
+    ctx.runtime.stdout(`${result.rawText}\n`);
+  } else {
+    ctx.runtime.stdout(formatOutput(result.data, ctx.output));
+  }
+  return 0;
+}
+
+async function fetchPaginated(
+  ctx: CommandContext,
+  path: string,
+  query: URLSearchParams,
+  transform?: (payload: unknown) => unknown
+): Promise<number> {
+  let result: unknown;
+  if (!ctx.args.all) {
+    const response = await requestJson(ctx, 'GET', appendQuery(path, query));
+    if (response.rawText === '') return 0;
+    result = response.data;
+  } else {
+    result = await paginateAll({
+      initialOffset: Number(query.get('offset') ?? 0),
+      initialLimit: query.has('limit') ? Number(query.get('limit')) : undefined,
+      createError: ctx.createError,
+      fetchPage: async (offset) => {
+        const pageQuery = new URLSearchParams(query);
+        pageQuery.set('offset', String(offset));
+        const { data } = await requestJson(ctx, 'GET', appendQuery(path, pageQuery));
+        return data;
+      },
+    });
+  }
+
+  const finalPayload = transform ? transform(result) : result;
+  ctx.runtime.stdout(formatOutput(finalPayload, ctx.output));
+  return 0;
+}
+
+function filterLogsByLevel(payload: unknown, level: string): unknown {
+  const target = level.toLowerCase();
+  const matches = (entry: unknown) =>
+    Boolean(entry) &&
+    typeof entry === 'object' &&
+    typeof (entry as Record<string, unknown>).level === 'string' &&
+    ((entry as Record<string, unknown>).level as string).toLowerCase() === target;
+
+  if (Array.isArray(payload)) {
+    return payload.filter(matches);
+  }
+  if (
+    payload &&
+    typeof payload === 'object' &&
+    Array.isArray((payload as Record<string, unknown>).data)
+  ) {
+    const record = payload as Record<string, unknown>;
+    const filtered = (record.data as unknown[]).filter(matches);
+    return { ...record, data: filtered, total: filtered.length };
+  }
+  return payload;
+}
+
+function formatLogEvent(raw: string, output: OutputFormat): string {
+  if (output === 'json') return `${raw}\n`;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const ts = typeof parsed.timestamp === 'string' ? parsed.timestamp : '';
+    const level = typeof parsed.level === 'string' ? parsed.level.toUpperCase() : 'LOG';
+    const message = typeof parsed.message === 'string' ? parsed.message : raw;
+    return ts ? `[${ts}] ${level}: ${message}\n` : `${level}: ${message}\n`;
+  } catch {
+    return `${raw}\n`;
+  }
+}
+
+async function streamLogs(ctx: CommandContext): Promise<number> {
+  const headers = buildHeaders(ctx.args.adminKey, false);
+  headers.set('accept', 'text/event-stream');
+  const response = await ctx.runtime.fetch(`${ctx.baseUrl}/v0/system/logs/stream`, {
+    method: 'GET',
+    headers,
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw ctx.createError(formatHttpError(response.status, text), 1);
+  }
+  if (!response.body) return 0;
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload) continue;
+        ctx.runtime.stdout(formatLogEvent(payload, ctx.output));
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return 0;
+}
+
+async function handleStatus(ctx: CommandContext): Promise<number> {
+  const [config, cooldowns, debug] = await Promise.all([
+    requestJson(ctx, 'GET', '/v0/management/config/status'),
+    requestJson(ctx, 'GET', '/v0/management/cooldowns'),
+    requestJson(ctx, 'GET', '/v0/management/debug'),
+  ]);
+  ctx.runtime.stdout(
+    formatOutput(
+      {
+        config: config.data,
+        cooldowns: cooldowns.data,
+        debug: debug.data,
+      },
+      ctx.output
+    )
+  );
+  return 0;
+}
+
+async function handleProviders(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  switch (action) {
+    case 'list':
+      return sendAndPrint(ctx, 'GET', '/v0/management/providers');
+    case 'get': {
+      const slug = requireArg(ctx, id, 'plexuscli providers get <id>');
+      return sendAndPrint(
+        ctx,
+        'GET',
+        `/v0/management/providers/${encodePathPreservingSlashes(slug)}`
+      );
+    }
+    case 'put':
+    case 'create': {
+      const slug = requireArg(ctx, id, `plexuscli providers ${action} <id> --body '{...}'`);
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PUT',
+        `/v0/management/providers/${encodePathPreservingSlashes(slug)}`,
+        body
+      );
+    }
+    case 'update': {
+      const slug = requireArg(ctx, id, "plexuscli providers update <id> --body '{...}'");
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PATCH',
+        `/v0/management/providers/${encodePathPreservingSlashes(slug)}?merge=deep`,
+        body
+      );
+    }
+    case 'delete': {
+      const slug = requireArg(ctx, id, 'plexuscli providers delete <id>');
+      await confirmRisky(ctx, `DELETE /v0/management/providers/${slug}`);
+      const query = buildQuery(ctx.args.params);
+      return sendAndPrint(
+        ctx,
+        'DELETE',
+        appendQuery(`/v0/management/providers/${encodePathPreservingSlashes(slug)}`, query)
+      );
+    }
+    case 'fetch-models': {
+      const body = await ctx.readBody(false);
+      if (body) {
+        return sendAndPrint(ctx, 'POST', '/v0/management/providers/fetch-models', body);
+      }
+      const slug = requireArg(ctx, id, 'plexuscli providers fetch-models <id>');
+      return sendAndPrint(
+        ctx,
+        'POST',
+        '/v0/management/providers/fetch-models',
+        JSON.stringify({ provider: slug })
+      );
+    }
+    default:
+      throw ctx.createError(
+        'Usage: plexuscli providers <list|get|put|create|update|delete|fetch-models> [id]',
+        2
+      );
+  }
+}
+
+async function handleAliases(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  switch (action) {
+    case 'list':
+      return sendAndPrint(ctx, 'GET', '/v0/management/aliases');
+    case 'get': {
+      const slug = requireArg(ctx, id, 'plexuscli aliases get <id>');
+      return sendAndPrint(
+        ctx,
+        'GET',
+        `/v0/management/aliases/${encodePathPreservingSlashes(slug)}`
+      );
+    }
+    case 'put':
+    case 'create': {
+      const slug = requireArg(ctx, id, `plexuscli aliases ${action} <id> --body '{...}'`);
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PUT',
+        `/v0/management/aliases/${encodePathPreservingSlashes(slug)}`,
+        body
+      );
+    }
+    case 'update': {
+      const slug = requireArg(ctx, id, "plexuscli aliases update <id> --body '{...}'");
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PATCH',
+        `/v0/management/aliases/${encodePathPreservingSlashes(slug)}?merge=deep`,
+        body
+      );
+    }
+    case 'delete': {
+      const slug = requireArg(ctx, id, 'plexuscli aliases delete <id>');
+      await confirmRisky(ctx, `DELETE /v0/management/models/${slug}`);
+      return sendAndPrint(
+        ctx,
+        'DELETE',
+        `/v0/management/models/${encodePathPreservingSlashes(slug)}`
+      );
+    }
+    case 'delete-all': {
+      await confirmRisky(ctx, 'DELETE /v0/management/models (all aliases)');
+      return sendAndPrint(ctx, 'DELETE', '/v0/management/models');
+    }
+    default:
+      throw ctx.createError(
+        'Usage: plexuscli aliases <list|get|put|create|update|delete|delete-all> [id]',
+        2
+      );
+  }
+}
+
+async function handleKeys(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  switch (action) {
+    case 'list':
+      return sendAndPrint(ctx, 'GET', '/v0/management/keys');
+    case 'get': {
+      const name = requireArg(ctx, id, 'plexuscli keys get <id>');
+      return sendAndPrint(ctx, 'GET', `/v0/management/keys/${encodeURIComponent(name)}`);
+    }
+    case 'put':
+    case 'create': {
+      const name = requireArg(ctx, id, `plexuscli keys ${action} <id> --body '{...}'`);
+      const body = await ctx.readBody(true);
+      return sendAndPrint(ctx, 'PUT', `/v0/management/keys/${encodeURIComponent(name)}`, body);
+    }
+    case 'update': {
+      const name = requireArg(ctx, id, "plexuscli keys update <id> --body '{...}'");
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PATCH',
+        `/v0/management/keys/${encodeURIComponent(name)}?merge=deep`,
+        body
+      );
+    }
+    case 'disable': {
+      const name = requireArg(ctx, id, 'plexuscli keys disable <id>');
+      await confirmRisky(ctx, `POST /v0/management/keys/${name}/disable`);
+      return sendAndPrint(ctx, 'POST', `/v0/management/keys/${encodeURIComponent(name)}/disable`);
+    }
+    case 'delete': {
+      const name = requireArg(ctx, id, 'plexuscli keys delete <id>');
+      await confirmRisky(ctx, `DELETE /v0/management/keys/${name}`);
+      return sendAndPrint(ctx, 'DELETE', `/v0/management/keys/${encodeURIComponent(name)}`);
+    }
+    default:
+      throw ctx.createError(
+        'Usage: plexuscli keys <list|get|put|create|update|disable|delete> [id]',
+        2
+      );
+  }
+}
+
+async function handleQuotas(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  switch (action) {
+    case 'list':
+      return sendAndPrint(ctx, 'GET', '/v0/management/user-quotas');
+    case 'get': {
+      const name = requireArg(ctx, id, 'plexuscli quotas get <id>');
+      return sendAndPrint(ctx, 'GET', `/v0/management/user-quotas/${encodeURIComponent(name)}`);
+    }
+    case 'put':
+    case 'create': {
+      const name = requireArg(ctx, id, `plexuscli quotas ${action} <id> --body '{...}'`);
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PUT',
+        `/v0/management/user-quotas/${encodeURIComponent(name)}`,
+        body
+      );
+    }
+    case 'update': {
+      const name = requireArg(ctx, id, "plexuscli quotas update <id> --body '{...}'");
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PATCH',
+        `/v0/management/user-quotas/${encodeURIComponent(name)}?merge=deep`,
+        body
+      );
+    }
+    case 'delete': {
+      const name = requireArg(ctx, id, 'plexuscli quotas delete <id>');
+      await confirmRisky(ctx, `DELETE /v0/management/user-quotas/${name}`);
+      return sendAndPrint(ctx, 'DELETE', `/v0/management/user-quotas/${encodeURIComponent(name)}`);
+    }
+    case 'status': {
+      const key = requireArg(ctx, id, 'plexuscli quotas status <key>');
+      return sendAndPrint(ctx, 'GET', `/v0/management/quota/status/${encodeURIComponent(key)}`);
+    }
+    case 'clear': {
+      const key = requireArg(ctx, id, 'plexuscli quotas clear <key> [--quota <name>]');
+      const quota = ctx.args.flags.get('quota');
+      await confirmRisky(
+        ctx,
+        `POST /v0/management/quota/clear for key '${key}'${quota ? ` (quota '${quota}')` : ''}`
+      );
+      const payload = quota ? { key, quota } : { key };
+      return sendAndPrint(ctx, 'POST', '/v0/management/quota/clear', JSON.stringify(payload));
+    }
+    case 'recompute': {
+      const key = requireArg(ctx, id, 'plexuscli quotas recompute <key> --quota <name>');
+      const quota = ctx.args.flags.get('quota');
+      if (!quota) {
+        throw ctx.createError(
+          'Missing required --quota <name>. Usage: plexuscli quotas recompute <key> --quota <name>',
+          2
+        );
+      }
+      return sendAndPrint(
+        ctx,
+        'POST',
+        '/v0/management/quota/recompute',
+        JSON.stringify({ key, quota })
+      );
+    }
+    default:
+      throw ctx.createError(
+        'Usage: plexuscli quotas <list|get|put|create|update|delete|status|clear|recompute> [id]',
+        2
+      );
+  }
+}
+
+async function handleUsage(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  const query = buildQuery(ctx.args.params, {
+    limit: ctx.args.flags.get('limit'),
+    offset: ctx.args.flags.get('offset'),
+    provider: ctx.args.flags.get('provider'),
+    incomingModelAlias: ctx.args.flags.get('model'),
+    apiKey: ctx.args.flags.get('key'),
+  });
+  switch (action) {
+    case 'list':
+      return fetchPaginated(ctx, '/v0/management/usage', query);
+    case 'summary':
+      return sendAndPrint(ctx, 'GET', appendQuery('/v0/management/usage/summary', query));
+    case 'delete': {
+      const requestId = requireArg(ctx, id, 'plexuscli usage delete <requestId>');
+      await confirmRisky(ctx, `DELETE /v0/management/usage/${requestId}`);
+      return sendAndPrint(ctx, 'DELETE', `/v0/management/usage/${encodeURIComponent(requestId)}`);
+    }
+    default:
+      throw ctx.createError('Usage: plexuscli usage <list|summary|delete> [requestId]', 2);
+  }
+}
+
+async function handleErrors(ctx: CommandContext, action?: string): Promise<number> {
+  if (action !== 'list') {
+    throw ctx.createError('Usage: plexuscli errors list [--limit N] [--offset N] [--all]', 2);
+  }
+  const query = buildQuery(ctx.args.params, {
+    limit: ctx.args.flags.get('limit'),
+    offset: ctx.args.flags.get('offset'),
+  });
+  return fetchPaginated(ctx, '/v0/management/errors', query);
+}
+
+async function handleDebug(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  switch (action) {
+    case 'state':
+      return sendAndPrint(ctx, 'GET', '/v0/management/debug');
+    case 'on':
+      return sendAndPrint(ctx, 'PATCH', '/v0/management/debug', JSON.stringify({ enabled: true }));
+    case 'off':
+      return sendAndPrint(ctx, 'PATCH', '/v0/management/debug', JSON.stringify({ enabled: false }));
+    case 'update': {
+      const body = await ctx.readBody(true);
+      return sendAndPrint(ctx, 'PATCH', '/v0/management/debug', body);
+    }
+    case 'logs': {
+      const query = buildQuery(ctx.args.params, {
+        limit: ctx.args.flags.get('limit'),
+        offset: ctx.args.flags.get('offset'),
+      });
+      return fetchPaginated(ctx, '/v0/management/debug/logs', query);
+    }
+    case 'get': {
+      const requestId = requireArg(ctx, id, 'plexuscli debug get <requestId>');
+      return sendAndPrint(ctx, 'GET', `/v0/management/debug/logs/${encodeURIComponent(requestId)}`);
+    }
+    case 'delete': {
+      const requestId = requireArg(ctx, id, 'plexuscli debug delete <requestId>');
+      await confirmRisky(ctx, `DELETE /v0/management/debug/logs/${requestId}`);
+      return sendAndPrint(
+        ctx,
+        'DELETE',
+        `/v0/management/debug/logs/${encodeURIComponent(requestId)}`
+      );
+    }
+    case 'clear': {
+      await confirmRisky(ctx, 'DELETE /v0/management/debug/logs (all debug logs)');
+      return sendAndPrint(ctx, 'DELETE', '/v0/management/debug/logs');
+    }
+    default:
+      throw ctx.createError(
+        'Usage: plexuscli debug <state|on|off|update|logs|get|delete|clear> [requestId]',
+        2
+      );
+  }
+}
+
+async function handleLogs(ctx: CommandContext, action?: string, arg?: string): Promise<number> {
+  switch (action) {
+    case 'recent': {
+      const level = ctx.args.flags.get('level');
+      const query = buildQuery(ctx.args.params, {
+        limit: ctx.args.flags.get('limit'),
+        offset: ctx.args.flags.get('offset'),
+      });
+      return fetchPaginated(
+        ctx,
+        '/v0/system/logs/recent',
+        query,
+        level ? (payload) => filterLogsByLevel(payload, level) : undefined
+      );
+    }
+    case 'tail':
+      return streamLogs(ctx);
+    case 'level': {
+      if (!arg) {
+        return sendAndPrint(ctx, 'GET', '/v0/management/logging/level');
+      }
+      if (arg === 'reset') {
+        await confirmRisky(ctx, 'DELETE /v0/management/logging/level');
+        return sendAndPrint(ctx, 'DELETE', '/v0/management/logging/level');
+      }
+      return sendAndPrint(
+        ctx,
+        'PUT',
+        '/v0/management/logging/level',
+        JSON.stringify({ level: arg })
+      );
+    }
+    default:
+      throw ctx.createError('Usage: plexuscli logs <recent|tail|level> [level|reset]', 2);
+  }
+}
+
+async function handleCooldowns(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  switch (action) {
+    case 'list':
+      return sendAndPrint(ctx, 'GET', '/v0/management/cooldowns');
+    case 'clear': {
+      const provider = id ?? ctx.args.flags.get('provider');
+      const model = ctx.args.flags.get('model');
+      const target = provider
+        ? `DELETE /v0/management/cooldowns/${provider}${model ? `?model=${model}` : ''}`
+        : 'DELETE /v0/management/cooldowns (all cooldowns)';
+      await confirmRisky(ctx, target);
+      if (!provider) {
+        return sendAndPrint(ctx, 'DELETE', '/v0/management/cooldowns');
+      }
+      const query = buildQuery(ctx.args.params, { model });
+      return sendAndPrint(
+        ctx,
+        'DELETE',
+        appendQuery(`/v0/management/cooldowns/${encodePathPreservingSlashes(provider)}`, query)
+      );
+    }
+    default:
+      throw ctx.createError('Usage: plexuscli cooldowns <list|clear> [provider] [--model M]', 2);
+  }
+}
+
+async function handleMcpServers(
+  ctx: CommandContext,
+  action?: string,
+  id?: string
+): Promise<number> {
+  switch (action) {
+    case 'list':
+      return sendAndPrint(ctx, 'GET', '/v0/management/mcp-servers');
+    case 'get': {
+      const name = requireArg(ctx, id, 'plexuscli mcp-servers get <id>');
+      return sendAndPrint(ctx, 'GET', `/v0/management/mcp-servers/${encodeURIComponent(name)}`);
+    }
+    case 'put':
+    case 'create': {
+      const name = requireArg(ctx, id, `plexuscli mcp-servers ${action} <id> --body '{...}'`);
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PUT',
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}`,
+        body
+      );
+    }
+    case 'update': {
+      const name = requireArg(ctx, id, "plexuscli mcp-servers update <id> --body '{...}'");
+      const body = await ctx.readBody(true);
+      return sendAndPrint(
+        ctx,
+        'PATCH',
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}?merge=deep`,
+        body
+      );
+    }
+    case 'delete': {
+      const name = requireArg(ctx, id, 'plexuscli mcp-servers delete <id>');
+      await confirmRisky(ctx, `DELETE /v0/management/mcp-servers/${name}`);
+      return sendAndPrint(ctx, 'DELETE', `/v0/management/mcp-servers/${encodeURIComponent(name)}`);
+    }
+    case 'status': {
+      const name = requireArg(ctx, id, 'plexuscli mcp-servers status <id>');
+      return sendAndPrint(
+        ctx,
+        'GET',
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}/status`
+      );
+    }
+    case 'logs': {
+      const name = requireArg(ctx, id, 'plexuscli mcp-servers logs <id>');
+      return sendAndPrint(
+        ctx,
+        'GET',
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}/process-logs`
+      );
+    }
+    case 'tools': {
+      const name = requireArg(ctx, id, 'plexuscli mcp-servers tools <id>');
+      return sendAndPrint(
+        ctx,
+        'GET',
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}/tools`
+      );
+    }
+    case 'start':
+    case 'stop':
+    case 'restart': {
+      const name = requireArg(ctx, id, `plexuscli mcp-servers ${action} <id>`);
+      if (action !== 'start') {
+        await confirmRisky(ctx, `POST /v0/management/mcp-servers/${name}/${action}`);
+      }
+      return sendAndPrint(
+        ctx,
+        'POST',
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}/${action}`
+      );
+    }
+    default:
+      throw ctx.createError(
+        'Usage: plexuscli mcp-servers <list|get|put|create|update|delete|status|start|stop|restart|logs|tools> [id]',
+        2
+      );
+  }
+}
+
+async function handleSettings(
+  ctx: CommandContext,
+  action?: string,
+  category?: string
+): Promise<number> {
+  if (action !== 'get') {
+    throw ctx.createError('Usage: plexuscli settings get [category]', 2);
+  }
+  if (!category || category === 'all') {
+    const entries = await Promise.all(
+      Object.entries(SETTINGS_CATEGORIES).map(async ([key, path]) => {
+        const result = await requestJson(ctx, 'GET', path);
+        return [key, result.data] as const;
+      })
+    );
+    ctx.runtime.stdout(formatOutput(Object.fromEntries(entries), ctx.output));
+    return 0;
+  }
+
+  const route =
+    SETTINGS_CATEGORIES[category as keyof typeof SETTINGS_CATEGORIES] ??
+    EXTRA_SETTINGS_CATEGORIES[category];
+  if (!route) {
+    const valid = [
+      'all',
+      ...Object.keys(SETTINGS_CATEGORIES),
+      ...Object.keys(EXTRA_SETTINGS_CATEGORIES),
+    ].join(', ');
+    throw ctx.createError(`Unknown settings category '${category}'. Valid: ${valid}`, 2);
+  }
+  return sendAndPrint(ctx, 'GET', route);
+}
+
+const ALLOWED_FLAGS_BY_COMMAND: Record<string, readonly string[]> = {
+  'usage:list': ['limit', 'offset', 'provider', 'model', 'key'],
+  'usage:summary': ['limit', 'offset', 'provider', 'model', 'key'],
+  'errors:list': ['limit', 'offset'],
+  'debug:logs': ['limit', 'offset'],
+  'logs:recent': ['limit', 'offset', 'level'],
+  'quotas:clear': ['quota'],
+  'quotas:recompute': ['quota'],
+  'cooldowns:clear': ['provider', 'model'],
+};
+
+function assertAllowedFlags(ctx: CommandContext, resource: string, action?: string): void {
+  if (ctx.args.flags.size === 0) return;
+  const key = action ? `${resource}:${action}` : resource;
+  const allowed = new Set(ALLOWED_FLAGS_BY_COMMAND[key] ?? []);
+  for (const flag of ctx.args.flags.keys()) {
+    if (!allowed.has(flag)) {
+      const label = action ? `${resource} ${action}` : resource;
+      throw ctx.createError(`Option --${flag} is not supported for '${label}'`, 2);
+    }
+  }
+}
+
+export async function runResourceCommand(ctx: CommandContext): Promise<number> {
+  const [resource, action, target] = ctx.args.positionals;
+  if (resource) {
+    assertAllowedFlags(ctx, resource, action);
+  }
+  switch (resource) {
+    case 'status':
+      return handleStatus(ctx);
+    case 'providers':
+      return handleProviders(ctx, action, target);
+    case 'aliases':
+      return handleAliases(ctx, action, target);
+    case 'keys':
+      return handleKeys(ctx, action, target);
+    case 'quotas':
+      return handleQuotas(ctx, action, target);
+    case 'usage':
+      return handleUsage(ctx, action, target);
+    case 'errors':
+      return handleErrors(ctx, action);
+    case 'debug':
+      return handleDebug(ctx, action, target);
+    case 'logs':
+      return handleLogs(ctx, action, target);
+    case 'cooldowns':
+      return handleCooldowns(ctx, action, target);
+    case 'mcp-servers':
+      return handleMcpServers(ctx, action, target);
+    case 'settings':
+      return handleSettings(ctx, action, target);
+    default:
+      throw ctx.createError(`Unknown command: ${resource}`, 2);
+  }
+}

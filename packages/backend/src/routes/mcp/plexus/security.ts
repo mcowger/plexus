@@ -1,4 +1,4 @@
-import { McpToolError, type ToolInput } from './types';
+import { McpToolError, type PlexusToolName, type ToolInput } from './types';
 
 export const DESTRUCTIVE_OPERATIONS = new Set([
   'delete',
@@ -8,6 +8,7 @@ export const DESTRUCTIVE_OPERATIONS = new Set([
   'quota_clear',
   'delete_log',
   'delete_all_logs',
+  'reset_logs',
   'disable',
   'restore',
   'restart',
@@ -16,6 +17,13 @@ export const DESTRUCTIVE_OPERATIONS = new Set([
   'import',
   'overwrite',
 ]);
+
+export function isDestructiveOperation(toolName: PlexusToolName, operation: string): boolean {
+  if (operation === 'restart') {
+    return toolName === 'plexus_operations';
+  }
+  return DESTRUCTIVE_OPERATIONS.has(operation);
+}
 
 export function requireDestructiveAck(input: ToolInput) {
   if (input.destructive !== 'acknowledged') {

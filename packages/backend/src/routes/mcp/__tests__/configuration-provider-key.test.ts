@@ -159,4 +159,104 @@ describe('Plexus management MCP routes - configuration, provider, and key', () =
     const getBody = fixture.parseJsonRpcResponse(getResponse);
     expect(JSON.parse(getBody.result.content[0].text).data.beta).toBe(true);
   });
+
+  test('supports plexus_provider fetch_models by id and by ad-hoc url', async () => {
+    const byIdResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name: 'plexus_provider',
+          arguments: { operation: 'fetch_models', id: 'openrouter' },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const byIdBody = JSON.parse(fixture.parseJsonRpcResponse(byIdResponse).result.content[0].text);
+    expect(byIdBody.ok).toBe(true);
+    expect(byIdBody.data).toEqual({ data: [{ id: 'openrouter/model-1' }] });
+    expect(fixture.fastify.inject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        url: '/v0/management/providers/fetch-models',
+        payload: { provider: 'openrouter' },
+      })
+    );
+
+    const byUrlResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 2,
+        params: {
+          name: 'plexus_provider',
+          arguments: {
+            operation: 'fetch_models',
+            body: { url: 'https://api.example.com/v1/models', apiKey: 'sk-test' },
+          },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const byUrlBody = JSON.parse(
+      fixture.parseJsonRpcResponse(byUrlResponse).result.content[0].text
+    );
+    expect(byUrlBody.ok).toBe(true);
+    expect(byUrlBody.data).toEqual({ data: [{ id: 'adhoc-model-1' }] });
+    expect(fixture.fastify.inject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        url: '/v0/management/providers/fetch-models',
+        payload: { url: 'https://api.example.com/v1/models', apiKey: 'sk-test' },
+      })
+    );
+  });
+
+  test('plexus_settings accepts exploration_rate alias and lists valid categories on 404', async () => {
+    const aliasResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 1,
+        params: {
+          name: 'plexus_settings',
+          arguments: { operation: 'get', category: 'exploration_rate' },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const aliasBody = JSON.parse(
+      fixture.parseJsonRpcResponse(aliasResponse).result.content[0].text
+    );
+
+    expect(aliasBody.ok).toBe(true);
+    expect(aliasBody.data).toMatchObject({
+      performanceExplorationRate: 0.05,
+      latencyExplorationRate: 0.05,
+      e2ePerformanceExplorationRate: 0.05,
+    });
+    expect(fixture.fastify.inject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'GET',
+        url: '/v0/management/config/exploration-rate',
+      })
+    );
+
+    const unknownResponse = await fixture.postPlexusMcp(
+      {
+        method: 'tools/call',
+        id: 2,
+        params: {
+          name: 'plexus_settings',
+          arguments: { operation: 'get', category: 'nonexistent' },
+        },
+      },
+      fixture.adminHeaders()
+    );
+    const unknownRpc = fixture.parseJsonRpcResponse(unknownResponse);
+    const unknownBody = JSON.parse(unknownRpc.result.content[0].text);
+
+    expect(unknownRpc.result.isError).toBe(true);
+    expect(unknownBody.error.code).toBe(404);
+    expect(unknownBody.error.message).toContain('Valid categories:');
+    expect(unknownBody.error.message).toContain('exploration (or exploration_rate)');
+  });
 });
