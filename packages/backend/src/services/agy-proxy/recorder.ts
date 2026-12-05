@@ -6,6 +6,7 @@
 import type { PassThrough } from 'node:stream';
 
 import type { UsageRecord } from '../../types/usage';
+import { calculateCosts } from '../../utils/calculate-costs';
 import { sanitizeHeaders } from '../../utils/sanitize-headers';
 import { DEFAULT_STALL_CONFIG } from '../../utils/stall';
 import { normalizeGeminiUsage } from '../../utils/usage-normalizer';
@@ -27,6 +28,7 @@ import {
 import {
   AGY_API_KEY_LABEL,
   AGY_PROVIDER_SLUG,
+  type AgyPricingRule,
   type BeginRecording,
   type ProxiedRequestInfo,
   type RequestRecording,
@@ -97,7 +99,8 @@ class AgyInferenceRecording implements RequestRecording {
 
   constructor(
     private readonly usageStorage: UsageStorageService,
-    info: ProxiedRequestInfo
+    info: ProxiedRequestInfo,
+    private readonly getPricingRules: () => Promise<AgyPricingRule[]>
   ) {
     this.path = info.path;
     this.headers = info.headers;
@@ -286,7 +289,7 @@ class AgyInferenceRecording implements RequestRecording {
       });
     }
 
-    this.applyZeroCosts();
+    await this.applyCosts();
     this.record.durationMs = Date.now() - this.startTime;
     this.record.responseStatus = status < 400 ? 'success' : `HTTP ${status}`;
     applyByteStats(this.record, this.stall);
@@ -346,7 +349,7 @@ class AgyInferenceRecording implements RequestRecording {
     this.debugManager.addRawResponse(this.requestId, truncated ? { ...wire, truncated } : wire);
   }
 
-  /** Cloud Code inference is not billed through Plexus pricing, so costs are recorded as zero. */
+  /** Failed or cancelled requests carry no usage, so costs are recorded as zero. */
   private applyZeroCosts(): void {
     Object.assign(this.record, {
       costInput: 0,
@@ -357,15 +360,43 @@ class AgyInferenceRecording implements RequestRecording {
       costSource: 'default',
     });
   }
+
+  /** Prices usage with the first rule matching the requested model; no match leaves zero costs. */
+  private async applyCosts(): Promise<void> {
+    this.applyZeroCosts();
+    const model = this.record.selectedModelName;
+    if (!model) return;
+    const rules = await this.getPricingRules();
+    const rule = rules.find((r) => new RegExp(r.pattern).test(model));
+    if (!rule) return;
+    // Gemini reports thinking tokens separately from candidates; they bill at the output rate.
+    const billable = {
+      ...this.record,
+      tokensOutput: (this.record.tokensOutput ?? 0) + (this.record.tokensReasoning ?? 0),
+    };
+    calculateCosts(billable, rule.pricing);
+    Object.assign(this.record, {
+      costInput: billable.costInput,
+      costOutput: billable.costOutput,
+      costCached: billable.costCached,
+      costCacheWrite: billable.costCacheWrite,
+      costTotal: billable.costTotal,
+      costSource: billable.costSource,
+      costMetadata: billable.costMetadata,
+    });
+  }
 }
 
 /**
  * Creates the recorder the proxy calls per tunneled request. Returns null for anything other than
  * Cloud Code inference, so those requests are forwarded without recording.
  */
-export function createInferenceRecorder(usageStorage: UsageStorageService): BeginRecording {
+export function createInferenceRecorder(
+  usageStorage: UsageStorageService,
+  getPricingRules: () => Promise<AgyPricingRule[]>
+): BeginRecording {
   return (info) => {
     if (!isInferenceRequest(info.host, info.method, info.path)) return null;
-    return new AgyInferenceRecording(usageStorage, info);
+    return new AgyInferenceRecording(usageStorage, info, getPricingRules);
   };
 }

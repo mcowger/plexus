@@ -15,6 +15,7 @@ properties:
       - port
       - passthroughEnabled
       - passthroughAllowedClients
+      - pricing
     properties:
       enabled:
         type: boolean
@@ -33,6 +34,24 @@ properties:
         items:
           type: string
         description: Client IP addresses or CIDR ranges allowed to use pass-through.
+      pricing:
+        type: array
+        description: >
+          Ordered pricing rules. The first rule whose `pattern` matches the
+          requested model name prices the request; no match records zero cost.
+        items:
+          type: object
+          required: [pattern, pricing]
+          properties:
+            pattern:
+              type: string
+              description: Regular expression tested against the requested model name.
+            pricing:
+              type: object
+              description: >
+                Same shape as model `pricing` config (`source` of `simple`,
+                `defined`, `openrouter`, or `per_request`). Reasoning tokens
+                bill at the output rate.
   running:
     type: boolean
     description: Whether the proxy listener is currently accepting connections.
