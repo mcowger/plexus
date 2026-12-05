@@ -241,6 +241,49 @@ export function ModelBehaviorsEditor({ editingAlias, setEditingAlias }: Props) {
 
             <div className="flex items-center justify-between py-1">
               <div>
+                <span className="font-body text-text text-[13px]">Auto-map Targets</span>
+                <p className="font-body text-text-muted mt-0.5 text-[11px]">
+                  Derive this alias&apos;s targets from every provider exposing the upstream model
+                  instead of listing them by hand.
+                </p>
+              </div>
+              <Switch
+                checked={editingAlias.auto_targets?.enabled ?? false}
+                onChange={(val) =>
+                  setEditingAlias({
+                    ...editingAlias,
+                    auto_targets: { ...editingAlias.auto_targets, enabled: val },
+                  })
+                }
+                size="sm"
+              />
+            </div>
+            {editingAlias.auto_targets?.enabled && (
+              <div className="pb-1">
+                <label className="font-body text-text-secondary mb-1 block text-[11px] font-medium">
+                  Upstream model id
+                </label>
+                <input
+                  type="text"
+                  aria-label="Auto-map upstream model id"
+                  className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border py-1 pr-2 pl-2 text-[12px] outline-none"
+                  placeholder="Defaults to this alias's target models, or the alias name"
+                  value={editingAlias.auto_targets.model ?? ''}
+                  onChange={(e) =>
+                    setEditingAlias({
+                      ...editingAlias,
+                      auto_targets: {
+                        ...editingAlias.auto_targets,
+                        enabled: true,
+                        model: e.target.value || undefined,
+                      },
+                    })
+                  }
+                />
+              </div>
+            )}
+            <div className="flex items-center justify-between py-1">
+              <div>
                 <span className="font-body text-text text-[13px]">
                   Synthetic Auto Mode Approval
                 </span>

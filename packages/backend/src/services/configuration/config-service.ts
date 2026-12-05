@@ -19,6 +19,7 @@ import type {
 } from '../../config';
 import { ConfigRepository, OAuthCredentialsData } from '../../db/config-repository';
 import { logger } from '../../utils/logger';
+import { applyAutoTargets } from '../models/auto-target-resolver';
 import { ModelAutosyncScheduler } from '../models/model-autosync-scheduler';
 import { QuotaScheduler } from '../quota/quota-scheduler';
 import { CooldownManager } from '../runtime/cooldown-manager';
@@ -548,6 +549,9 @@ export class ConfigService {
     );
     const models = await this.repo.getAllAliases();
     assertNoAliasRefCycles(models);
+    // Derived auto_targets groups are runtime-only: they are appended to the
+    // in-memory aliases here and never persisted back to the database.
+    const modelsWithAutoTargets = applyAutoTargets(models, providers);
     const keys = await this.repo.getAllKeys();
     const userQuotas = await this.repo.getAllUserQuotas();
     const mcpServers = await this.repo.getAllMcpServers();
@@ -572,7 +576,7 @@ export class ConfigService {
     this.cache = {
       ...flatSettings,
       providers,
-      models,
+      models: modelsWithAutoTargets,
       keys,
       failover,
       cooldown,

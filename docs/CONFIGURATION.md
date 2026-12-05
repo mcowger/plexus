@@ -701,6 +701,42 @@ This allows you to organise targets by preference. For example:
 
 If no groups are explicitly configured, all targets live in a single `default` group.
 
+### Auto Targets
+
+`auto_targets` derives an extra target group at config load time instead of making you maintain one by hand. When `auto_targets.enabled` is `true`, Plexus scans every enabled provider whose `models` map exposes the upstream model and adds a group for those targets. The derived group is appended **after** the alias's manual target groups, so manual targets are still tried first. It is built at load time and is never persisted as alias targets.
+
+| Field               | Description                                                                                           | Default                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `enabled`           | Turn derivation on                                                                                    | `false`                               |
+| `model`             | Upstream model id to look for                                                                         | manual target models, then alias slug |
+| `selector`          | Selector for the derived group (see [Selector Strategies](#selector-strategies))                      | `in_order`                            |
+| `group_name`        | Name of the derived group. On a collision, Plexus appends the first available suffix (`-2`, `-3`, …). | `auto`                                |
+| `providers`         | Optional allowlist of provider slugs                                                                  | all enabled                           |
+| `exclude_providers` | Optional denylist of provider slugs                                                                   | none                                  |
+
+When `model` is omitted, Plexus matches providers that expose any model listed in the manual targets. If the manual targets supply no model IDs, Plexus uses the alias slug. A provider named in `exclude_providers` is skipped even if it is also in `providers`.
+
+```json
+{
+  "slug": "fast-model",
+  "target_groups": [
+    {
+      "name": "subscription",
+      "selector": "in_order",
+      "targets": [{ "provider": "anthropic", "model": "claude-sonnet-4-6" }]
+    }
+  ],
+  "auto_targets": {
+    "enabled": true,
+    "group_name": "auto",
+    "selector": "cost",
+    "exclude_providers": ["local-llama"]
+  }
+}
+```
+
+`auto_targets` composes with provider-level `model_autosync`, which keeps each provider's `models` list current by discovering upstream models. A model that autosync adds to a provider joins the derived group on the next config reload, so newly discovered models become routable without editing the alias.
+
 ### Selector Strategies
 
 | Strategy           | Behavior                                                                                                                                                                  |
