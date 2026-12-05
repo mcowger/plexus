@@ -104,7 +104,7 @@ Field mapping for proxied inference:
 | `isStreamed`, `ttftMs`, `durationMs`                             | As the `/raw` route does today                                                                                                   |
 | `tokensInput`, `tokensOutput`, `tokensCached`, `tokensReasoning` | Last `usageMetadata`. `thoughtsTokenCount` maps to reasoning                                                                     |
 | `toolCallsCount`, `finishReason`                                 | `extractResponseMetadataFromReconstructed` on the reconstructed Gemini response                                                  |
-| Costs                                                            | Always 0                                                                                                                         |
+| Costs                                                            | First matching `pricing` rule (see below); 0 when none matches                                                                   |
 
 Usage, model, finish reason, and tool-call counts come from the reconstructed response: strip the `{response: …}` wrapper from each SSE event (after normalizing CRLF), then feed the inner object to the existing `DebugLoggingInspector` Gemini reconstruction (`reconstructGemini`). That reconstruction is stored as the trace's reconstructed response (text, thought parts, function calls).
 
@@ -124,6 +124,10 @@ The rest follows existing behavior:
 - Not applicable. Quotas, concurrency limits, retries, fallback, and translation.
 
 Memory use matches today's `/raw` route for streams: the recorder holds the response chunks for the wire capture, up to 10 MB. Compressed responses are buffered whole for decoding. No size cap can drop usage without telling anyone.
+
+### Pricing
+
+`PATCH /v0/management/agy-proxy` accepts `pricing`: an ordered list of `{ pattern, pricing }`. `pattern` is a regular expression tested against the requested model name; `pricing` is the same object model config uses (`simple`, `defined`, `openrouter`, `per_request`). The first match prices the request through `calculateCosts`. Reasoning tokens bill at the output rate. No match records zero cost with `costSource: default`. Defaults use OpenRouter list prices (`source: openrouter` with a `discount`) at the effective Google AI Pro rate, 95% off for every model (see the comment in `types.ts` for the derivation) for the `gemini-4-{neon,carbon}` families, the flash aliases, and `gemini-3.5-flash-lite`. A final `.*` rule prices every other model, `gemini-4-hydrogen` included, as `google/gemini-4-hydrogen`. OpenRouter prices come from the pricing cache; a slug missing from it records zero cost.
 
 ### Certificates
 

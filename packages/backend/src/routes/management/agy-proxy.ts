@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 
+import { PricingSchema } from '../../config';
 import { configSettingsStore, readAgyProxySettings } from '../../services/agy-proxy';
 import { parseClientRange } from '../../services/agy-proxy/relay';
 import {
@@ -12,6 +13,7 @@ import {
 import { logger } from '../../utils/logger';
 
 const MAX_ALLOWED_CLIENTS = 64;
+const MAX_PRICING_RULES = 64;
 
 const clientRangeSchema = z
   .string()
@@ -19,12 +21,28 @@ const clientRangeSchema = z
   .refine((value) => parseClientRange(value) !== null, 'Expected an IP address or CIDR range')
   .refine((value) => parseClientRange(value)?.prefix !== 0, 'A /0 range would allow every client');
 
+const pricingRuleSchema = z.strictObject({
+  pattern: z
+    .string()
+    .min(1)
+    .refine((value) => {
+      try {
+        new RegExp(value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'Expected a valid regular expression'),
+  pricing: PricingSchema,
+});
+
 const patchSchema = z.strictObject({
   enabled: z.boolean().optional(),
   host: z.string().trim().min(1).optional(),
   port: z.number().int().min(1).max(65535).optional(),
   passthroughEnabled: z.boolean().optional(),
   passthroughAllowedClients: z.array(clientRangeSchema).max(MAX_ALLOWED_CLIENTS).optional(),
+  pricing: z.array(pricingRuleSchema).max(MAX_PRICING_RULES).optional(),
 });
 
 interface AgyProxyStatus {
@@ -68,6 +86,7 @@ function settingEntries(settings: AgyProxySettings): [string, unknown][] {
     [AGY_SETTING_KEYS.port, settings.port],
     [AGY_SETTING_KEYS.passthroughEnabled, settings.passthroughEnabled],
     [AGY_SETTING_KEYS.passthroughAllowedClients, settings.passthroughAllowedClients],
+    [AGY_SETTING_KEYS.pricing, settings.pricing],
   ];
 }
 
@@ -153,6 +172,7 @@ export async function registerAgyProxyRoutes(
       passthroughEnabled: patch.passthroughEnabled ?? previous.passthroughEnabled,
       passthroughAllowedClients:
         patch.passthroughAllowedClients ?? previous.passthroughAllowedClients,
+      pricing: patch.pricing ?? previous.pricing,
     };
 
     if (next.passthroughEnabled && next.passthroughAllowedClients.length === 0) {

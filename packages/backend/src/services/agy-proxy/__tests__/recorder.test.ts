@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, mock, spyOn } f
 
 import type { UsageRecord } from '../../../types/usage';
 import { DebugManager } from '../../observability/debug-manager';
+import { PricingManager } from '../../observability/pricing-manager';
 import { UsageStorageService } from '../../observability/usage-storage';
 import { createInferenceRecorder } from '../recorder';
-import type { ProxiedRequestInfo, RequestRecording } from '../types';
+import type { AgyPricingRule, ProxiedRequestInfo, RequestRecording } from '../types';
 
 const HOST = 'daily-cloudcode-pa.googleapis.com';
 const STREAM_PATH = '/v1internal:streamGenerateContent?alt=sse';
@@ -86,12 +87,14 @@ function splitBytes(text: string, size: number): Uint8Array[] {
   return chunks;
 }
 
+let pricingRules: AgyPricingRule[] = [];
+
 function startRecording(
   storage: UsageStorageService,
   path: string,
   headers: Record<string, string> = {}
 ): RequestRecording {
-  const recording = createInferenceRecorder(storage)(info(path, headers));
+  const recording = createInferenceRecorder(storage, async () => pricingRules)(info(path, headers));
   if (!recording) throw new Error('expected a recording for inference traffic');
   return recording;
 }
@@ -105,6 +108,7 @@ describe('createInferenceRecorder', () => {
   let saveDebugLog: Mock<UsageStorageService['saveDebugLog']>;
 
   beforeEach(() => {
+    pricingRules = [];
     storage = new UsageStorageService();
     emitStartedAsync = spyOn(storage, 'emitStartedAsync').mockImplementation(() => {});
     spyOn(storage, 'emitUpdatedAsync').mockImplementation(() => {});
@@ -131,6 +135,56 @@ describe('createInferenceRecorder', () => {
     expect(saveDebugLog).toHaveBeenCalledTimes(1);
     return saveDebugLog.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
   }
+
+  it('prices usage with the first matching rule, billing reasoning tokens as output', async () => {
+    pricingRules = [
+      { pattern: '^other-model', pricing: { source: 'simple', input: 999, output: 999 } },
+      {
+        pattern: '^gemini-3\\.5-flash',
+        pricing: { source: 'simple', input: 10, output: 20, cached: 1 },
+      },
+      { pattern: '.*', pricing: { source: 'simple', input: 999, output: 999 } },
+    ];
+    const recording = startRecording(storage, STREAM_PATH);
+    recording.onRequestBody(enc.encode(requestText));
+    recording.onResponseHead(200, new Headers({ 'content-type': 'text/event-stream' }));
+    for (const chunk of splitBytes(sseWire, 37)) recording.onResponseChunk(chunk);
+    await recording.finish();
+
+    const record = savedRecord();
+    // 80 input @10, 20 cached @1, (5 output + 7 reasoning) @20, per 1M tokens.
+    expect(record.costInput).toBeCloseTo(0.0008, 10);
+    expect(record.costCached).toBeCloseTo(0.00002, 10);
+    expect(record.costOutput).toBeCloseTo(0.00024, 10);
+    expect(record.costTotal).toBeCloseTo(0.00106, 10);
+    expect(record.costSource).toBe('simple');
+    expect(record.tokensOutput).toBe(5);
+  });
+
+  it('prices with OpenRouter rates less the rule discount', async () => {
+    const getPricing = spyOn(PricingManager.getInstance(), 'getPricing').mockImplementation(
+      (slug: string) =>
+        slug === 'google/test-model'
+          ? ({ prompt: '0.00001', completion: '0.00002', input_cache_read: '0.000001' } as never)
+          : undefined
+    );
+    pricingRules = [
+      {
+        pattern: '^gemini-3\\.5-flash',
+        pricing: { source: 'openrouter', slug: 'google/test-model', discount: 0.5 },
+      },
+    ];
+    const recording = startRecording(storage, STREAM_PATH);
+    recording.onRequestBody(enc.encode(requestText));
+    recording.onResponseHead(200, new Headers({ 'content-type': 'text/event-stream' }));
+    for (const chunk of splitBytes(sseWire, 37)) recording.onResponseChunk(chunk);
+    await recording.finish();
+
+    const record = savedRecord();
+    expect(getPricing).toHaveBeenCalledWith('google/test-model');
+    expect(record.costSource).toBe('openrouter');
+    expect(record.costTotal).toBeCloseTo(0.00106 / 2, 10);
+  });
 
   it('records a streamed SSE response with usage, model, and zero costs', async () => {
     const recording = startRecording(storage, STREAM_PATH);
@@ -236,7 +290,7 @@ describe('createInferenceRecorder', () => {
   });
 
   it('returns null for non-inference traffic so it is forwarded unrecorded', () => {
-    const begin = createInferenceRecorder(storage);
+    const begin = createInferenceRecorder(storage, async () => []);
     expect(begin(info('/v1internal:loadCodeAssist'))).toBeNull();
     expect(begin({ ...info(STREAM_PATH), method: 'GET' })).toBeNull();
     expect(emitStartedAsync).not.toHaveBeenCalled();

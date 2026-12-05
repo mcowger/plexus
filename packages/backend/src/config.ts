@@ -53,7 +53,7 @@ const PricingRangeSchema = z.object({
   cache_write_per_m: z.number().min(0).optional(),
 });
 
-const PricingSchema = z.discriminatedUnion('source', [
+export const PricingSchema = z.discriminatedUnion('source', [
   z.object({
     source: z.literal('openrouter'),
     slug: z.string(),
@@ -75,6 +75,7 @@ const PricingSchema = z.discriminatedUnion('source', [
     amount: z.number().min(0),
   }),
 ]);
+export type Pricing = z.infer<typeof PricingSchema>;
 
 // ─── Adapter Config ─────────────────────────────────────────────────
 // Adapters are configured as an array of { name, options } entries.

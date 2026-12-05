@@ -10369,6 +10369,28 @@
                       "description": "A client IP address or CIDR range, IPv4 or IPv6. A /0 range is rejected."
                     },
                     "description": "Clients allowed to use pass-through. Empty means nobody."
+                  },
+                  "pricing": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "description": "Replaces the ordered pricing rules. The first rule whose `pattern` matches the requested model name prices the request.\n",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "pattern",
+                        "pricing"
+                      ],
+                      "properties": {
+                        "pattern": {
+                          "type": "string",
+                          "description": "Regular expression tested against the requested model name."
+                        },
+                        "pricing": {
+                          "type": "object",
+                          "description": "Same shape as model `pricing` config (`simple`, `defined`, `openrouter`, or `per_request`).\n"
+                        }
+                      }
+                    }
                   }
                 }
               },
@@ -11807,7 +11829,8 @@
               "host",
               "port",
               "passthroughEnabled",
-              "passthroughAllowedClients"
+              "passthroughAllowedClients",
+              "pricing"
             ],
             "properties": {
               "enabled": {
@@ -11832,6 +11855,27 @@
                   "type": "string"
                 },
                 "description": "Client IP addresses or CIDR ranges allowed to use pass-through."
+              },
+              "pricing": {
+                "type": "array",
+                "description": "Ordered pricing rules. The first rule whose `pattern` matches the requested model name prices the request; no match records zero cost.\n",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "pattern",
+                    "pricing"
+                  ],
+                  "properties": {
+                    "pattern": {
+                      "type": "string",
+                      "description": "Regular expression tested against the requested model name."
+                    },
+                    "pricing": {
+                      "type": "object",
+                      "description": "Same shape as model `pricing` config (`source` of `simple`, `defined`, `openrouter`, or `per_request`). Reasoning tokens bill at the output rate.\n"
+                    }
+                  }
+                }
               }
             }
           },
