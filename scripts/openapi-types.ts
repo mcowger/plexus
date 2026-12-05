@@ -2432,6 +2432,142 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v0/management/mcp-servers/{serverName}/tools': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Registered MCP server name. */
+        serverName: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * List tools exposed by an MCP server (admin only)
+     * @description Connects to the upstream MCP server and returns the tools it advertises.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    get: operations['getV0ManagementMcpServersByServerNameTools'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v0/management/mcp-sets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List MCP server sets (admin only)
+     * @description Returns a map of all MCP server sets keyed by set name. A set combines tools
+     *     from several configured MCP servers into one endpoint.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    get: operations['getV0ManagementMcpsets'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v0/management/mcp-sets/{name}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description MCP set name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Get an MCP server set by name (admin only)
+     * @description Returns a single MCP server set.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    get: operations['getV0ManagementMcpsetsByName'];
+    /**
+     * Create or replace an MCP server set (admin only)
+     * @description Creates or replaces an MCP server set. Every member must reference an
+     *     existing MCP server.
+     *
+     *     ## Name constraints
+     *
+     *     - Must be a non-reserved slug: lowercase letters, numbers, hyphens, and
+     *       underscores, 2–63 characters.
+     *     - Must not be the name of a configured MCP server (409).
+     *
+     *     ## Create-only mode (`?create=true`)
+     *
+     *     With `create=true`, the request fails with 409 if a set with this name
+     *     already exists instead of replacing it.
+     *
+     *     ## Members
+     *
+     *     - Each MCP server may appear at most once in `members`.
+     *     - Tool prefixes must not be ambiguous with one another.
+     *
+     *     Saving a set closes any open sessions for that set so the next request
+     *     uses the new configuration.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    put: operations['putV0ManagementMcpsetsByName'];
+    post?: never;
+    /**
+     * Delete an MCP server set (admin only)
+     * @description Removes an MCP server set and closes its open sessions. The member MCP
+     *     servers are not affected.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    delete: operations['deleteV0ManagementMcpsetsByName'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v0/management/mcp-sets/{name}/tools': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description MCP set name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    /**
+     * Preview the tools exported by an MCP server set (admin only)
+     * @description Connects to each member server and returns the tools the set would export,
+     *     using each member's prefix and tool allowlist.
+     *
+     *     Members that cannot be reached are listed in `errors` rather than failing
+     *     the whole request. Allowlist entries that no longer exist upstream are
+     *     listed in `stale_allowlist`.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    get: operations['getV0ManagementMcpsetsByNameTools'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v0/management/quota-checker-types': {
     parameters: {
       query?: never;
@@ -4307,7 +4443,7 @@ export interface paths {
     put?: never;
     /**
      * Gracefully restart the process (admin only)
-     * @description Initiates a graceful shutdown and exits with status 0.
+     * @description Drains in-flight requests, then exits with status 1.
      *
      *     ## Process manager assumption
      *
@@ -4317,19 +4453,109 @@ export interface paths {
      *
      *     ## Behaviour
      *
-     *     - `SIGTERM` is sent to initiate graceful shutdown
-     *     - Fastify stops accepting new connections
-     *     - In-flight requests are allowed to complete
-     *     - Server exits with code 0
+     *     - Plexus stops accepting new connections
+     *     - Requests arriving on open connections receive `503` with `Retry-After`
+     *     - In-flight requests are allowed to complete for up to
+     *       `SHUTDOWN_DRAIN_TIMEOUT_MS` (default 30 seconds); remaining
+     *       connections are then closed
+     *     - Server exits with code 1
      *
-     *     ## Alternative
+     *     ## Forced restart
      *
-     *     For non-graceful restart, the process manager may be configured to
-     *     send `SIGKILL` after a timeout.
+     *     Send `{ "force": true }` to skip the drain: every connection, including
+     *     in-flight streams, is closed immediately. Sending `SIGTERM` to the
+     *     process has the same effect.
+     *
+     *     Once a restart or drain is under way, Plexus no longer accepts
+     *     connections, so a later `{ "force": true }` request cannot reach it.
+     *     Send `SIGTERM` or `SIGINT` to cut a running drain short.
      *
      *     **Admin only** — limited principals receive 403.
      */
     post: operations['postV0ManagementRestart'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v0/management/agy-proxy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get Antigravity proxy status (admin only)
+     * @description Returns the persisted proxy settings, whether the listener is currently
+     *     running, and public metadata for the proxy certificate authority (CA).
+     *     The CA private key is never returned.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    get: operations['getV0ManagementAgyProxy'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update Antigravity proxy settings (admin only)
+     * @description Applies a partial update to the proxy settings. The listener is started,
+     *     stopped, or restarted to match the new settings. Settings are persisted only
+     *     when the listener change succeeds. If it fails, the previous listener is restored.
+     *     Pass-through changes apply to a running listener in place, and open relays
+     *     whose client no longer has access are closed.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    patch: operations['patchV0ManagementAgyProxy'];
+    trace?: never;
+  };
+  '/v0/management/agy-proxy/ca.pem': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download the proxy CA certificate (admin only)
+     * @description Returns the public certificate of the proxy certificate authority as PEM,
+     *     served as an attachment named `plexus-ca.pem`. Clients must trust this CA
+     *     for HTTPS traffic to the proxy to be accepted. The private key is never returned.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    get: operations['getV0ManagementAgyProxyCaPem'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v0/management/agy-proxy/ca/rotate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rotate the proxy CA (admin only)
+     * @description Generates a new certificate authority and replaces all per-host certificates
+     *     issued by the previous CA. Every client must trust the new CA
+     *     (`/v0/management/agy-proxy/ca.pem`) before traffic through the proxy will
+     *     succeed again.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    post: operations['postV0ManagementAgyProxyCaRotate'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4516,7 +4742,7 @@ export interface paths {
      *
      *     ```text
      *     event: progress
-     *     data: {"requestId":"550e8400-e29b-41d4-a716-446655440000","apiKey":"team-a","isStreamed":true,"bytesReceived":4096,"bytesPerSec":2048,"semanticBytesReceived":3900,"semanticBytesPerSec":1950,"state":"MONITORING","elapsedMs":2000}
+     *     data: {"requestId":"550e8400-e29b-41d4-a716-446655440000","apiKey":"team-a","isStreamed":true,"bytesReceived":4096,"bytesPerSec":2048,"semanticBytesReceived":3900,"semanticBytesPerSec":1950,"bytesPerToken":140,"bytesPerTokenSource":"default","state":"MONITORING","elapsedMs":2000}
      *     id: 1736942402000
      *
      *     ```
@@ -4997,6 +5223,36 @@ export interface components {
       /** @description Maximum number of web searches allowed per request. Only honoured when `target` is `"anthropic"` (maps to `max_uses` on the `web_search_20250305` tool entry). Ignored for all other targets. */
       max_uses?: number;
     };
+    /** @description Antigravity proxy settings, runtime state, and CA metadata. The CA private key is never included. */
+    AgyProxyStatus: {
+      settings: {
+        enabled: boolean;
+        /** @description Interface address the proxy listens on. */
+        host: string;
+        port: number;
+        /** @description Whether non-Google CONNECT targets are relayed for allowed clients. */
+        passthroughEnabled: boolean;
+        /** @description Client IP addresses or CIDR ranges allowed to use pass-through. */
+        passthroughAllowedClients: string[];
+        /** @description Ordered pricing rules. The first rule whose `pattern` matches the requested model name prices the request; no match records zero cost. */
+        pricing: {
+          /** @description Regular expression tested against the requested model name. */
+          pattern: string;
+          /** @description Same shape as model `pricing` config (`source` of `simple`, `defined`, `openrouter`, or `per_request`). Reasoning tokens bill at the output rate. */
+          pricing: Record<string, never>;
+        }[];
+      };
+      /** @description Whether the proxy listener is currently accepting connections. */
+      running: boolean;
+      /** @description CA metadata, or null when no CA has been generated yet. */
+      ca: {
+        fingerprintSha256: string;
+        /** Format: date-time */
+        createdAt: string;
+        /** Format: date-time */
+        expiresAt: string;
+      } | null;
+    };
     /** @description Aggregated usage statistics over time windows. */
     UsageSummary: {
       /** @description Requested time range. Both series and stats use this range. */
@@ -5131,6 +5387,13 @@ export interface components {
       semanticBytesReceived: number;
       /** @description Current semantic-byte throughput in bytes per second, or null until measurable. */
       semanticBytesPerSec: number | null;
+      /** @description Effective wire/semantic bytes-per-token conversion ratio used for live TPS estimation. */
+      bytesPerToken: number;
+      /**
+       * @description Whether the bytes-per-token ratio was calibrated from recent `request_usage` logs or fell back to the static protocol default.
+       * @enum {string}
+       */
+      bytesPerTokenSource: 'calibrated' | 'default';
       /**
        * @description Current stream stall-monitoring state.
        * @enum {string}
@@ -5700,6 +5963,11 @@ export interface components {
         type: 'effort';
         values: string[];
       }[];
+      /** @description OpenRouter-style reasoning metadata derived from `reasoning_options`. Present only when at least one effort is supported. */
+      reasoning?: {
+        /** @description Effort levels using the OpenRouter vocabulary. `off` is reported as `none`; levels outside `minimal`, `low`, `medium`, `high`, `xhigh` and `max` are omitted. */
+        supported_efforts: string[];
+      };
       pi_options?: {
         /** @description For aliases that can route to Codex Responses, true only if every enabled failover target is a Codex target that explicitly supports effort updates via configuration_update. Mixed and unverified aliases report false. */
         supportsConfigurationUpdate?: boolean;
@@ -6049,6 +6317,11 @@ export interface components {
        * @default false
        */
       useClaudeMasking: boolean;
+      /**
+       * @description When true, Messages requests send the API key as `Authorization: Bearer` in addition to `x-api-key`, for gateways that read only Bearer auth (for example Kilo).
+       * @default false
+       */
+      messages_bearer_auth: boolean;
       /** @description Optional provider-level quota checker configuration. References a quota checker type from `GET /v0/management/quota-checker-types`. */
       quota_checker?: {
         [key: string]: unknown;
@@ -6646,6 +6919,49 @@ export interface components {
       /** Format: date-time */
       exitedAt: string | null;
     };
+    McpServerToolsResponse: {
+      tools: {
+        name: string;
+        title?: string;
+        description?: string;
+      }[];
+    };
+    McpServerSetConfig: {
+      /** @default true */
+      enabled: boolean;
+      description?: string;
+      /** @description MCP servers combined into this set. Each server may appear once. Prefixes must not be ambiguous with one another. */
+      members: {
+        /** @description Name of a configured MCP server. */
+        server: string;
+        /** @description Tool name prefix. Exported tool names are `<prefix>_<upstream name>`. Defaults to the server name with hyphens replaced by underscores. */
+        prefix?: string;
+        /** @description Upstream tool names exposed through the set. Omit to expose every tool from the server. */
+        tools?: string[];
+      }[];
+    };
+    McpSetToolsPreview: {
+      tools: {
+        /** @description Prefixed, client-visible tool name. */
+        name: string;
+        /** @description Member server that provides the tool. */
+        server: string;
+        /** @description Tool name on the upstream MCP server. */
+        upstream_name: string;
+        title?: string;
+        description?: string;
+      }[];
+      /** @description Members that could not be reached. */
+      errors: {
+        server: string;
+        error: string;
+      }[];
+      /** @description Allowlist entries that no longer exist upstream. */
+      stale_allowlist: {
+        server: string;
+        tools: string[];
+      }[];
+    };
     /**
      * @description Utilisation severity level for a quota meter.
      *     - **ok** — 0–75% utilisation. Healthy, plenty of quota remaining. - **warning** — 75–90% utilisation. Approaching exhaustion. - **critical** — 90–100% utilisation. Near exhaustion, take action soon. - **exhausted** — 100% utilisation. Quota fully consumed, requests will fail.
@@ -6843,6 +7159,10 @@ export interface components {
       ttftMs?: number | null;
       /** @description Output tokens per second (throughput). Calculated as `tokensOutput / (durationMs - ttftMs)` for streaming requests. Null for non-streaming or if calculation invalid. */
       tokensPerSec?: number | null;
+      /** @description Total raw wire bytes received/sent for the response. Null when not recorded or unavailable. */
+      responseBytes?: number | null;
+      /** @description Token-event response bytes excluding filtered protocol lifecycle frames. Null when not recorded or unavailable. */
+      semanticBytes?: number | null;
       /** @description Measured energy consumption in kilowatt-hours reported by the provider (if available). */
       kwhUsed?: number | null;
       /** @description Whether the response was streamed (SSE). */
@@ -10907,6 +11227,17 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description The name is already used by an MCP server set. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            error?: string;
+          };
+        };
+      };
     };
   };
   deleteV0ManagementMcpserversByserverName: {
@@ -10943,6 +11274,17 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description The server is a member of one or more MCP sets. Remove it from those sets before deleting it. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            error?: string;
+          };
+        };
       };
     };
   };
@@ -10993,6 +11335,17 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+      /** @description The name is already used by an MCP server set. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            error?: string;
+          };
+        };
       };
     };
   };
@@ -11555,6 +11908,295 @@ export interface operations {
       };
       /** @description MCP key not found. */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementMcpServersByServerNameTools: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Registered MCP server name. */
+        serverName: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Upstream tools. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['McpServerToolsResponse'];
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description MCP server not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The upstream MCP server could not be reached or failed to list tools. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            error?: string;
+          };
+        };
+      };
+    };
+  };
+  getV0ManagementMcpsets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Set map. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            [key: string]: components['schemas']['McpServerSetConfig'];
+          };
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementMcpsetsByName: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description MCP set name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description MCP server set configuration. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            name?: string;
+          } & components['schemas']['McpServerSetConfig'];
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description MCP set not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  putV0ManagementMcpsetsByName: {
+    parameters: {
+      query?: {
+        /** @description When `true`, return 409 if a set with this name already exists. */
+        create?: 'true';
+      };
+      header?: never;
+      path: {
+        /** @description MCP set name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['McpServerSetConfig'];
+      };
+    };
+    responses: {
+      /** @description Saved. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @constant */
+            success?: true;
+            name?: string;
+          };
+        };
+      };
+      /** @description Invalid set name, invalid body (`Validation failed` with `details`), unknown member server, or a server listed more than once. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            error?: string;
+            details?: Record<string, never>[];
+          };
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The name is already used as an MCP server name, or `create=true` was requested and the set already exists. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            error?: string;
+          };
+        };
+      };
+      /** @description Internal server error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  deleteV0ManagementMcpsetsByName: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description MCP set name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SuccessTrue'];
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description MCP set not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementMcpsetsByNameTools: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description MCP set name. */
+        name: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Tool preview. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['McpSetToolsPreview'];
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description MCP set not found. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
         headers: {
           [name: string]: unknown;
         };
@@ -13790,7 +14432,17 @@ export interface operations {
       path?: never;
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody?: {
+      content: {
+        'application/json': {
+          /**
+           * @description Close connections immediately instead of draining in-flight requests.
+           * @default false
+           */
+          force?: boolean;
+        };
+      };
+    };
     responses: {
       /** @description Restart acknowledged. */
       200: {
@@ -13807,6 +14459,188 @@ export interface operations {
       };
       /** @description Authentication required or invalid credentials. */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementAgyProxy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Proxy status. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AgyProxyStatus'];
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  patchV0ManagementAgyProxy: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          enabled?: boolean;
+          host?: string;
+          port?: number;
+          /** @description Relay CONNECT requests to hosts outside the Google allowlist as opaque TCP (any destination port, no TLS termination, no recording) for clients listed in `passthroughAllowedClients`. Requires at least one allowed client. Destinations that are link-local (including cloud metadata), unspecified, multicast, or reserved are never relayed. Loopback and private ranges are reachable. */
+          passthroughEnabled?: boolean;
+          /** @description Clients allowed to use pass-through. Empty means nobody. */
+          passthroughAllowedClients?: string[];
+          /** @description Replaces the ordered pricing rules. The first rule whose `pattern` matches the requested model name prices the request. */
+          pricing?: {
+            /** @description Regular expression tested against the requested model name. */
+            pattern: string;
+            /** @description Same shape as model `pricing` config (`simple`, `defined`, `openrouter`, or `per_request`). */
+            pricing: Record<string, never>;
+          }[];
+        };
+      };
+    };
+    responses: {
+      /** @description Updated proxy status. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AgyProxyStatus'];
+        };
+      };
+      /** @description Invalid body, pass-through enabled with no allowed clients, or the listener could not start. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description The configured port is already in use. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementAgyProxyCaPem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description CA certificate in PEM format. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/x-pem-file': string;
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No CA has been generated yet. Enable the proxy first. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  postV0ManagementAgyProxyCaRotate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The new CA metadata. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            fingerprintSha256: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+          };
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Internal server error. */
+      500: {
         headers: {
           [name: string]: unknown;
         };
