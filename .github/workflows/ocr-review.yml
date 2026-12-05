@@ -234,7 +234,7 @@ jobs:
         if: always() && steps.review-gate.outputs.should_run == 'true'
         uses: actions/github-script@v9
         env:
-          REVIEW_FILE: /tmp/ocr-result.json
+          REPORT_ROOT: ${{ runner.temp }}
           OCR_OUTCOME: ${{ steps.ocr.outcome }}
         with:
           script: |
@@ -244,9 +244,17 @@ jobs:
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const severityOf = (c) => String(c.severity ?? '').toLowerCase();
 
+            // The action writes its raw result to $RUNNER_TEMP/ocr-review.<random>/ocr-result.json
+            // and does not expose the path as an output, so locate the newest one.
             let review = null;
             try {
-              review = JSON.parse(fs.readFileSync(process.env.REVIEW_FILE, 'utf8'));
+              const dirs = fs
+                .readdirSync(process.env.REPORT_ROOT, { withFileTypes: true })
+                .filter((d) => d.isDirectory() && d.name.startsWith('ocr-review.'))
+                .map((d) => `${process.env.REPORT_ROOT}/${d.name}/ocr-result.json`)
+                .filter((p) => fs.existsSync(p))
+                .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+              review = JSON.parse(fs.readFileSync(dirs[0], 'utf8'));
             } catch {
               review = null;
             }
