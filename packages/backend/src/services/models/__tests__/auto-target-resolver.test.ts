@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+
 import type { ModelConfig, ProviderConfig } from '../../../config';
 import { applyAutoTargets, resolveAutoTargetGroup } from '../auto-target-resolver';
 
@@ -21,49 +22,59 @@ const makeAlias = (overrides: Partial<ModelConfig> = {}): ModelConfig =>
 describe('resolveAutoTargetGroup', () => {
   it('returns null when auto_targets is disabled or absent', () => {
     const providers = { p: makeProvider(['m']) };
-    expect(resolveAutoTargetGroup(makeAlias(), providers)).toBeNull();
+    expect(resolveAutoTargetGroup('m', makeAlias(), providers)).toBeNull();
     expect(
       resolveAutoTargetGroup(
+        'm',
         makeAlias({ auto_targets: { enabled: false, selector: 'in_order', group_name: 'auto' } }),
         providers
       )
     ).toBeNull();
   });
 
-  it('uses auto_targets.model', () => {
+  it('prefers auto_targets.model to manual target models and the slug', () => {
     const group = resolveAutoTargetGroup(
-      makeAlias({ auto_targets: { enabled: true, model: 'm', selector: 'cost', group_name: 'g' } }),
-      { a: makeProvider(['m']), b: makeProvider(['other']) }
+      'slug',
+      makeAlias({
+        target_groups: [
+          { name: 'manual', selector: 'random', targets: [{ provider: 'x', model: 'other' }] },
+        ],
+        auto_targets: { enabled: true, model: 'm', selector: 'cost', group_name: 'g' },
+      }),
+      { a: makeProvider(['m']), b: makeProvider(['slug', 'other']) }
     );
-    expect(group).toEqual({ name: 'g', selector: 'cost', targets: [{ provider: 'a', model: 'm' }] });
+    expect(group).toEqual({
+      name: 'g',
+      selector: 'cost',
+      targets: [{ provider: 'a', model: 'm' }],
+    });
   });
 
   it('infers the upstream model from existing target groups', () => {
     const group = resolveAutoTargetGroup(
+      'slug',
       makeAlias({
         target_groups: [
           { name: 'manual', selector: 'random', targets: [{ provider: 'manual-p', model: 'm' }] },
         ],
         auto_targets: { enabled: true, selector: 'in_order', group_name: 'auto' },
       }),
-      { a: makeProvider(['m']) }
+      { a: makeProvider(['m', 'slug']) }
     );
     expect(group?.targets).toEqual([{ provider: 'a', model: 'm' }]);
   });
 
-  it('returns null when neither model nor target groups give an upstream id', () => {
-    expect(
-      resolveAutoTargetGroup(
-        makeAlias({ auto_targets: { enabled: true, selector: 'in_order', group_name: 'auto' } }),
-        { a: makeProvider(['m']) }
-      )
-    ).toBeNull();
-  });
-
   it('honors the providers allowlist', () => {
     const group = resolveAutoTargetGroup(
+      'slug',
       makeAlias({
-        auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto', providers: ['b'] },
+        auto_targets: {
+          enabled: true,
+          model: 'm',
+          selector: 'in_order',
+          group_name: 'auto',
+          providers: ['b'],
+        },
       }),
       { a: makeProvider(['m']), b: makeProvider(['m']) }
     );
@@ -72,6 +83,7 @@ describe('resolveAutoTargetGroup', () => {
 
   it('honors the exclude_providers denylist', () => {
     const group = resolveAutoTargetGroup(
+      'slug',
       makeAlias({
         auto_targets: {
           enabled: true,
@@ -88,7 +100,10 @@ describe('resolveAutoTargetGroup', () => {
 
   it('matches both array and record provider model shapes', () => {
     const group = resolveAutoTargetGroup(
-      makeAlias({ auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' } }),
+      'slug',
+      makeAlias({
+        auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' },
+      }),
       {
         arr: makeProvider(['m']),
         rec: makeProvider({ m: { name: 'M' } as never }),
@@ -103,7 +118,10 @@ describe('resolveAutoTargetGroup', () => {
 
   it('skips disabled providers', () => {
     const group = resolveAutoTargetGroup(
-      makeAlias({ auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' } }),
+      'slug',
+      makeAlias({
+        auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' },
+      }),
       { off: makeProvider(['m'], false), on: makeProvider(['m']) }
     );
     expect(group?.targets).toEqual([{ provider: 'on', model: 'm' }]);
@@ -111,6 +129,7 @@ describe('resolveAutoTargetGroup', () => {
 
   it('skips provider/model pairs already present in manual groups', () => {
     const group = resolveAutoTargetGroup(
+      'slug',
       makeAlias({
         target_groups: [
           { name: 'manual', selector: 'random', targets: [{ provider: 'a', model: 'm' }] },
@@ -125,7 +144,10 @@ describe('resolveAutoTargetGroup', () => {
   it('returns null when no provider exposes the model', () => {
     expect(
       resolveAutoTargetGroup(
-        makeAlias({ auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' } }),
+        'slug',
+        makeAlias({
+          auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' },
+        }),
         { a: makeProvider(['other']) }
       )
     ).toBeNull();
@@ -133,6 +155,7 @@ describe('resolveAutoTargetGroup', () => {
 
   it('sorts targets by provider then model', () => {
     const group = resolveAutoTargetGroup(
+      'slug',
       makeAlias({
         auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' },
       }),
@@ -143,6 +166,18 @@ describe('resolveAutoTargetGroup', () => {
 });
 
 describe('applyAutoTargets', () => {
+  it('uses the alias slug when no explicit or manual upstream model is configured', () => {
+    const models = {
+      'catalog-id': makeAlias({
+        auto_targets: { enabled: true, selector: 'cost', group_name: 'auto' },
+      }),
+    };
+    const out = applyAutoTargets(models, { p: makeProvider(['catalog-id', 'other']) });
+    expect(out['catalog-id']?.target_groups).toEqual([
+      { name: 'auto', selector: 'cost', targets: [{ provider: 'p', model: 'catalog-id' }] },
+    ]);
+  });
+
   it('appends the derived group after manual groups', () => {
     const out = applyAutoTargets(
       {
@@ -158,18 +193,27 @@ describe('applyAutoTargets', () => {
     expect(out.alias?.target_groups?.map((g) => g.name)).toEqual(['manual', 'auto']);
   });
 
-  it('replaces an existing group with the same name', () => {
-    const out = applyAutoTargets(
+  it('keeps colliding manual groups and gives the derived group the first free suffix', () => {
+    const manualGroups: NonNullable<ModelConfig['target_groups']> = [
       {
-        alias: makeAlias({
-          target_groups: [{ name: 'auto', selector: 'random', targets: [] }],
-          auto_targets: { enabled: true, model: 'm', selector: 'in_order', group_name: 'auto' },
-        }),
+        name: 'auto',
+        selector: 'random',
+        targets: [{ provider: 'p', model: 'm', enabled: false }, { alias: 'backup' }],
       },
-      { p: makeProvider(['m']) }
+      { name: 'auto-2', selector: 'cost', targets: [{ provider: 'q', model: 'm' }] },
+    ];
+    const alias = makeAlias({
+      target_groups: manualGroups,
+      auto_targets: { enabled: true, selector: 'in_order', group_name: 'auto' },
+    });
+    const out = applyAutoTargets(
+      { alias },
+      { p: makeProvider(['m']), q: makeProvider(['m']), r: makeProvider(['m']) }
     );
-    expect(out.alias?.target_groups).toHaveLength(1);
-    expect(out.alias?.target_groups?.[0]?.selector).toBe('in_order');
+    expect(out.alias?.target_groups).toEqual([
+      ...manualGroups,
+      { name: 'auto-3', selector: 'in_order', targets: [{ provider: 'r', model: 'm' }] },
+    ]);
   });
 
   it('leaves aliases without a resolved group untouched and never mutates the input', () => {
