@@ -29,6 +29,7 @@ const EMPTY_ALIAS: Alias = {
   priority: 'selector',
   target_groups: [{ name: 'default', selector: 'random', targets: [] }],
   sticky_session: true,
+  auto_targets: { enabled: false },
 };
 
 const IMPORT_SUPPRESSIONS_STORAGE_KEY = 'plexus_suppressed_import_models';

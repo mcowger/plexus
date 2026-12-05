@@ -52,6 +52,7 @@ interface AliasRow {
   preferredApi: unknown;
   piModel: unknown;
   targetGroups: unknown;
+  autoTargets: unknown;
   extraBody: unknown;
   generation: unknown;
   compaction: unknown;
@@ -336,6 +337,7 @@ export class AliasRepository {
       stickySession: fromBool(config.sticky_session === true),
       preferredApi: config.preferred_api ? toJson(config.preferred_api) : null,
       piModel: config.pi_model ? toJson(config.pi_model) : null,
+      autoTargets: config.auto_targets ? toJson(config.auto_targets) : null,
       extraBody: config.extraBody ? toJson(config.extraBody) : null,
       generation: null,
       compaction: config.compaction ? toJson(config.compaction) : null,
@@ -502,6 +504,7 @@ export class AliasRepository {
       ...(row.advanced ? { advanced: parseJson(row.advanced) } : {}),
       ...(row.preferredApi ? { preferred_api: parseJson(row.preferredApi) } : {}),
       ...(row.piModel ? { pi_model: parseJson(row.piModel) } : {}),
+      ...(row.autoTargets ? { auto_targets: parseJson(row.autoTargets) } : {}),
       ...(row.extraBody ? { extraBody: parseJson(row.extraBody) } : {}),
       ...(row.compaction ? { compaction: parseJson(row.compaction) } : {}),
     };

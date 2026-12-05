@@ -19,6 +19,7 @@ export const modelAliases = sqliteTable('model_aliases', {
   preferredApi: text('preferred_api'), // JSON: ('chat_completions' | 'messages' | 'gemini' | 'responses')[]
   piModel: text('pi_model'), // JSON: { provider: string, model_id: string }
   targetGroups: text('target_groups'), // JSON: {name, selector}[]
+  autoTargets: text('auto_targets'), // JSON: AutoTargets { enabled, model?, selector?, group_name?, providers?, exclude_providers? }
   extraBody: text('extra_body'), // JSON: Record<string, any>
   generation: text('generation'), // JSON: { reasoning?, maxTokens?, verbosity?, serviceTier? }
   syntheticSafeguardApproval: integer('synthetic_safeguard_approval').notNull().default(0),

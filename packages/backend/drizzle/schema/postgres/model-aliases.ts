@@ -38,6 +38,7 @@ export const modelAliases = pgTable('model_aliases', {
   preferredApi: jsonb('preferred_api'), // ('chat_completions' | 'messages' | 'gemini' | 'responses')[]
   piModel: jsonb('pi_model'), // { provider: string, model_id: string }
   targetGroups: jsonb('target_groups'), // {name, selector}[]
+  autoTargets: jsonb('auto_targets'), // AutoTargets { enabled, model?, selector?, group_name?, providers?, exclude_providers? }
   extraBody: jsonb('extra_body'), // Record<string, any>
   generation: jsonb('generation'), // { reasoning?, maxTokens?, verbosity?, serviceTier? }
   syntheticSafeguardApproval: boolean('synthetic_safeguard_approval').notNull().default(false),

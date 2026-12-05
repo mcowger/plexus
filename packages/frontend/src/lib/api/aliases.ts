@@ -23,6 +23,7 @@ export function aliasToConfigPayload(alias: Alias): Record<string, unknown> {
     enforce_limits: alias.enforce_limits || false,
     sticky_session: alias.sticky_session ?? true,
     synthetic_safeguard_approval: alias.synthetic_safeguard_approval || false,
+    ...(alias.auto_targets ? { auto_targets: alias.auto_targets } : {}),
     ...(alias.preferred_api?.length ? { preferred_api: alias.preferred_api } : {}),
     ...(alias.type && { type: alias.type }),
     ...(alias.advanced?.length ? { advanced: alias.advanced } : {}),
@@ -216,6 +217,7 @@ export const getAliases = async (): Promise<Alias[]> => {
       enforce_limits?: boolean;
       sticky_session?: boolean;
       synthetic_safeguard_approval?: boolean;
+      auto_targets?: Alias['auto_targets'];
       advanced?: Alias['advanced'];
       metadata?: Alias['metadata'];
       preferred_api?: Alias['preferred_api'];
@@ -276,6 +278,7 @@ export const getAliases = async (): Promise<Alias[]> => {
         enforce_limits: val.enforce_limits || false,
         sticky_session: val.sticky_session ?? true,
         synthetic_safeguard_approval: val.synthetic_safeguard_approval || false,
+        auto_targets: val.auto_targets,
         advanced: val.advanced || [],
         metadata: val.metadata,
         preferred_api: val.preferred_api || [],

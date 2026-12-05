@@ -217,6 +217,18 @@ export interface Alias {
   enforce_limits?: boolean;
   sticky_session?: boolean;
   synthetic_safeguard_approval?: boolean;
+  /**
+   * Auto-map targets: derive this alias's targets from every provider that
+   * exposes the upstream model instead of listing them by hand.
+   */
+  auto_targets?: {
+    enabled: boolean;
+    model?: string;
+    selector?: string;
+    group_name?: string;
+    providers?: string[];
+    exclude_providers?: string[];
+  };
   preferred_api?: Array<PreferredApiValue>;
   pi_model?: { provider: string; model_id: string };
   extraBody?: Record<string, unknown>;

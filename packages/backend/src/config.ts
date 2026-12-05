@@ -400,6 +400,15 @@ const ModelTargetGroupSchema = z.object({
   selector: SelectorTypeSchema,
   targets: z.array(ModelTargetSchema),
 });
+export const AutoTargetsSchema = z.object({
+  enabled: z.boolean().default(false),
+  model: z.string().min(1).optional(),
+  selector: SelectorTypeSchema.default('in_order'),
+  group_name: z.string().min(1).default('auto'),
+  providers: z.array(z.string().min(1)).optional(),
+  exclude_providers: z.array(z.string().min(1)).optional(),
+});
+export type AutoTargets = z.infer<typeof AutoTargetsSchema>;
 
 export function findDuplicateAliasTargets(
   targetGroups:
@@ -682,6 +691,11 @@ export const ModelConfigSchema = z
     // in the alias targets). Tracked in-memory only; see
     // services/sticky-session-manager.ts.
     sticky_session: z.boolean().default(true),
+    // When enabled, targets are derived at load time from providers whose
+    // `models` include the resolved upstream model id (optionally narrowed by
+    // `providers` / `exclude_providers`). The derived group is appended after
+    // manual groups and is never persisted as targets.
+    auto_targets: AutoTargetsSchema.optional(),
     // Advertised in GET /v1/models to inform clients of the preferred API surface(s).
     // When omitted for text aliases, the model family determines the default.
     preferred_api: z
