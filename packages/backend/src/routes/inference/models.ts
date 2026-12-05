@@ -59,6 +59,28 @@ interface AliasInlineTarget {
   quirks: NonNullable<ProviderConfig['pi_ai_quirks']>;
 }
 
+const SUPPORTED_EFFORT_VALUES: Record<string, true> = {
+  minimal: true,
+  low: true,
+  medium: true,
+  high: true,
+  xhigh: true,
+  max: true,
+};
+
+/**
+ * OpenRouter-style `reasoning.supported_efforts`: pi's `off` becomes `none`;
+ * levels outside the OpenRouter vocabulary (e.g. `ultra`) are dropped.
+ */
+function toSupportedEfforts(options: { values: string[] }[] | undefined): string[] {
+  const efforts: string[] = [];
+  for (const value of options?.[0]?.values ?? []) {
+    const effort = value === 'off' ? 'none' : value;
+    if (effort === 'none' || Object.hasOwn(SUPPORTED_EFFORT_VALUES, effort)) efforts.push(effort);
+  }
+  return efforts;
+}
+
 /**
  * Map a resolved pi-ai builtin `api` to the quirks target key it describes.
  * Used when an alias names multiple wire APIs and the builtin unambiguously
@@ -258,6 +280,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
         };
       }
 
+      const supportedEfforts = toSupportedEfforts(reasoningOptions);
       const serviceTiers = resolveAliasServiceTiers(aliasId, config.models, config.providers ?? {});
       const base = {
         id: aliasId,
@@ -270,6 +293,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
         ...(piModelConfig && { pi_model: piModelConfig.model_id }),
         ...(piOptions !== undefined && { pi_options: piOptions }),
         ...(reasoningOptions !== undefined && { reasoning_options: reasoningOptions }),
+        ...(supportedEfforts.length > 0 && { reasoning: { supported_efforts: supportedEfforts } }),
         ...(serviceTiers !== undefined && { service_tiers: serviceTiers }),
       };
 

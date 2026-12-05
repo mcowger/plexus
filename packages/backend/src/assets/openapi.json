@@ -13441,6 +13441,22 @@
               }
             }
           },
+          "reasoning": {
+            "type": "object",
+            "description": "OpenRouter-style reasoning metadata derived from `reasoning_options`. Present only when at least one effort is supported.\n",
+            "required": [
+              "supported_efforts"
+            ],
+            "properties": {
+              "supported_efforts": {
+                "type": "array",
+                "description": "Effort levels using the OpenRouter vocabulary. `off` is reported as `none`; levels outside `minimal`, `low`, `medium`, `high`, `xhigh` and `max` are omitted.\n",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "pi_options": {
             "type": "object",
             "additionalProperties": true,

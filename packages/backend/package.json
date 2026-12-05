@@ -12,7 +12,7 @@
     "lint:migrations": "cd ../.. && bun run scripts/lint-migrations.ts"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-ai": "1.8.0",
     "@fastify/bearer-auth": "^10.1.4",
     "@fastify/cors": "^11.4.3",
     "@fastify/formbody": "^9.0.2",

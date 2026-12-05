@@ -405,6 +405,7 @@ describe('GET /v1/models – account-scoped Codex efforts', () => {
           reasoning_options: [
             { type: 'effort', values: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] },
           ],
+          reasoning: { supported_efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
           pi_options: { supportsConfigurationUpdate: false },
         });
       }
@@ -449,6 +450,9 @@ describe('GET /v1/models – reasoning_options', () => {
         values: ['off', 'low', 'medium', 'high', 'xhigh', 'max'],
       },
     ]);
+    expect(model.reasoning).toEqual({
+      supported_efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+    });
   });
 
   it('omits reasoning_options when the resolved pi model is not reasoning-capable', async () => {
@@ -468,6 +472,7 @@ describe('GET /v1/models – reasoning_options', () => {
     const model = response.json().data[0];
     expect(model.pi_model).toBe('claude-test');
     expect(model.reasoning_options).toBeUndefined();
+    expect(model).not.toHaveProperty('reasoning');
   });
 
   it('omits reasoning_options when no pi model can be resolved', async () => {
