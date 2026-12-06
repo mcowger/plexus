@@ -1168,4 +1168,366 @@ describe('handleResponse', () => {
       delete (globalThis as { __forceSyntheticToggle?: boolean }).__forceSyntheticToggle;
     }
   });
+
+  describe('requestedModel echo (#1144)', () => {
+    test('transform unary echoes the requested alias instead of the upstream slug', async () => {
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-unary',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: 'ok',
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'anthropic/claude-sonnet-5.5',
+          apiType: 'chat',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId: 'req-echo-unary' };
+
+      await handleResponse(
+        mockRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'chat'
+      );
+
+      const result = getLastSentJson();
+      expect(result.model).toBe('claude-sonnet-5-5');
+      expect(result.modelVersion).toBeUndefined();
+      // Usage record still tracks the upstream slug.
+      expect(usageRecord.selectedModelName).toBe('anthropic/claude-sonnet-5.5');
+      expect(usageRecord.upstreamModel).toBe('anthropic/claude-sonnet-5.5');
+    });
+
+    test('transform streaming echoes the requested alias in every chunk', async () => {
+      const fakeTransformer = {
+        name: 'echo-stream-transformer',
+        defaultEndpoint: '/test',
+        parseRequest: mock(),
+        transformRequest: mock(),
+        transformResponse: mock(),
+        extractUsage: mock(),
+        formatResponse: mock(),
+        transformStream(stream: ReadableStream): ReadableStream {
+          const decoder = new TextDecoder();
+          return new ReadableStream({
+            async start(controller) {
+              const reader = stream.getReader();
+              let buffer = '';
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+              }
+              for (const line of buffer.split('\n')) {
+                const trimmed = line.trim();
+                if (!trimmed) continue;
+                controller.enqueue(JSON.parse(trimmed));
+              }
+              controller.close();
+            },
+          });
+        },
+        formatStream(stream: ReadableStream): ReadableStream {
+          const encoder = new TextEncoder();
+          return new ReadableStream({
+            async start(controller) {
+              const reader = stream.getReader();
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`));
+              }
+              controller.close();
+            },
+          });
+        },
+      } as unknown as Transformer;
+      registerSpy(TransformerFactory, 'getTransformer').mockReturnValue(fakeTransformer);
+
+      const encoder = new TextEncoder();
+      const rawStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode('{"model":"upstream/slug","delta":{"content":"ok"}}\n')
+          );
+          controller.enqueue(
+            encoder.encode('{"model":"upstream/slug","delta":{},"finish_reason":"stop"}\n')
+          );
+          controller.close();
+        },
+      });
+
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-stream',
+        model: 'upstream/slug',
+        content: null,
+        stream: rawStream,
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'upstream/slug',
+          apiType: 'chat',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId: 'req-echo-stream' };
+
+      await handleResponse(
+        mockRequest,
+        mockReply,
+        unifiedResponse,
+        fakeTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'chat'
+      );
+
+      const lastCall = (mockReply.send as any).mock.calls.at(-1);
+      const nodeStream = lastCall[0] as Readable;
+      const chunks: string[] = [];
+      const drain = Promise.withResolvers<void>();
+      nodeStream.on('data', (c: Buffer) => chunks.push(c.toString()));
+      nodeStream.once('end', drain.resolve);
+      nodeStream.once('error', drain.reject);
+      await drain.promise;
+      const text = chunks.join('');
+      expect(text).not.toContain('upstream/slug');
+      expect(text).toContain('claude-sonnet-5-5');
+    });
+
+    test('bypass unary overwrites the raw provider body model field', async () => {
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-bypass',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: 'ok',
+        bypassTransformation: true,
+        rawResponse: {
+          id: 'msg_1',
+          type: 'message',
+          role: 'assistant',
+          model: 'anthropic/claude-sonnet-5.5',
+          content: [{ type: 'text', text: 'ok' }],
+        },
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'anthropic/claude-sonnet-5.5',
+          apiType: 'messages',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId: 'req-echo-bypass' };
+
+      await handleResponse(
+        mockRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'messages'
+      );
+
+      const result = getLastSentJson();
+      expect(result.model).toBe('claude-sonnet-5-5');
+      expect(result.modelVersion).toBeUndefined();
+      expect(usageRecord.incomingModelAlias).toBeUndefined();
+    });
+
+    test('bypass streaming rewrites model in raw SSE bytes', async () => {
+      const encoder = new TextEncoder();
+      const sseBytes = encoder.encode(
+        'event: message_start\n' +
+          'data: {"type":"message_start","message":{"id":"msg_1","model":"anthropic/claude-sonnet-5.5","role":"assistant","content":[]}}\n\n' +
+          'event: content_block_delta\n' +
+          'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}\n\n' +
+          'event: message_stop\n' +
+          'data: {"type":"message_stop"}\n\n'
+      );
+      const rawStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(sseBytes);
+          controller.close();
+        },
+      });
+
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-bypass-stream',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: null,
+        stream: rawStream,
+        bypassTransformation: true,
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'anthropic/claude-sonnet-5.5',
+          apiType: 'messages',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId: 'req-echo-bypass-stream' };
+
+      await handleResponse(
+        mockRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'messages'
+      );
+
+      const lastCall = (mockReply.send as any).mock.calls.at(-1);
+      const nodeStream = lastCall[0] as Readable;
+      const chunks: string[] = [];
+      const drain = Promise.withResolvers<void>();
+      nodeStream.on('data', (c: Buffer) => chunks.push(c.toString()));
+      nodeStream.once('end', drain.resolve);
+      nodeStream.once('error', drain.reject);
+      await drain.promise;
+      const text = chunks.join('');
+      expect(text).not.toContain('anthropic/claude-sonnet-5.5');
+      expect(text).toContain('claude-sonnet-5-5');
+      // Non-model lines pass through untouched.
+      expect(text).toContain('text_delta');
+      expect(text).toContain('message_stop');
+    });
+
+    test('bypass streaming rewrites model in CRLF-framed SSE bytes', async () => {
+      const encoder = new TextEncoder();
+      // CRLF line endings (\r\n) — the rewrite must strip the trailing \r
+      // before matching so the model field is still overwritten.
+      const sseBytes = encoder.encode(
+        'event: message_start\r\n' +
+          'data: {"type":"message_start","message":{"id":"msg_1","model":"anthropic/claude-sonnet-5.5","role":"assistant","content":[]}}\r\n' +
+          '\r\n' +
+          'event: message_stop\r\n' +
+          'data: {"type":"message_stop"}\r\n' +
+          '\r\n'
+      );
+      const rawStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(sseBytes);
+          controller.close();
+        },
+      });
+
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-bypass-crlf',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: null,
+        stream: rawStream,
+        bypassTransformation: true,
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'anthropic/claude-sonnet-5.5',
+          apiType: 'messages',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId: 'req-echo-bypass-crlf' };
+
+      await handleResponse(
+        mockRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'messages'
+      );
+
+      const lastCall = (mockReply.send as any).mock.calls.at(-1);
+      const nodeStream = lastCall[0] as Readable;
+      const chunks: string[] = [];
+      const drain = Promise.withResolvers<void>();
+      nodeStream.on('data', (c: Buffer) => chunks.push(c.toString()));
+      nodeStream.once('end', drain.resolve);
+      nodeStream.once('error', drain.reject);
+      await drain.promise;
+      const text = chunks.join('');
+      expect(text).not.toContain('anthropic/claude-sonnet-5.5');
+      expect(text).toContain('claude-sonnet-5-5');
+      expect(text).toContain('message_stop');
+    });
+
+    test('bypass unary preserves the raw debug snapshot when rewriting model', async () => {
+      const requestId = 'req-echo-bypass-debug';
+      const rawResponse = {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: [{ type: 'text', text: 'ok' }],
+      };
+      // The dispatcher stores the raw body by reference (DebugManager
+      // .addRawResponse does not copy). handleResponse must not mutate that
+      // object when rewriting the client-facing model, or the persisted
+      // debug trace would show the alias instead of the upstream slug.
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-bypass-debug',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: 'ok',
+        bypassTransformation: true,
+        rawResponse,
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'anthropic/claude-sonnet-5.5',
+          apiType: 'messages',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId };
+
+      await handleResponse(
+        { id: requestId, headers: {} } as unknown as FastifyRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'messages'
+      );
+
+      // The client-facing body carries the alias...
+      expect(getLastSentJson().model).toBe('claude-sonnet-5-5');
+      // ...but the shared raw object is untouched (debug snapshot intact).
+      expect(rawResponse.model).toBe('anthropic/claude-sonnet-5.5');
+    });
+
+    test('falls back to unifiedResponse.model when requestedModel is absent', async () => {
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-fallback',
+        model: 'upstream/slug',
+        content: 'ok',
+        plexus: {
+          provider: 'p',
+          model: 'upstream/slug',
+          apiType: 'chat',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId: 'req-echo-fallback' };
+
+      await handleResponse(
+        mockRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'chat'
+      );
+
+      const result = getLastSentJson();
+      expect(result.model).toBe('upstream/slug');
+    });
+  });
 });

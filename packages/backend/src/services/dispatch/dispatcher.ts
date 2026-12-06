@@ -851,7 +851,8 @@ export class Dispatcher {
   private enrichResponseWithMetadata(
     response: UnifiedChatResponse,
     route: RouteResult,
-    targetApiType: string
+    targetApiType: string,
+    requestedModel: string
   ): void {
     response.plexus = {
       provider: route.provider,
@@ -861,6 +862,7 @@ export class Dispatcher {
       providerDiscount: route.config.discount,
       canonicalModel: route.canonicalModel,
       config: route.config,
+      requestedModel,
     };
   }
 
@@ -916,7 +918,7 @@ export class Dispatcher {
       bypassTransformation: bypassTransformation,
     };
 
-    this.enrichResponseWithMetadata(streamResponse, route, targetApiType);
+    this.enrichResponseWithMetadata(streamResponse, route, targetApiType, request.model);
 
     // Provider-reported actual tier from response headers (e.g. Gemini
     // `x-gemini-service-tier`). Body/stream-reported tiers are extracted later
@@ -1087,7 +1089,7 @@ export class Dispatcher {
       unifiedResponse = await transformer.transformResponse(responseBody);
     }
 
-    this.enrichResponseWithMetadata(unifiedResponse, route, targetApiType);
+    this.enrichResponseWithMetadata(unifiedResponse, route, targetApiType, request.model);
     if (nativeActualTier.raw) {
       unifiedResponse.plexus = {
         ...(unifiedResponse.plexus || {}),
