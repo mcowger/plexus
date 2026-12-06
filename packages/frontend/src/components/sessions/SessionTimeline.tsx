@@ -162,7 +162,7 @@ export const SessionTimeline: React.FC<SessionTimelineProps> = ({
                       title={`${span.kind} · ${formatElapsed((original ?? span).t1 - (original ?? span).t0)} · ${span.label}`}
                       className={clsx(
                         'absolute top-1 bottom-1 rounded-sm outline-offset-1',
-                        selected === span && 'outline-text outline-2'
+                        selected === (original ?? span) && 'outline-text outline-2'
                       )}
                       style={{
                         left: `${position(span.t0)}%`,
