@@ -563,7 +563,7 @@ const AssistantParts = () => (
 
 const UserMessage = () => (
   <MessagePrimitive.Root className="mx-auto flex w-full max-w-3xl justify-end px-3 py-2">
-    <div className="bg-primary max-w-[85%] rounded-lg px-3 py-2 text-sm leading-relaxed text-slate-950">
+    <div className="bg-primary text-on-primary max-w-[85%] rounded-lg px-3 py-2 text-sm leading-relaxed">
       <MessagePrimitive.Parts>
         {({ part }) => {
           if (part.type === 'text') return <MessagePartPrimitive.Text />;
@@ -626,12 +626,12 @@ const Composer = () => (
           <Paperclip className="h-4 w-4" />
         </ComposerPrimitive.AddAttachment>
         <ThreadPrimitive.If running={false}>
-          <ComposerPrimitive.Send className="bg-primary hover:bg-primary-hover rounded-md p-2 text-slate-950 disabled:opacity-40">
+          <ComposerPrimitive.Send className="bg-primary hover:bg-primary-hover text-on-primary rounded-md p-2 disabled:opacity-40">
             <SendHorizontal className="h-4 w-4" />
           </ComposerPrimitive.Send>
         </ThreadPrimitive.If>
         <ThreadPrimitive.If running>
-          <ComposerPrimitive.Cancel className="bg-danger text-text rounded-md p-2 hover:opacity-90">
+          <ComposerPrimitive.Cancel className="bg-danger text-on-danger rounded-md p-2 hover:opacity-90">
             <Square className="h-4 w-4 fill-current" />
           </ComposerPrimitive.Cancel>
         </ThreadPrimitive.If>

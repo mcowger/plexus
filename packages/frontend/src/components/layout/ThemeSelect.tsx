@@ -2,9 +2,11 @@ import { Monitor, Moon, Sun } from 'lucide-react';
 
 import { useTheme } from '../../contexts/ThemeContext';
 
+const THEME_ICONS = { system: Monitor, light: Sun, dark: Moon } as const;
+
 export function ThemeSelect() {
   const { preference, setPreference } = useTheme();
-  const Icon = preference === 'system' ? Monitor : preference === 'dark' ? Moon : Sun;
+  const Icon = THEME_ICONS[preference];
 
   return (
     <div className="relative">

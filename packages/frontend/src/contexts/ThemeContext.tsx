@@ -25,7 +25,8 @@ const ThemeContext = createContext<{
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreference] = useState(readPreference);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia(SYSTEM_QUERY).matches);
-  const theme = preference === 'system' ? (systemDark ? 'dark' : 'light') : preference;
+  const systemTheme: Theme = systemDark ? 'dark' : 'light';
+  const theme: Theme = preference === 'system' ? systemTheme : preference;
 
   useEffect(() => {
     const media = window.matchMedia(SYSTEM_QUERY);

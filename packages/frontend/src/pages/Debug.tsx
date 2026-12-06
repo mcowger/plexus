@@ -384,7 +384,7 @@ export const Debug: React.FC = () => {
                   >
                     Targets
                     {selectedCaptureTargetCount > 0 && (
-                      <span className="bg-primary text-text ml-1 rounded-full px-1.5 py-0.5 text-xs">
+                      <span className="bg-primary text-on-primary ml-1 rounded-full px-1.5 py-0.5 text-xs">
                         {selectedCaptureTargetCount}
                       </span>
                     )}

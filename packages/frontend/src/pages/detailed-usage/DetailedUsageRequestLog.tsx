@@ -1,4 +1,5 @@
 import { Ban, CheckCircle, Plane, Timer, XCircle } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 import { Card } from '../../components/ui/Card';
 import type { UsageRecord } from '../../lib/api';
@@ -10,6 +11,24 @@ interface DetailedUsageRequestLogProps {
   totalRequests: number;
   currency: CostDisplay;
 }
+
+const REQUEST_STATUS_UI: Record<string, { color: string; icon: ReactNode }> = {
+  success: { color: 'text-success', icon: <CheckCircle size={11} /> },
+  pending: { color: 'text-warning', icon: <Plane size={11} className="animate-pulse" /> },
+  cancelled: { color: 'text-info', icon: <Ban size={11} /> },
+  timeout: { color: 'text-warning', icon: <Timer size={11} /> },
+};
+const FAILED_STATUS_UI = { color: 'text-danger', icon: <XCircle size={11} /> };
+
+const RequestStatus = ({ status, className }: { status: string; className: string }) => {
+  const { color, icon } = REQUEST_STATUS_UI[status] ?? FAILED_STATUS_UI;
+  return (
+    <span className={`inline-flex items-center gap-1 text-xs ${color} ${className}`}>
+      {icon}
+      {status}
+    </span>
+  );
+};
 
 export const DetailedUsageRequestLog = ({
   records,
@@ -25,9 +44,9 @@ export const DetailedUsageRequestLog = ({
       </span>
     }
   >
-    <div className="max-h-125 space-y-3 overflow-y-auto p-3 sm:p-5 md:hidden">
+    <div className="divide-border max-h-125 divide-y overflow-y-auto md:hidden">
       {records.slice(0, 100).map((record, index) => (
-        <article key={index} className="border-border-glass bg-bg-subtle rounded-md border p-3">
+        <article key={index} className="py-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="text-text text-xs font-medium">
@@ -38,41 +57,16 @@ export const DetailedUsageRequestLog = ({
                 {record.incomingModelAlias || record.selectedModelName || 'unknown'}
               </div>
             </div>
-            <span
-              className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${
-                record.responseStatus === 'success'
-                  ? 'text-success'
-                  : record.responseStatus === 'pending'
-                    ? 'text-warning'
-                    : record.responseStatus === 'cancelled'
-                      ? 'text-info'
-                      : record.responseStatus === 'timeout'
-                        ? 'text-warning'
-                        : 'text-danger'
-              }`}
-            >
-              {record.responseStatus === 'success' ? (
-                <CheckCircle size={11} />
-              ) : record.responseStatus === 'pending' ? (
-                <Plane size={11} className="animate-pulse" />
-              ) : record.responseStatus === 'cancelled' ? (
-                <Ban size={11} />
-              ) : record.responseStatus === 'timeout' ? (
-                <Timer size={11} />
-              ) : (
-                <XCircle size={11} />
-              )}
-              {record.responseStatus}
-            </span>
+            <RequestStatus status={record.responseStatus} className="shrink-0 font-semibold" />
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-            <div className="border-border-glass bg-bg-glass rounded border px-2 py-1.5">
+          <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+            <div>
               <div className="text-text-muted text-[10px] tracking-wider uppercase">Tokens</div>
               <div className="text-text font-medium">
                 {formatTokens((record.tokensInput || 0) + (record.tokensOutput || 0))}
               </div>
             </div>
-            <div className="border-border-glass bg-bg-glass rounded border px-2 py-1.5">
+            <div>
               <div className="text-text-muted text-[10px] tracking-wider uppercase">Cost</div>
               <div className="text-text font-medium">
                 {formatCostIn(record.costTotal || 0, {
@@ -83,11 +77,11 @@ export const DetailedUsageRequestLog = ({
                 })}
               </div>
             </div>
-            <div className="border-border-glass bg-bg-glass rounded border px-2 py-1.5">
+            <div>
               <div className="text-text-muted text-[10px] tracking-wider uppercase">Duration</div>
               <div className="text-text font-medium">{formatMs(record.durationMs || 0)}</div>
             </div>
-            <div className="border-border-glass bg-bg-glass rounded border px-2 py-1.5">
+            <div>
               <div className="text-text-muted text-[10px] tracking-wider uppercase">TPS</div>
               <div className="text-text font-medium">
                 {formatNumber(record.tokensPerSec || 0, 1)}
@@ -99,7 +93,7 @@ export const DetailedUsageRequestLog = ({
     </div>
 
     <div className="hidden max-h-125 overflow-x-auto overflow-y-auto md:block">
-      <table className="w-full text-sm [&_tr>:first-child]:pl-5 [&_tr>:last-child]:pr-5">
+      <table className="w-full text-sm">
         <thead className="bg-bg-card sticky top-0">
           <tr className="border-border-glass text-text-secondary border-b text-left">
             {[
@@ -128,32 +122,7 @@ export const DetailedUsageRequestLog = ({
                 {record.incomingModelAlias || record.selectedModelName || 'unknown'}
               </td>
               <td className="py-2 pr-3">
-                <span
-                  className={`inline-flex items-center gap-1 text-xs ${
-                    record.responseStatus === 'success'
-                      ? 'text-success'
-                      : record.responseStatus === 'pending'
-                        ? 'text-warning'
-                        : record.responseStatus === 'cancelled'
-                          ? 'text-info'
-                          : record.responseStatus === 'timeout'
-                            ? 'text-warning'
-                            : 'text-danger'
-                  }`}
-                >
-                  {record.responseStatus === 'success' ? (
-                    <CheckCircle size={11} />
-                  ) : record.responseStatus === 'pending' ? (
-                    <Plane size={11} className="animate-pulse" />
-                  ) : record.responseStatus === 'cancelled' ? (
-                    <Ban size={11} />
-                  ) : record.responseStatus === 'timeout' ? (
-                    <Timer size={11} />
-                  ) : (
-                    <XCircle size={11} />
-                  )}
-                  {record.responseStatus}
-                </span>
+                <RequestStatus status={record.responseStatus} className="" />
               </td>
               <td className="py-2 pr-3">
                 {formatTokens((record.tokensInput || 0) + (record.tokensOutput || 0))}

@@ -18,6 +18,8 @@
   --color-success: #3ecf8e;
   --color-warning: #f5a524;
   --color-danger: #ff6166;
+  --color-on-primary: #14040f;
+  --color-on-danger: #14080a;
   --color-info: var(--color-secondary);
   --color-cyan: var(--color-secondary);
   --color-chart-accent: #ed4abf;
@@ -114,6 +116,8 @@
   --color-warning: #895500;
   --color-danger: #b62836;
   --color-chart-accent: #c42596;
+  --color-on-primary: #fff;
+  --color-on-danger: #fff;
 }
 
 @media (min-width: 48rem) {

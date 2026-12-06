@@ -35,6 +35,13 @@ type PlaygroundPreferences = {
 
 const PLAYGROUND_PREFERENCES_STORAGE_KEY = 'plexus_playground_preferences';
 
+const ROUTING_STATUS_UI = {
+  idle: { label: 'Waiting', icon: <Route className="h-3.5 w-3.5" /> },
+  pending: { label: 'Resolving', icon: <RefreshCw className="h-3.5 w-3.5 animate-spin" /> },
+  complete: { label: 'Routed', icon: <CheckCircle2 className="text-success h-3.5 w-3.5" /> },
+  error: { label: 'Failed', icon: <XCircle className="text-danger h-3.5 w-3.5" /> },
+};
+
 const playgroundApiOptions: Array<{ value: PlaygroundApi; label: string }> = [
   { value: 'openai-completions', label: 'chat' },
   { value: 'anthropic-messages', label: 'messages' },
@@ -534,22 +541,8 @@ export const Playground = () => {
               title="Routing Decision"
               extra={
                 <div className="text-text-muted flex items-center gap-2 text-xs">
-                  {routingInfo.status === 'pending' ? (
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                  ) : routingInfo.status === 'complete' ? (
-                    <CheckCircle2 className="text-success h-3.5 w-3.5" />
-                  ) : routingInfo.status === 'error' ? (
-                    <XCircle className="text-danger h-3.5 w-3.5" />
-                  ) : (
-                    <Route className="h-3.5 w-3.5" />
-                  )}
-                  {routingInfo.status === 'idle'
-                    ? 'Waiting'
-                    : routingInfo.status === 'pending'
-                      ? 'Resolving'
-                      : routingInfo.status === 'complete'
-                        ? 'Routed'
-                        : 'Failed'}
+                  {ROUTING_STATUS_UI[routingInfo.status].icon}
+                  {ROUTING_STATUS_UI[routingInfo.status].label}
                 </div>
               }
             />
