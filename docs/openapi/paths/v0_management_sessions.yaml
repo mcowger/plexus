@@ -9,7 +9,16 @@ get:
 
     ## How sessions are identified
 
-    Plexus reads the session from request headers, first match wins:
+    Plexus reads the session from request headers. When a Plexus agent plugin
+    is installed it states the session outright: the `x-plexus-session-id`
+    (root conversation) and `x-plexus-agent-id` (sub-agent) headers, or, for
+    clients whose plugin API cannot set headers (omp), an
+    `x_plexus: { "session_id": "...", "agent_id": "..." }` field in the JSON
+    body of chat, messages, responses and Gemini requests. Plexus removes that
+    field before the request is parsed, so it is never forwarded upstream.
+    These are authoritative and the client's own headers are then ignored.
+
+    Otherwise the first match wins:
     `x-session-id`, `session-id`, `session_id`, `x-claude-code-session-id`,
     `x-opencode-session`, `x-session-affinity`, `x-multi-turn-session-id`,
     `x-client-session-id`. For Claude Code versions that send no session
