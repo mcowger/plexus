@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { UsageRecord } from '../types/usage';
-import { analyzeSession } from './sessions';
+import { analyzeSession, clipOverlappingSpans } from './sessions';
 
 const T0 = Date.UTC(2026, 11, 6, 3, 0, 0);
 
@@ -211,5 +211,25 @@ describe('analyzeSession', () => {
     ])!;
     expect(analysis.streams.map((s) => [s.key, s.role])).toEqual([['main', 'main']]);
     expect(analysis.turns).toHaveLength(1);
+  });
+
+  it('clips overlapping model spans within a stream so the timeline does not draw them on top of each other', () => {
+    // The second request starts before the first one finishes; the rendered timeline should
+    // shorten the first span to end where the second begins.
+    const analysis = analyzeSession([
+      rec(0, 5000, { finishReason: 'tool_calls', toolNames: '["bash"]', toolCallsCount: 1 }),
+      rec(3000, 2000),
+    ])!;
+    const modelSpans = analysis.spans
+      .filter((s) => s.stream === 'main' && s.kind === 'model')
+      .sort((a, b) => a.t0 - b.t0);
+    expect(modelSpans).toHaveLength(2);
+    expect(modelSpans[0].t1).toBeGreaterThan(modelSpans[1].t0);
+    const clipped = clipOverlappingSpans(analysis.spans);
+    const clippedModel = clipped
+      .filter((s) => s.stream === 'main' && s.kind === 'model')
+      .sort((a, b) => a.t0 - b.t0);
+    expect(clippedModel[0].t1).toBe(clippedModel[1].t0);
+    expect(clippedModel[1].t1).toBe(modelSpans[1].t1);
   });
 });

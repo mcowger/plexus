@@ -146,6 +146,25 @@ function unionMs(intervals: [number, number][]): number {
   return total;
 }
 
+/** Trim each span so it ends at the start of the next span in the same stream, preventing visual overlap. */
+export function clipOverlappingSpans(spans: SessionSpan[]): SessionSpan[] {
+  const byStream = new Map<string, SessionSpan[]>();
+  for (const s of spans) {
+    byStream.set(s.stream, [...(byStream.get(s.stream) ?? []), s]);
+  }
+  const clipped: SessionSpan[] = [];
+  for (const streamSpans of byStream.values()) {
+    const sorted = [...streamSpans].sort((a, b) => a.t0 - b.t0);
+    for (let i = 0; i < sorted.length; i++) {
+      const span = sorted[i];
+      const next = sorted[i + 1];
+      const t1 = next && next.t0 > span.t0 ? Math.min(span.t1, next.t0) : span.t1;
+      clipped.push({ ...span, t1 });
+    }
+  }
+  return clipped;
+}
+
 const sum = <T>(items: T[], pick: (item: T) => number) =>
   items.reduce((acc, item) => acc + pick(item), 0);
 

@@ -2,7 +2,7 @@ import { clsx } from 'clsx';
 import React, { useMemo, useState } from 'react';
 
 import { formatClockOffset, formatElapsed } from '../../lib/format';
-import type { SessionAnalysis, SessionSpan } from '../../lib/sessions';
+import { clipOverlappingSpans, type SessionAnalysis, type SessionSpan } from '../../lib/sessions';
 import { Card } from '../ui/Card';
 import { IDLE_HATCH, KIND_COLOR, streamColor, StreamDot } from './shared';
 
@@ -24,32 +24,31 @@ export const SessionTimeline: React.FC<SessionTimelineProps> = ({
   const wall = Math.max(1, analysis.stats.wallMs);
   const position = (t: number) => ((t - analysis.start) / wall) * 100;
 
-  const rows = useMemo(
-    () =>
-      analysis.streams.flatMap((stream) => {
-        const own = analysis.spans.filter((span) => span.stream === stream.key);
-        const gaps = own.filter((span) => span.kind !== 'model');
-        return [
-          {
-            key: `${stream.key}:model`,
-            stream: stream.key,
-            label: stream.label,
-            spans: own.filter((span) => span.kind === 'model'),
-          },
-          ...(gaps.length > 0
-            ? [
-                {
-                  key: `${stream.key}:gaps`,
-                  stream: null,
-                  label: stream.role === 'main' ? 'tools · idle (est.)' : 'tools (est.)',
-                  spans: gaps,
-                },
-              ]
-            : []),
-        ];
-      }),
-    [analysis]
-  );
+  const rows = useMemo(() => {
+    const clippedSpans = clipOverlappingSpans(analysis.spans);
+    return analysis.streams.flatMap((stream) => {
+      const own = clippedSpans.filter((span) => span.stream === stream.key);
+      const gaps = own.filter((span) => span.kind !== 'model');
+      return [
+        {
+          key: `${stream.key}:model`,
+          stream: stream.key,
+          label: stream.label,
+          spans: own.filter((span) => span.kind === 'model'),
+        },
+        ...(gaps.length > 0
+          ? [
+              {
+                key: `${stream.key}:gaps`,
+                stream: null,
+                label: stream.role === 'main' ? 'tools · idle (est.)' : 'tools (est.)',
+                spans: gaps,
+              },
+            ]
+          : []),
+      ];
+    });
+  }, [analysis]);
 
   const stepMs =
     (TICK_STEPS_S.find((s) => s >= wall / 1000 / (TARGET_TICKS * zoom)) ??
@@ -146,28 +145,38 @@ export const SessionTimeline: React.FC<SessionTimelineProps> = ({
             ))}
             {rows.map((row) => (
               <div key={row.key} className="relative h-7">
-                {row.spans.map((span) => (
-                  <button
-                    key={`${span.kind}-${span.request.id}`}
-                    type="button"
-                    onClick={() => onSelect(span)}
-                    title={`${span.kind} · ${formatElapsed(span.t1 - span.t0)} · ${span.label}`}
-                    className={clsx(
-                      'absolute top-1 bottom-1 rounded-sm outline-offset-1',
-                      selected === span && 'outline-text outline-2'
-                    )}
-                    style={{
-                      left: `${position(span.t0)}%`,
-                      width: `max(${((span.t1 - span.t0) / wall) * 100}%, 2px)`,
-                      background:
-                        span.kind === 'idle'
-                          ? IDLE_HATCH
-                          : span.kind === 'tool'
-                            ? KIND_COLOR.tool
-                            : streamColor(analysis, span.stream),
-                    }}
-                  />
-                ))}
+                {row.spans.map((span) => {
+                  // The draw window is clipped to avoid overlaps; the inspector and tooltip
+                  // must still report the span's original (unclipped) timing.
+                  const original = analysis.spans.find(
+                    (s) =>
+                      s.request.id === span.request.id &&
+                      s.t0 === span.t0 &&
+                      s.stream === span.stream
+                  );
+                  return (
+                    <button
+                      key={`${span.kind}-${span.request.id}`}
+                      type="button"
+                      onClick={() => onSelect(original ?? span)}
+                      title={`${span.kind} · ${formatElapsed((original ?? span).t1 - (original ?? span).t0)} · ${span.label}`}
+                      className={clsx(
+                        'absolute top-1 bottom-1 rounded-sm outline-offset-1',
+                        selected === span && 'outline-text outline-2'
+                      )}
+                      style={{
+                        left: `${position(span.t0)}%`,
+                        width: `max(${((span.t1 - span.t0) / wall) * 100}%, 2px)`,
+                        background:
+                          span.kind === 'idle'
+                            ? IDLE_HATCH
+                            : span.kind === 'tool'
+                              ? KIND_COLOR.tool
+                              : streamColor(analysis, span.stream),
+                      }}
+                    />
+                  );
+                })}
               </div>
             ))}
           </div>
