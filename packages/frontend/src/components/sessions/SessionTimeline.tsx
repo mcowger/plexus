@@ -145,38 +145,30 @@ export const SessionTimeline: React.FC<SessionTimelineProps> = ({
             ))}
             {rows.map((row) => (
               <div key={row.key} className="relative h-7">
-                {row.spans.map((span) => {
-                  // The draw window is clipped to avoid overlaps; the inspector and tooltip
-                  // must still report the span's original (unclipped) timing.
-                  const original = analysis.spans.find(
-                    (s) =>
-                      s.request.id === span.request.id &&
-                      s.t0 === span.t0 &&
-                      s.stream === span.stream
-                  );
-                  return (
-                    <button
-                      key={`${span.kind}-${span.request.id}`}
-                      type="button"
-                      onClick={() => onSelect(original ?? span)}
-                      title={`${span.kind} · ${formatElapsed((original ?? span).t1 - (original ?? span).t0)} · ${span.label}`}
-                      className={clsx(
-                        'absolute top-1 bottom-1 rounded-sm outline-offset-1',
-                        selected === (original ?? span) && 'outline-text outline-2'
-                      )}
-                      style={{
-                        left: `${position(span.t0)}%`,
-                        width: `max(${((span.t1 - span.t0) / wall) * 100}%, 2px)`,
-                        background:
-                          span.kind === 'idle'
-                            ? IDLE_HATCH
-                            : span.kind === 'tool'
-                              ? KIND_COLOR.tool
-                              : streamColor(analysis, span.stream),
-                      }}
-                    />
-                  );
-                })}
+                {row.spans.map((span) => (
+                  <button
+                    key={`${span.kind}-${span.request.id}`}
+                    type="button"
+                    // The draw window is clipped to avoid overlaps; the inspector and
+                    // tooltip report the span's original (unclipped) timing.
+                    onClick={() => onSelect(span.original)}
+                    title={`${span.kind} · ${formatElapsed(span.original.t1 - span.original.t0)} · ${span.label}`}
+                    className={clsx(
+                      'absolute top-1 bottom-1 rounded-sm outline-offset-1',
+                      selected === span.original && 'outline-text outline-2'
+                    )}
+                    style={{
+                      left: `${position(span.t0)}%`,
+                      width: `max(${((span.t1 - span.t0) / wall) * 100}%, 2px)`,
+                      background:
+                        span.kind === 'idle'
+                          ? IDLE_HATCH
+                          : span.kind === 'tool'
+                            ? KIND_COLOR.tool
+                            : streamColor(analysis, span.stream),
+                    }}
+                  />
+                ))}
               </div>
             ))}
           </div>
