@@ -315,6 +315,9 @@ export interface UnifiedChatResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
+    /** The model name the client sent (request.model), echoed back in the
+     *  response so clients that replay the response model can re-send it. */
+    requestedModel?: string;
     config?: any;
     // Dispatcher retry/routing metadata
     attemptCount?: number;

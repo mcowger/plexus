@@ -110,6 +110,65 @@ function prepareUnaryResponsePayload(
   }
   return { payload: responseBody, isJsonString: false };
 }
+
+/**
+ * Rewrites the `model` field(s) in raw bypass (pass-through) SSE bytes so the
+ * client sees the requested alias instead of the upstream provider slug.
+ * Line-buffered to handle chunk-split frames; each `data:` JSON payload is
+ * parsed and `model`/`modelVersion` overwritten when present.
+ */
+function rewriteBypassStreamModel(
+  clientModelName: string
+): TransformStream<Uint8Array, Uint8Array> {
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const rewriteLine = (line: string): string => {
+    const match = /^(data:\s*)(.*)$/.exec(line);
+    if (!match || match[2] === '[DONE]') return line;
+    try {
+      const payload = JSON.parse(match[2]!) as Record<string, unknown>;
+      let changed = false;
+      if (payload.model !== undefined && payload.model !== clientModelName) {
+        payload.model = clientModelName;
+        changed = true;
+      }
+      if (payload.modelVersion !== undefined && payload.modelVersion !== clientModelName) {
+        payload.modelVersion = clientModelName;
+        changed = true;
+      }
+      const message = payload.message as Record<string, unknown> | undefined;
+      if (message && message.model !== undefined && message.model !== clientModelName) {
+        message.model = clientModelName;
+        changed = true;
+      }
+      const response = payload.response as Record<string, unknown> | undefined;
+      if (response && response.model !== undefined && response.model !== clientModelName) {
+        response.model = clientModelName;
+        changed = true;
+      }
+      return changed ? `${match[1]}${JSON.stringify(payload)}` : line;
+    } catch {
+      return line;
+    }
+  };
+
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const line of lines) {
+        controller.enqueue(encoder.encode(`${rewriteLine(line)}\n`));
+      }
+    },
+    flush(controller) {
+      buffer += decoder.decode();
+      if (buffer) controller.enqueue(encoder.encode(rewriteLine(buffer)));
+    },
+  });
+}
 /**
  * handleResponse
  *
@@ -173,6 +232,11 @@ export async function handleResponse(
     ]);
   usageRecord.upstreamModel =
     unifiedResponse.plexus?.upstreamModel || usageRecord.finalAttemptModel || null;
+
+  // Echo the model name the client requested back in the response (both
+  // transform and bypass paths), so clients that replay the response model
+  // (e.g. Claude Code --resume) can re-send it and Plexus can route it.
+  const clientModelName = unifiedResponse.plexus?.requestedModel;
 
   // Service-tier metadata projected from the dispatcher: requested tier from the
   // FINAL outgoing request, actual tier the provider reported (header-based here;
@@ -331,7 +395,11 @@ export async function handleResponse(
       // chunk objects to inspect (the client receives raw provider bytes
       // verbatim), and re-parsing every provider's raw SSE format just to
       // detect emptiness is out of scope here.
-      finalClientStream = rawStream;
+      // Pass-through: overwrite the model field(s) in raw SSE bytes so the
+      // client sees the requested alias, not the upstream slug.
+      finalClientStream = clientModelName
+        ? rawStream.pipeThrough(rewriteBypassStreamModel(clientModelName))
+        : rawStream;
     } else {
       /**
        * Transformation Pipeline:
@@ -494,10 +562,25 @@ export async function handleResponse(
         }
       }
 
-      // Step 2: Unified internal objects -> Client SSE format
-      finalClientStream = clientTransformer.formatStream
-        ? clientTransformer.formatStream(safeguardStream)
+      // Step 2: Unified internal objects -> Client SSE format.
+      // Override chunk.model with the requested alias so every client
+      // formatStream emits the name the client sent (not the upstream slug).
+      const clientStream = clientModelName
+        ? safeguardStream.pipeThrough(
+            new TransformStream<unknown, unknown>({
+              transform(chunk, controller) {
+                if (chunk && typeof chunk === 'object') {
+                  const record = chunk as Record<string, unknown>;
+                  record.model = clientModelName;
+                }
+                controller.enqueue(chunk);
+              },
+            })
+          )
         : safeguardStream;
+      finalClientStream = clientTransformer.formatStream
+        ? clientTransformer.formatStream(clientStream)
+        : clientStream;
     }
 
     if (apiType === 'responses' && onResponse) {
@@ -873,8 +956,26 @@ export async function handleResponse(
     if (bypassSnapshot && unifiedResponse.rawResponse) {
       responseBody = unifiedResponse.rawResponse;
     } else {
+      // Transform path: set unifiedResponse.model to the requested alias so
+      // formatResponse emits it (the upstream slug stays in plexus/upstreamModel).
+      if (clientModelName) {
+        unifiedResponse.model = clientModelName;
+      }
       // Re-format the unified JSON body to match the client's expected API format
       responseBody = await clientTransformer.formatResponse(unifiedResponse);
+    }
+    // Bypass (pass-through) returns raw provider bytes; overwrite the model
+    // field(s) so the client sees the name it requested, not the upstream slug.
+    // Only overwrite fields that already exist — don't inject `modelVersion`
+    // into Messages/Chat/Responses bodies or `model` into Gemini bodies.
+    if (clientModelName && responseBody && typeof responseBody === 'object') {
+      const body = responseBody as Record<string, unknown>;
+      if (body.model !== undefined && clientModelName !== body.model) {
+        body.model = clientModelName;
+      }
+      if (body.modelVersion !== undefined && clientModelName !== body.modelVersion) {
+        body.modelVersion = clientModelName;
+      }
     }
     // Synthetic safeguard approval: Messages clients on opted-in aliases
     // routed to translated targets get `evaluated`/`not_flagged` + explanation.
