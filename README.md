@@ -18,13 +18,26 @@ Plexus sits between your clients and your AI providers so every tool can speak i
 
 ## See the control plane
 
-Configure providers, model aliases, keys, and quotas from the embedded web UI, and inspect live throughput, token breakdowns, cost, and wire-level debug traces for every call.
+Configure providers, model aliases, keys, and quotas from the embedded web UI, and inspect live throughput, token breakdowns, cost, and wire-level debug traces for every call. The UI follows your system theme, or you can pick light or dark from the top bar.
 
-| **Dashboard**                                                                                            | **Providers**                                                                                                                   |
-| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| ![Dashboard showing request volume, tokens, cost, and hourly activity](docs/images/dashhome.png)         | ![Providers view showing enabled status and protocol pills for chat, messages, responses, and OAuth](docs/images/providers.png) |
-| **Request logs**                                                                                         | **Model aliases**                                                                                                               |
-| ![Request logs with model, provider, tokens, cost, TTFT, duration, and throughput](docs/images/logs.png) | ![Model aliases mapping virtual model names across ordered provider target groups](docs/images/models.png)                      |
+| **Dashboard**                                                                                            | **Usage analytics**                                                                                        |
+| -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| ![Dashboard with live metrics, provider alerts, and concurrency charts](docs/images/dashhome.png)        | ![Usage analytics with requests, concurrency, and token usage charts](docs/images/usage.png)               |
+| **Request logs**                                                                                         | **Model aliases**                                                                                          |
+| ![Request logs with model, provider, tokens, cost, TTFT, duration, and throughput](docs/images/logs.png) | ![Model aliases mapping virtual model names across ordered provider target groups](docs/images/models.png) |
+| **Providers**                                                                                            | **Edit model (light)**                                                                                     |
+| ![Providers list with enabled status and protocol pills](docs/images/providers.png)                      | ![Model editor with alias settings and ordered target groups](docs/images/model-editor-light.png)          |
+
+<details>
+<summary>Light theme and mobile</summary>
+
+| **Dashboard**                                                        | **Request logs**                                      | **Providers**                                                                                                                                                                               |
+| -------------------------------------------------------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Light dashboard with live metrics](docs/images/dashhome-light.png) | ![Light request logs](docs/images/logs-light.png)     | ![Light providers list](docs/images/providers-light.png)                                                                                                                                    |
+| **Model aliases**                                                    | **Usage analytics**                                   | **Mobile**                                                                                                                                                                                  |
+| ![Light model aliases](docs/images/models-light.png)                 | ![Light usage analytics](docs/images/usage-light.png) | <img src="docs/images/logs-mobile.png" width="180" alt="Request logs on a phone"> <img src="docs/images/models-mobile-light.png" width="180" alt="Model aliases on a phone in light theme"> |
+
+</details>
 
 ## How Plexus works
 
