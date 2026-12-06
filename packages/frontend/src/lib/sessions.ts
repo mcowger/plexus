@@ -56,6 +56,11 @@ export interface SessionSpan {
   request: SessionRequest;
 }
 
+/** A timeline span with its draw window clipped to avoid overlap; `original` carries the unclipped timing. */
+export interface ClippedSpan extends SessionSpan {
+  original: SessionSpan;
+}
+
 export interface SessionTurn {
   index: number;
   t0: number;
@@ -144,6 +149,34 @@ function unionMs(intervals: [number, number][]): number {
   }
   if (curEnd > -Infinity) total += curEnd - curStart;
   return total;
+}
+
+/**
+ * Trim each span so its draw window ends at the first later span in the same stream that
+ * starts strictly after it, so overlapping spans never stack. `original` keeps the
+ * unclipped span for inspectors and tooltips that must report true durations.
+ */
+export function clipOverlappingSpans(spans: SessionSpan[]): ClippedSpan[] {
+  const byStream = new Map<string, SessionSpan[]>();
+  for (const s of spans) {
+    byStream.set(s.stream, [...(byStream.get(s.stream) ?? []), s]);
+  }
+  const clipped: ClippedSpan[] = [];
+  for (const streamSpans of byStream.values()) {
+    const sorted = [...streamSpans].sort((a, b) => a.t0 - b.t0 || a.kind.localeCompare(b.kind));
+    for (let i = 0; i < sorted.length; i++) {
+      const span = sorted[i];
+      let t1 = span.t1;
+      for (let j = i + 1; j < sorted.length; j++) {
+        if (sorted[j].t0 > span.t0) {
+          t1 = Math.min(t1, sorted[j].t0);
+          break;
+        }
+      }
+      clipped.push({ ...span, t1, original: span });
+    }
+  }
+  return clipped;
 }
 
 const sum = <T>(items: T[], pick: (item: T) => number) =>

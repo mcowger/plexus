@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { UsageRecord } from '../types/usage';
-import { analyzeSession } from './sessions';
+import { analyzeSession, clipOverlappingSpans, type SessionSpan } from './sessions';
 
 const T0 = Date.UTC(2026, 11, 6, 3, 0, 0);
 
@@ -211,5 +211,48 @@ describe('analyzeSession', () => {
     ])!;
     expect(analysis.streams.map((s) => [s.key, s.role])).toEqual([['main', 'main']]);
     expect(analysis.turns).toHaveLength(1);
+  });
+
+  it('clips overlapping model spans within a stream so the timeline does not draw them on top of each other', () => {
+    // The second request starts before the first one finishes; the rendered timeline should
+    // shorten the first span to end where the second begins, while `original` keeps the
+    // true duration for the inspector and tooltip.
+    const analysis = analyzeSession([
+      rec(0, 5000, { finishReason: 'tool_calls', toolNames: '["bash"]', toolCallsCount: 1 }),
+      rec(3000, 2000),
+    ])!;
+    const modelSpans = analysis.spans
+      .filter((s) => s.stream === 'main' && s.kind === 'model')
+      .sort((a, b) => a.t0 - b.t0);
+    expect(modelSpans).toHaveLength(2);
+    expect(modelSpans[0].t1).toBeGreaterThan(modelSpans[1].t0);
+    const clipped = clipOverlappingSpans(analysis.spans);
+    const clippedModel = clipped
+      .filter((s) => s.stream === 'main' && s.kind === 'model')
+      .sort((a, b) => a.t0 - b.t0);
+    expect(clippedModel[0].t1).toBe(clippedModel[1].t0);
+    expect(clippedModel[1].t1).toBe(modelSpans[1].t1);
+    expect(clippedModel[0].original).toBe(modelSpans[0]);
+    expect(clippedModel[0].original.t1).toBe(modelSpans[0].t1);
+  });
+
+  it('clips against the first later span even when spans share a start time', () => {
+    // A[0,10], B[0,5], C[3,8]: A must stop at 3 (C's start), not stay at 10.
+    const span = (t0: number, t1: number): SessionSpan => ({
+      kind: 'model',
+      t0,
+      t1,
+      stream: 'main',
+      label: 'x',
+      request: {} as SessionSpan['request'],
+    });
+    const clipped = clipOverlappingSpans([span(0, 10), span(0, 5), span(3, 8)]).sort(
+      (a, b) => a.t0 - b.t0 || a.t1 - b.t1
+    );
+    expect(clipped.map((s) => [s.t0, s.t1])).toEqual([
+      [0, 3],
+      [0, 3],
+      [3, 8],
+    ]);
   });
 });
