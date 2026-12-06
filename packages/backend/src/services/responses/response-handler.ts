@@ -1003,6 +1003,9 @@ async function finalizeUsage(
 
   // Capture response metadata
   usageRecord.toolCallsCount = unifiedResponse.tool_calls?.length ?? null;
+  usageRecord.toolNames = unifiedResponse.tool_calls?.length
+    ? JSON.stringify(unifiedResponse.tool_calls.map((call) => call.function.name))
+    : null;
   usageRecord.finishReason =
     unifiedResponse.clientError?.code ?? unifiedResponse.finishReason ?? null;
 

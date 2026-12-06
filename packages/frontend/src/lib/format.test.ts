@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
+  formatClockOffset,
   formatCost,
   formatCostIn,
+  formatElapsed,
   getEstimatedBytesPerToken,
   resolveProgressBytesPerToken,
 } from './format';
@@ -113,5 +115,27 @@ describe('formatCostIn', () => {
   it('applies a non-USD symbol in the locale currency position', () => {
     expect(formatCostIn(1.5, { currency: 'EUR', rate: 1, symbol: '€' })).toBe('€1.5000');
     expect(formatCostIn(1.5, { currency: 'EUR', rate: 1, symbol: 'EUR ' })).toBe('EUR 1.5000');
+  });
+});
+
+describe('formatElapsed', () => {
+  it('scales units from ms to minutes', () => {
+    expect(formatElapsed(340)).toBe('340ms');
+    expect(formatElapsed(2300)).toBe('2.3s');
+    expect(formatElapsed(45_400)).toBe('45s');
+    expect(formatElapsed(250_000)).toBe('4m 10s');
+  });
+
+  it('carries rounded-up seconds into the minute', () => {
+    expect(formatElapsed(119_600)).toBe('2m 00s');
+    expect(formatElapsed(59_600)).toBe('1m 00s');
+  });
+});
+
+describe('formatClockOffset', () => {
+  it('pads to mm:ss.s and lets minutes exceed 59', () => {
+    expect(formatClockOffset(0)).toBe('00:00.0');
+    expect(formatClockOffset(75_300)).toBe('01:15.3');
+    expect(formatClockOffset(3_725_000)).toBe('62:05.0');
   });
 });

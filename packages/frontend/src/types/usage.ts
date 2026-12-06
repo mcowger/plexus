@@ -82,6 +82,8 @@ export interface ProviderPerformanceData {
 export interface UsageRecord {
   requestId: string;
   clientRequestId?: string | null;
+  sessionId?: string | null;
+  agentSessionId?: string | null;
   date: string;
   sourceIp?: string;
   apiKey?: string;
@@ -133,6 +135,7 @@ export interface UsageRecord {
   parallelToolCallsEnabled?: boolean;
   // Response metadata
   toolCallsCount?: number;
+  toolNames?: string | null;
   finishReason?: string;
   // Retry metadata
   attemptCount?: number;

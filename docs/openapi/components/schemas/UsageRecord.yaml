@@ -7,6 +7,20 @@ properties:
     type: string
     format: uuid
     description: Unique request identifier (UUID).
+  sessionId:
+    type:
+      - string
+      - 'null'
+    description: >
+      Client-provided conversation id shared by every request in the session,
+      including its sub-agents. Null when the client sends none.
+  agentSessionId:
+    type:
+      - string
+      - 'null'
+    description: >
+      Sub-agent id when the request came from an agent other than the root
+      session; null for the root agent.
   date:
     type: string
     format: date-time
@@ -310,6 +324,13 @@ properties:
       - integer
       - 'null'
     description: Number of tool calls made in the response.
+  toolNames:
+    type:
+      - string
+      - 'null'
+    description: >
+      JSON array of the tool names the model called in the response, in call
+      order (e.g. `["Read","Bash"]`).
   finishReason:
     type:
       - string

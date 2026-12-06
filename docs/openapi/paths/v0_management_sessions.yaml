@@ -1,0 +1,125 @@
+get:
+  tags:
+    - Management — Usage
+  summary: List client sessions
+  description: |
+    One summary row per client session: requests that share a conversation id
+    sent by the client. Newest activity first. Fetch a session's requests with
+    `GET /v0/management/usage?sessionId=<id>&sortBy=date&sortDir=asc`.
+
+    ## How sessions are identified
+
+    Plexus reads the session from request headers, first match wins:
+    `x-session-id`, `session-id`, `session_id`, `x-claude-code-session-id`,
+    `x-opencode-session`, `x-session-affinity`, `x-multi-turn-session-id`,
+    `x-client-session-id`. For Claude Code versions that send no session
+    header, the id is read from `metadata.user_id` in the request body.
+    `x-client-request-id` is per-request and is never used.
+
+    A sub-agent's own id (`x-claude-code-agent-id`, `thread-id`, or a session
+    header that differs from the root session) is recorded as `agentSessionId`
+    on the request. Requests from clients that send no session id are not part
+    of any session.
+
+    ## Scoping
+
+    Limited principals are force-scoped to their own `apiKey`, regardless of
+    query parameters. Admins see all sessions.
+
+    ## Time window
+
+    `startDate` / `endDate` filter whole sessions by the start time of their
+    last request. A session that straddles the window keeps its full
+    aggregates.
+  security:
+    - AdminKey: []
+  parameters:
+    - in: query
+      name: limit
+      schema:
+        type: integer
+        default: 50
+        minimum: 1
+        maximum: 200
+    - in: query
+      name: offset
+      schema:
+        type: integer
+        default: 0
+    - in: query
+      name: startDate
+      schema:
+        type: string
+        format: date-time
+      description: Only sessions whose last request started at or after this time.
+    - in: query
+      name: endDate
+      schema:
+        type: string
+        format: date-time
+      description: Only sessions whose last request started at or before this time.
+    - in: query
+      name: apiKey
+      schema:
+        type: string
+      description: Substring match on the API key name (exact match for limited principals).
+  responses:
+    '200':
+      description: Session summaries, newest activity first.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    sessionId:
+                      type: string
+                    apiKey:
+                      type:
+                        - string
+                        - 'null'
+                    requests:
+                      type: integer
+                    agents:
+                      type: integer
+                      description: Distinct sub-agent ids in the session, not counting the root agent.
+                    startTime:
+                      type: integer
+                      description: First request start, epoch milliseconds.
+                    endTime:
+                      type: integer
+                      description: Latest request end (start + duration), epoch milliseconds.
+                    costTotal:
+                      type: number
+                    tokens:
+                      type: integer
+                      description: Input + output + cache read + cache write tokens.
+                    toolCalls:
+                      type: integer
+                  required:
+                    - sessionId
+                    - apiKey
+                    - requests
+                    - agents
+                    - startTime
+                    - endTime
+                    - costTotal
+                    - tokens
+                    - toolCalls
+              limit:
+                type: integer
+              offset:
+                type: integer
+            required:
+              - data
+              - limit
+              - offset
+    '400':
+      description: Invalid `startDate` or `endDate`.
+    '401':
+      description: Authentication required or invalid credentials.
+  operationId: getV0ManagementSessions

@@ -16,6 +16,7 @@ import { CLIENT_REQUEST_ID_HEADER, getClientRequestId } from '../../utils/client
 import { getClientIp } from '../../utils/ip';
 import { logger } from '../../utils/logger';
 import { sanitizeHeaders } from '../../utils/sanitize-headers';
+import { resolveSessionIdentity } from '../../utils/session-identity';
 import { getGlobalStallConfig, wireStallDetection } from '../../utils/stall';
 import { wireEarlyDisconnectDetection, wireUpstreamTimeout } from '../../utils/timeout';
 import { saveQuotaBlockedUsage, saveQuotaExceededUsage } from './_quota-error';
@@ -39,6 +40,7 @@ export async function registerMessagesRoute(
     let usageRecord: Partial<UsageRecord> = {
       requestId,
       clientRequestId,
+      ...resolveSessionIdentity(request.headers, request.body),
       date: new Date().toISOString(),
       sourceIp: getClientIp(request),
       incomingApiType: 'messages',

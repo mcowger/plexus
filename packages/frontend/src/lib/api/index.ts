@@ -1,5 +1,6 @@
 import * as aliasesApi from './aliases';
 import * as mcpApi from './mcp';
+import * as sessionsApi from './sessions';
 import * as settingsApi from './settings';
 import * as usageApi from './usage';
 
@@ -40,6 +41,8 @@ export const api = {
   clearProviderPerformance: usageApi.clearProviderPerformance,
   getLogs: usageApi.getLogs,
   getUsageRecords: usageApi.getUsageRecords,
+  getSessions: sessionsApi.getSessions,
+  getSessionRequests: sessionsApi.getSessionRequests,
 
   // Config & System
   getConfig: settingsApi.getConfig,

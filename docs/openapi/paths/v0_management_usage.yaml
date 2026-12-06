@@ -71,6 +71,13 @@ get:
       schema:
         type: string
     - in: query
+      name: sessionId
+      schema:
+        type: string
+      description: >
+        Only requests that belong to this client session (see
+        `GET /v0/management/sessions`).
+    - in: query
       name: attribution
       schema:
         type: string

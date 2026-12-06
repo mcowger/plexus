@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-import { and, asc, desc, eq, getTableName, gte, like, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableName, gte, isNotNull, like, lt, lte, sql } from 'drizzle-orm';
 
 import { getDatabase, getSchema } from '../../db/client';
 import { NewRequestUsage } from '../../db/types';
@@ -43,6 +43,7 @@ export interface ProgressUpdate {
 export interface UsageFilters {
   requestId?: string;
   clientRequestId?: string;
+  sessionId?: string;
   startDate?: string;
   endDate?: string;
   apiKey?: string;
@@ -60,6 +61,43 @@ export interface UsageFilters {
   minDurationMs?: number;
   maxDurationMs?: number;
   responseStatus?: string;
+}
+
+export interface SessionFilters {
+  apiKey?: string;
+  /** Same semantics as UsageFilters.apiKeyMatch; limited users are forced to 'exact'. */
+  apiKeyMatch?: 'exact' | 'like';
+  /** Epoch ms bounds on the session's last request. */
+  activeAfter?: number;
+  activeBefore?: number;
+}
+
+/** Aggregate columns arrive as number, string or bigint depending on the SQL dialect. */
+type DbCount = number | string | bigint;
+
+interface SessionAggregateRow {
+  sessionId: string | null;
+  apiKey: string | null;
+  requests: DbCount;
+  agents: DbCount;
+  startTime: DbCount;
+  endTime: DbCount;
+  costTotal: DbCount;
+  tokens: DbCount;
+  toolCalls: DbCount;
+}
+
+export interface SessionSummary {
+  sessionId: string;
+  apiKey: string | null;
+  requests: number;
+  /** Distinct sub-agent ids seen in the session, not counting the root agent. */
+  agents: number;
+  startTime: number;
+  endTime: number;
+  costTotal: number;
+  tokens: number;
+  toolCalls: number;
 }
 
 export interface PaginationOptions {
@@ -432,6 +470,8 @@ export class UsageStorageService extends EventEmitter {
         .values({
           requestId: record.requestId!,
           clientRequestId: record.clientRequestId || null,
+          sessionId: record.sessionId || null,
+          agentSessionId: record.agentSessionId || null,
           date: record.date || new Date().toISOString(),
           sourceIp: record.sourceIp || null,
           apiKey: record.apiKey || null,
@@ -815,6 +855,9 @@ export class UsageStorageService extends EventEmitter {
     if (filters.clientRequestId) {
       conditions.push(eq(schema.requestUsage.clientRequestId, filters.clientRequestId));
     }
+    if (filters.sessionId) {
+      conditions.push(eq(schema.requestUsage.sessionId, filters.sessionId));
+    }
     if (filters.startDate) {
       conditions.push(gte(schema.requestUsage.date, filters.startDate));
     }
@@ -877,6 +920,8 @@ export class UsageStorageService extends EventEmitter {
         .select({
           requestId: schema.requestUsage.requestId,
           clientRequestId: schema.requestUsage.clientRequestId,
+          sessionId: schema.requestUsage.sessionId,
+          agentSessionId: schema.requestUsage.agentSessionId,
           date: schema.requestUsage.date,
           sourceIp: schema.requestUsage.sourceIp,
           apiKey: schema.requestUsage.apiKey,
@@ -925,6 +970,7 @@ export class UsageStorageService extends EventEmitter {
           messageCount: schema.requestUsage.messageCount,
           parallelToolCallsEnabled: schema.requestUsage.parallelToolCallsEnabled,
           toolCallsCount: schema.requestUsage.toolCallsCount,
+          toolNames: schema.requestUsage.toolNames,
           finishReason: schema.requestUsage.finishReason,
           kwhUsed: schema.requestUsage.kwhUsed,
           responseBytes: schema.requestUsage.responseBytes,
@@ -944,6 +990,8 @@ export class UsageStorageService extends EventEmitter {
       const mappedData: UsageRecord[] = data.map((row: any) => ({
         requestId: row.requestId,
         clientRequestId: row.clientRequestId,
+        sessionId: row.sessionId,
+        agentSessionId: row.agentSessionId,
         date: row.date,
         sourceIp: row.sourceIp,
         apiKey: row.apiKey,
@@ -994,6 +1042,7 @@ export class UsageStorageService extends EventEmitter {
         messageCount: row.messageCount,
         parallelToolCallsEnabled: !!row.parallelToolCallsEnabled,
         toolCallsCount: row.toolCallsCount,
+        toolNames: row.toolNames,
         finishReason: row.finishReason,
         kwhUsed: row.kwhUsed,
         responseBytes: row.responseBytes ?? null,
@@ -1013,6 +1062,69 @@ export class UsageStorageService extends EventEmitter {
       };
     } catch (error) {
       logger.error('Failed to query usage', error);
+      throw error;
+    }
+  }
+
+  /**
+   * One row per client session (requests sharing `session_id`), newest activity
+   * first. The activity window filters whole sessions by their last request, so
+   * a session that straddles the window keeps its full aggregates.
+   */
+  async getSessions(
+    filters: SessionFilters,
+    pagination: { limit: number; offset: number }
+  ): Promise<SessionSummary[]> {
+    const db = this.ensureDb();
+    const t = this.schema!.requestUsage;
+    const lastStart = sql`max(${t.startTime})`;
+
+    const conditions = [isNotNull(t.sessionId)];
+    if (filters.apiKey) {
+      conditions.push(
+        filters.apiKeyMatch === 'exact'
+          ? eq(t.apiKey, filters.apiKey)
+          : like(t.apiKey, `%${filters.apiKey}%`)
+      );
+    }
+    const having = [];
+    if (filters.activeAfter !== undefined) having.push(gte(lastStart, filters.activeAfter));
+    if (filters.activeBefore !== undefined) having.push(lte(lastStart, filters.activeBefore));
+
+    try {
+      const rows = await db
+        .select({
+          sessionId: t.sessionId,
+          apiKey: sql<string | null>`max(${t.apiKey})`,
+          requests: sql<number>`count(*)`,
+          agents: sql<number>`count(distinct ${t.agentSessionId})`,
+          startTime: sql<number>`min(${t.startTime})`,
+          endTime: sql<number>`max(${t.startTime} + coalesce(${t.durationMs}, 0))`,
+          costTotal: sql<number>`coalesce(sum(${t.costTotal}), 0)`,
+          tokens: sql<number>`coalesce(sum(coalesce(${t.tokensInput}, 0) + coalesce(${t.tokensOutput}, 0) + coalesce(${t.tokensCached}, 0) + coalesce(${t.tokensCacheWrite}, 0)), 0)`,
+          toolCalls: sql<number>`coalesce(sum(${t.toolCallsCount}), 0)`,
+        })
+        .from(t)
+        .where(and(...conditions))
+        .groupBy(t.sessionId)
+        .having(having.length > 0 ? and(...having) : undefined)
+        .orderBy(desc(lastStart))
+        .limit(pagination.limit)
+        .offset(pagination.offset);
+
+      return rows.map((row: SessionAggregateRow) => ({
+        sessionId: row.sessionId!,
+        apiKey: row.apiKey,
+        requests: Number(row.requests),
+        agents: Number(row.agents),
+        startTime: Number(row.startTime),
+        endTime: Number(row.endTime),
+        costTotal: Number(row.costTotal),
+        tokens: Number(row.tokens),
+        toolCalls: Number(row.toolCalls),
+      }));
+    } catch (error) {
+      logger.error('Failed to query sessions', error);
       throw error;
     }
   }

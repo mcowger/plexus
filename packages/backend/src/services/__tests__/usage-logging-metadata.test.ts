@@ -344,6 +344,20 @@ describe('UsageInspector Metadata Robustness', () => {
     expect(record?.finishReason).toBe('tool_use');
   });
 
+  it('should record the names of called tools as a JSON array, in call order', async () => {
+    const snapshot = {
+      content: [
+        { type: 'tool_use', id: 't1', name: 'Read' },
+        { type: 'tool_use', id: 't2', name: 'Bash' },
+      ],
+      stop_reason: 'tool_use',
+      usage: { input_tokens: 10, output_tokens: 20 },
+    };
+
+    const record = await runInspector('anthropic-tool-names', 'messages', snapshot);
+    expect(JSON.parse(record?.toolNames ?? 'null')).toEqual(['Read', 'Bash']);
+  });
+
   it('should handle generic fallback for unknown formats', async () => {
     const requestId = 'generic-fallback';
     const snapshot = {

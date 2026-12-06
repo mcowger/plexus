@@ -4,6 +4,7 @@ import { FastifyInstance } from 'fastify';
 
 import { getCurrentDialect, getSchema } from '../../db/client';
 import {
+  type SessionFilters,
   type UsageSortDirection,
   type UsageSortField,
   UsageStorageService,
@@ -15,6 +16,8 @@ import { isLimited, scopedKeyName } from './_principal';
 const USAGE_FIELDS = new Set([
   'requestId',
   'clientRequestId',
+  'sessionId',
+  'agentSessionId',
   'date',
   'sourceIp',
   'apiKey',
@@ -63,6 +66,7 @@ const USAGE_FIELDS = new Set([
   'messageCount',
   'parallelToolCallsEnabled',
   'toolCallsCount',
+  'toolNames',
   'finishReason',
   'hasDebug',
   'hasError',
@@ -350,6 +354,7 @@ export async function registerUsageRoutes(
       endDate: query.endDate,
       requestId: query.requestId,
       clientRequestId: query.clientRequestId,
+      sessionId: query.sessionId,
       apiKey: query.apiKey,
       incomingApiType: query.incomingApiType,
       provider: query.provider,
@@ -392,6 +397,38 @@ export async function registerUsageRoutes(
       });
     } catch (e: any) {
       return reply.code(500).send({ error: e.message });
+    }
+  });
+
+  fastify.get('/v0/management/sessions', async (request, reply) => {
+    const query = request.query as Record<string, string | undefined>;
+    const limit = Math.min(Math.max(Number.parseInt(query.limit ?? '', 10) || 50, 1), 200);
+    const offset = Math.max(Number.parseInt(query.offset ?? '', 10) || 0, 0);
+
+    const filters: SessionFilters = { apiKey: query.apiKey };
+    for (const [param, key] of [
+      ['startDate', 'activeAfter'],
+      ['endDate', 'activeBefore'],
+    ] as const) {
+      const raw = query[param];
+      if (!raw) continue;
+      const ms = Date.parse(raw);
+      if (Number.isNaN(ms)) return reply.code(400).send({ error: `Invalid ${param}` });
+      filters[key] = ms;
+    }
+
+    // Limited users are force-scoped to their own key, same as /usage.
+    const scopeKey = scopedKeyName(request);
+    if (scopeKey) {
+      filters.apiKey = scopeKey;
+      filters.apiKeyMatch = 'exact';
+    }
+
+    try {
+      const data = await usageStorage.getSessions(filters, { limit, offset });
+      return reply.send({ data, limit, offset });
+    } catch (e) {
+      return reply.code(500).send({ error: e instanceof Error ? e.message : String(e) });
     }
   });
 
