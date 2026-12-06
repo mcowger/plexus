@@ -63,6 +63,7 @@ export const api = {
   updateVisionFallthroughConfig: aliasesApi.updateVisionFallthroughConfig,
   deleteProvider: settingsApi.deleteProvider,
   getAffectedAliases: aliasesApi.getAffectedAliases,
+  recalculateAutoTargets: aliasesApi.recalculateAutoTargets,
 
   // Aliases & Models
   saveAlias: aliasesApi.saveAlias,

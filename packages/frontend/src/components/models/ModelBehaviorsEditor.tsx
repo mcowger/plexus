@@ -7,14 +7,17 @@ import type {
   CompactionSettings,
   InjectCacheControlBehavior,
 } from '../../lib/api';
+import { SELECTOR_LABELS } from '../../lib/selectors';
 import { Badge } from '../ui/Badge';
 import { DebouncedInput } from '../ui/DebouncedInput';
 import { Switch } from '../ui/Switch';
+import { TagSelect } from '../ui/TagSelect';
 import { AliasExtraBodyEditor } from './AliasExtraBodyEditor';
 
 interface Props {
   editingAlias: Alias;
   setEditingAlias: React.Dispatch<React.SetStateAction<Alias>>;
+  providerIds: string[];
 }
 
 /**
@@ -23,9 +26,15 @@ interface Props {
  */
 type CacheControlMode = 'auto' | 'on' | 'off';
 
-export function ModelBehaviorsEditor({ editingAlias, setEditingAlias }: Props) {
+export function ModelBehaviorsEditor({ editingAlias, setEditingAlias, providerIds }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const [isCompactionOpen, setIsCompactionOpen] = useState(false);
+
+  const updateAutoTargets = (patch: Partial<NonNullable<Alias['auto_targets']>>) =>
+    setEditingAlias({
+      ...editingAlias,
+      auto_targets: { ...editingAlias.auto_targets, enabled: true, ...patch },
+    });
 
   const getBehavior = (type: AliasBehavior['type']): boolean => {
     return (editingAlias.advanced ?? []).some((b) => b.type === type && b.enabled !== false);
@@ -259,24 +268,71 @@ export function ModelBehaviorsEditor({ editingAlias, setEditingAlias }: Props) {
               />
             </div>
             {editingAlias.auto_targets?.enabled && (
-              <div className="pb-1">
-                <label className="font-body text-text-secondary mb-1 block text-[11px] font-medium">
-                  Upstream model id
-                </label>
-                <input
-                  type="text"
-                  aria-label="Auto-map upstream model id"
-                  className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border py-1 pr-2 pl-2 text-[12px] outline-none"
-                  placeholder="Defaults to this alias's target models, or the alias name"
-                  value={editingAlias.auto_targets.model ?? ''}
-                  onChange={(e) =>
-                    setEditingAlias({
-                      ...editingAlias,
-                      auto_targets: {
-                        ...editingAlias.auto_targets,
-                        enabled: true,
-                        model: e.target.value || undefined,
-                      },
+              <div className="flex flex-col gap-2 pb-1">
+                <div>
+                  <label className="font-body text-text-secondary mb-1 block text-[11px] font-medium">
+                    Upstream model id
+                  </label>
+                  <input
+                    type="text"
+                    aria-label="Auto-map upstream model id"
+                    className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border py-1 pr-2 pl-2 text-[12px] outline-none"
+                    placeholder="Defaults to this alias's target models, or the alias name"
+                    value={editingAlias.auto_targets.model ?? ''}
+                    onChange={(e) => updateAutoTargets({ model: e.target.value || undefined })}
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="font-body text-text-secondary mb-1 block text-[11px] font-medium">
+                      Selector
+                    </label>
+                    <select
+                      aria-label="Auto-map selector"
+                      className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border px-2 py-1 text-[12px] outline-none"
+                      value={editingAlias.auto_targets.selector ?? 'in_order'}
+                      onChange={(e) => updateAutoTargets({ selector: e.target.value })}
+                    >
+                      {Object.entries(SELECTOR_LABELS).map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="font-body text-text-secondary mb-1 block text-[11px] font-medium">
+                      Group name
+                    </label>
+                    <input
+                      type="text"
+                      aria-label="Auto-map group name"
+                      className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border py-1 pr-2 pl-2 text-[12px] outline-none"
+                      placeholder="auto"
+                      value={editingAlias.auto_targets.group_name ?? ''}
+                      onChange={(e) =>
+                        updateAutoTargets({ group_name: e.target.value || undefined })
+                      }
+                    />
+                  </div>
+                </div>
+                <TagSelect
+                  label="Allowed Providers"
+                  placeholder="Optional: limit to these providers..."
+                  options={providerIds}
+                  selected={editingAlias.auto_targets.providers ?? []}
+                  onChange={(providers) =>
+                    updateAutoTargets({ providers: providers.length > 0 ? providers : undefined })
+                  }
+                />
+                <TagSelect
+                  label="Excluded Providers"
+                  placeholder="Optional: select providers to exclude..."
+                  options={providerIds}
+                  selected={editingAlias.auto_targets.exclude_providers ?? []}
+                  onChange={(exclude) =>
+                    updateAutoTargets({
+                      exclude_providers: exclude.length > 0 ? exclude : undefined,
                     })
                   }
                 />

@@ -7,6 +7,7 @@ import {
   Download,
   ListFilter,
   Plus,
+  RefreshCw,
   Trash2,
   X,
   Zap,
@@ -98,6 +99,7 @@ export const Models = () => {
     hasSuppressedImportModels,
     isImporting,
     handleOpenImport,
+    handleRecalculateAutoTargets,
     handleSuppressImportModel,
     handleUnsuppressAllImportModels,
     handleSaveImports,
@@ -298,6 +300,16 @@ export const Models = () => {
               title="Delete All"
             >
               <span className="hidden sm:inline">Delete All</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<RefreshCw size={14} />}
+              onClick={handleRecalculateAutoTargets}
+              aria-label="Recalculate auto targets"
+              title="Recalculate auto-mapped targets from current provider models"
+            >
+              <span className="hidden sm:inline">Recalculate</span>
             </Button>
             <Button
               variant="secondary"
@@ -660,7 +672,11 @@ export const Models = () => {
             </div>
 
             {/* Advanced accordion (behaviors + architecture) */}
-            <ModelBehaviorsEditor editingAlias={editingAlias} setEditingAlias={setEditingAlias} />
+            <ModelBehaviorsEditor
+              editingAlias={editingAlias}
+              setEditingAlias={setEditingAlias}
+              providerIds={providers.map((p) => p.id)}
+            />
 
             <div className="bg-border-glass h-px" style={{ margin: '4px 0' }}></div>
 

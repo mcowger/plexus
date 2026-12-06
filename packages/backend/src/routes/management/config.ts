@@ -285,6 +285,22 @@ export async function registerConfigRoutes(
     }
   });
 
+  // Auto-mapped target groups are derived at config rebuild. Force a rebuild so
+  // changes to provider model lists are reflected without editing anything.
+  fastify.post('/v0/management/aliases/recalculate-auto-targets', async (_request, reply) => {
+    try {
+      await configService.flush();
+      const models = configService.getConfig().models ?? {};
+      const recalculated = Object.values(models).filter(
+        (alias) => alias.auto_targets?.enabled === true
+      ).length;
+      return reply.send({ recalculated });
+    } catch (e: any) {
+      logger.error('Failed to recalculate auto targets', e);
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
+  });
+
   // Using wildcard to support slugs containing '/' (e.g. "provider/model")
   fastify.get('/v0/management/aliases/*', async (request, reply) => {
     const slug = (request.params as { '*': string })['*'];

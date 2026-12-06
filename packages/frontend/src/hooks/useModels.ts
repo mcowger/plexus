@@ -264,6 +264,17 @@ export const useModels = () => {
     }
   };
 
+  const handleRecalculateAutoTargets = async () => {
+    try {
+      const { recalculated } = await api.recalculateAutoTargets();
+      toast.success(
+        `Recalculated auto targets for ${recalculated} alias${recalculated === 1 ? '' : 'es'}`
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to recalculate auto targets');
+    }
+  };
+
   const handleDeleteAll = async () => {
     try {
       await api.deleteAllAliases();
@@ -584,6 +595,7 @@ export const useModels = () => {
     hasSuppressedImportModels,
     isImporting,
     handleOpenImport,
+    handleRecalculateAutoTargets,
     handleSuppressImportModel,
     handleUnsuppressAllImportModels,
     handleSaveImports,

@@ -88,6 +88,17 @@ export const deleteAlias = async (aliasId: string): Promise<void> => {
   }
 };
 
+export const recalculateAutoTargets = async (): Promise<{ recalculated: number }> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/aliases/recalculate-auto-targets`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Failed to recalculate auto targets');
+  }
+  return (await res.json()) as { recalculated: number };
+};
+
 export const deleteAllAliases = async (): Promise<void> => {
   const res = await fetchWithAuth(`${API_BASE}/v0/management/models`, {
     method: 'DELETE',

@@ -261,8 +261,13 @@ describe('OCR review workflow', () => {
         repo: { owner: 'owner', repo: 'plexus' },
         payload: { pull_request: { number: 123 } },
       },
-      require: () => ({ readFileSync: readReview }),
-      process: { env: { REVIEW_FILE: '/tmp/ocr-result.json', OCR_OUTCOME: outcome } },
+      require: () => ({
+        readdirSync: () => [{ name: 'ocr-review.abc123', isDirectory: () => true }],
+        existsSync: () => true,
+        statSync: () => ({ mtimeMs: 1 }),
+        readFileSync: readReview,
+      }),
+      process: { env: { REPORT_ROOT: '/runner/temp', OCR_OUTCOME: outcome } },
     });
     return core;
   }
