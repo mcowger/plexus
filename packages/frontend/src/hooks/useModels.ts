@@ -29,6 +29,7 @@ const EMPTY_ALIAS: Alias = {
   priority: 'selector',
   target_groups: [{ name: 'default', selector: 'random', targets: [] }],
   sticky_session: true,
+  auto_targets: { enabled: false },
 };
 
 const IMPORT_SUPPRESSIONS_STORAGE_KEY = 'plexus_suppressed_import_models';
@@ -260,6 +261,18 @@ export const useModels = () => {
       console.error('Failed to delete alias', e);
       toast.error('Failed to delete alias');
       return false;
+    }
+  };
+
+  const handleRecalculateAutoTargets = async () => {
+    try {
+      const { recalculated } = await api.recalculateAutoTargets();
+      await loadData();
+      toast.success(
+        `Recalculated auto targets for ${recalculated} alias${recalculated === 1 ? '' : 'es'}`
+      );
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to recalculate auto targets');
     }
   };
 
@@ -583,6 +596,7 @@ export const useModels = () => {
     hasSuppressedImportModels,
     isImporting,
     handleOpenImport,
+    handleRecalculateAutoTargets,
     handleSuppressImportModel,
     handleUnsuppressAllImportModels,
     handleSaveImports,

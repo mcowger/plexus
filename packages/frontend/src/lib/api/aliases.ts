@@ -23,6 +23,7 @@ export function aliasToConfigPayload(alias: Alias): Record<string, unknown> {
     enforce_limits: alias.enforce_limits || false,
     sticky_session: alias.sticky_session ?? true,
     synthetic_safeguard_approval: alias.synthetic_safeguard_approval || false,
+    ...(alias.auto_targets ? { auto_targets: alias.auto_targets } : {}),
     ...(alias.preferred_api?.length ? { preferred_api: alias.preferred_api } : {}),
     ...(alias.type && { type: alias.type }),
     ...(alias.advanced?.length ? { advanced: alias.advanced } : {}),
@@ -85,6 +86,17 @@ export const deleteAlias = async (aliasId: string): Promise<void> => {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error || 'Failed to delete alias');
   }
+};
+
+export const recalculateAutoTargets = async (): Promise<{ recalculated: number }> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/aliases/recalculate-auto-targets`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error || 'Failed to recalculate auto targets');
+  }
+  return (await res.json()) as { recalculated: number };
 };
 
 export const deleteAllAliases = async (): Promise<void> => {
@@ -216,6 +228,7 @@ export const getAliases = async (): Promise<Alias[]> => {
       enforce_limits?: boolean;
       sticky_session?: boolean;
       synthetic_safeguard_approval?: boolean;
+      auto_targets?: Alias['auto_targets'];
       advanced?: Alias['advanced'];
       metadata?: Alias['metadata'];
       preferred_api?: Alias['preferred_api'];
@@ -276,6 +289,7 @@ export const getAliases = async (): Promise<Alias[]> => {
         enforce_limits: val.enforce_limits || false,
         sticky_session: val.sticky_session ?? true,
         synthetic_safeguard_approval: val.synthetic_safeguard_approval || false,
+        auto_targets: val.auto_targets,
         advanced: val.advanced || [],
         metadata: val.metadata,
         preferred_api: val.preferred_api || [],

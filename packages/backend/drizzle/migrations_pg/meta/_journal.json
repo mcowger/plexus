@@ -687,6 +687,13 @@
       "when": 1796283029142,
       "tag": "0097_add_request_usage_bytes",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796523591431,
+      "tag": "0098_add_alias_auto_targets",
+      "breakpoints": true
     }
   ]
 }
