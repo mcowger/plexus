@@ -20,16 +20,8 @@ export function CacheResponsesInstructionsControl({
 
   return (
     <div
-      style={{
-        gridColumn: '1 / -1',
-        padding: '4px 8px',
-        borderRadius: 'var(--radius-sm)',
-        border: '1px solid var(--color-border-glass)',
-        background: mode === 'auto' ? 'var(--color-bg-glass)' : 'var(--color-bg-hover)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '6px',
-      }}
+      className="border-border-glass flex flex-col gap-1.5 border-b py-1.5 last:border-b-0"
+      style={{ gridColumn: '1 / -1' }}
     >
       <div>
         <div className="font-body text-text text-[12px] font-medium">{adapter.label}</div>

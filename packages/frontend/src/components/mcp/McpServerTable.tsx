@@ -76,16 +76,13 @@ export function McpServerTable({
         </div>
       ) : (
         <>
-          <div className="space-y-3 p-3 sm:p-5 md:hidden">
+          <div className="divide-border divide-y md:hidden">
             {serverNames.map((name) => {
               const server = servers[name];
               const headerCount = server.headers ? Object.keys(server.headers).length : 0;
 
               return (
-                <article
-                  key={name}
-                  className="border-border-glass bg-bg-subtle rounded-md border p-3"
-                >
+                <article key={name} className="py-3">
                   <div className="flex items-start justify-between gap-3">
                     <button
                       type="button"
@@ -98,13 +95,9 @@ export function McpServerTable({
                           {name}
                         </span>
                       </div>
-                      <div className="text-text-muted mt-1 text-xs break-all">
-                        {server.mode === 'local_http'
-                          ? `${server.launcher} ${server.package} → 127.0.0.1:${server.port}${server.path || '/mcp'}`
-                          : server.upstream_url}
-                      </div>
                     </button>
                     <div className="flex shrink-0 items-center gap-2">
+                      {/* Row actions stay separate from the editable server name. */}
                       {server.mode !== 'local_http' && !server.oauth && (
                         <Button size="sm" variant="secondary" onClick={() => onManageKeys(name)}>
                           Manage Keys
@@ -126,8 +119,13 @@ export function McpServerTable({
                       </Button>
                     </div>
                   </div>
+                  <div className="text-text-muted mt-1 text-xs wrap-anywhere">
+                    {server.mode === 'local_http'
+                      ? `${server.launcher} ${server.package} → 127.0.0.1:${server.port}${server.path || '/mcp'}`
+                      : server.upstream_url}
+                  </div>
                   {server.mode !== 'local_http' && server.oauth && oauthControls(name)}
-                  <div className="border-border-glass bg-bg-glass mt-3 rounded border px-2 py-1.5 text-xs">
+                  <div className="mt-2 text-xs">
                     <span className="text-text-muted">Headers: </span>
                     <span className="text-text-secondary font-medium">
                       {headerCount > 0 ? `${headerCount} configured` : '-'}

@@ -2,6 +2,7 @@ import Editor from '@monaco-editor/react';
 import { AlertTriangle, Download, RefreshCw, RotateCcw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 
+import { useTheme } from '../../contexts/ThemeContext';
 import { Button } from '../ui/Button';
 import { Disclosure } from '../ui/Disclosure';
 
@@ -49,6 +50,7 @@ export function ConfigurationSnapshot({
   onRestart,
   onExport,
 }: ConfigurationSnapshotProps) {
+  const { theme } = useTheme();
   return (
     <Disclosure
       title="Configuration Snapshot"
@@ -90,7 +92,7 @@ export function ConfigurationSnapshot({
             height="100%"
             defaultLanguage="json"
             value={config}
-            theme="vs-dark"
+            theme={theme === 'light' ? 'vs' : 'vs-dark'}
             options={{
               readOnly: true,
               minimap: { enabled: false },

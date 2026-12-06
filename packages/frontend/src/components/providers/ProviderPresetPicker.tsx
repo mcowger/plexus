@@ -287,7 +287,7 @@ export function ProviderPresetPicker({
   if (isLoading) blankOptionLabel = 'Loading presets…';
 
   return (
-    <div className="border-border-glass bg-bg-subtle flex flex-col gap-2 rounded-md border p-3">
+    <div className="border-border-glass flex flex-col gap-2 border-t pt-3">
       {isEditing && (
         <span className="text-text-muted text-[11px]">
           Replaces endpoints and preset settings. Keeps the provider ID, name, API key, and models.

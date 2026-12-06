@@ -30,8 +30,8 @@ export const Switch: React.FC<SwitchProps> = ({
       }}
       className={clsx(
         'group duration-fast relative inline-block flex-shrink-0 rounded-full border transition-colors outline-none',
-        'border-border-2 bg-slate-800',
-        'data-[checked=true]:from-secondary data-[checked=true]:to-primary data-[checked=true]:border-amber-500/60 data-[checked=true]:bg-gradient-to-br',
+        'border-border-2 bg-bg-card-2',
+        'data-[checked=true]:border-text data-[checked=true]:bg-text',
         'focus-visible:ring-primary focus-visible:ring-offset-bg-deep focus-visible:ring-2 focus-visible:ring-offset-2',
         'disabled:cursor-not-allowed disabled:opacity-50',
         !disabled && 'cursor-pointer',
@@ -44,7 +44,7 @@ export const Switch: React.FC<SwitchProps> = ({
       <span
         aria-hidden="true"
         className={clsx(
-          'duration-fast absolute top-px left-px inline-block rounded-full bg-slate-400 transition-transform group-data-[checked=true]:bg-white',
+          'duration-fast bg-text-muted group-data-[checked=true]:bg-bg-surface absolute top-px left-px inline-block rounded-full transition-transform',
           {
             'h-3.5 w-3.5 group-data-[checked=true]:translate-x-3': size === 'sm',
             'h-4 w-4 group-data-[checked=true]:translate-x-3.5': size === 'md',

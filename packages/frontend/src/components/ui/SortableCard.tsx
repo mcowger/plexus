@@ -197,6 +197,7 @@ export const SortableCard: React.FC<SortableCardProps> = ({ card, isOverlay = fa
        */}
       <div
         data-testid="drag-handle"
+        data-card-grip
         className={clsx(
           'absolute top-1/2 left-2 z-10 hidden -translate-y-1/2 cursor-grab rounded p-1 transition-opacity duration-200 active:cursor-grabbing md:block',
           isHovered || isDragging ? 'opacity-100' : 'opacity-0'
@@ -218,7 +219,7 @@ export const SortableCard: React.FC<SortableCardProps> = ({ card, isOverlay = fa
        * The `pl-8` (padding-left: 2rem) creates space for the absolutely-positioned
        * grip handle so that card content does not overlap with it.
        */}
-      <div data-testid="sortable-card" className="max-w-full min-w-0 md:pl-8">
+      <div data-testid="sortable-card" data-sortable-content className="max-w-full min-w-0 md:pl-8">
         <Card
           title={card.title}
           extra={card.extra}

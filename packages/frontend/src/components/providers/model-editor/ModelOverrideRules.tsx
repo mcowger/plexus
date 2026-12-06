@@ -42,30 +42,12 @@ export function ModelOverrideRules({ modelId, modelConfig, updateModelConfig }: 
         When ANY condition matches, rewrite the model name. Use dotted paths like reasoning.enabled.
       </div>
       {rules.map((rule: any, rIdx: number) => (
-        <div
-          key={rIdx}
-          style={{
-            border: '1px solid var(--color-border-glass)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '6px',
-            marginBottom: '4px',
-            background: 'var(--color-bg-subtle)',
-          }}
-        >
+        <div key={rIdx} className="border-border-glass mb-1 border-b pb-2">
           <div className="font-body text-text-muted mb-1 text-[10px] font-medium">Rewrite</div>
           <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
             <div
-              className="font-body text-text-muted text-[12px]"
-              style={{
-                flex: 2,
-                padding: '5px 8px',
-                background: 'var(--color-bg-glass)',
-                border: '1px solid var(--color-border-glass)',
-                borderRadius: 'var(--radius-sm)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
+              className="font-body text-text-muted truncate text-[12px]"
+              style={{ flex: 2, padding: '5px 0' }}
               title={modelId}
             >
               {modelId}

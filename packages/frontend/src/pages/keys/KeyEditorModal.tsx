@@ -129,7 +129,7 @@ export const KeyEditorModal = ({
 
       {originalKeyName ? (
         editingKey.expiresAt && (
-          <div className="border-border-glass bg-bg-subtle text-text-secondary rounded-md border p-3 text-sm">
+          <div className="text-text-secondary text-sm">
             <div>Expires: {formatExpiry(editingKey.expiresAt)}</div>
             <p className="text-text-muted mt-1 text-xs">Expiry cannot be changed after creation.</p>
           </div>

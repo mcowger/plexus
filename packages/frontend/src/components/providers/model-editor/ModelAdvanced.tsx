@@ -25,9 +25,9 @@ export function ModelAdvanced({
 }: Props) {
   const mappingReady = !!piAiProvider || inlineQuirksAvailable;
   return (
-    <div className="border-border-glass overflow-hidden rounded-md border">
+    <div className="flex flex-col">
       <div
-        className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3"
+        className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5"
         onClick={() => setIsOpen(!isOpen)}
       >
         {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -46,16 +46,7 @@ export function ModelAdvanced({
         )}
       </div>
       {isOpen && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
-            padding: '8px',
-            borderTop: '1px solid var(--color-border-glass)',
-            background: 'var(--color-bg-subtle)',
-          }}
-        >
+        <div className="border-border-glass mt-1 ml-5 flex flex-col gap-1.5 border-l pl-3">
           <div className="flex flex-col gap-0.5">
             <label
               className="flex cursor-pointer items-start gap-2 py-1"

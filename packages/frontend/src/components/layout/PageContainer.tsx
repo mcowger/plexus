@@ -29,8 +29,8 @@ export const PageContainer: React.FC<PageContainerProps> = ({
   return (
     <div
       className={clsx(
-        'mx-auto w-full min-w-0 p-3 sm:p-6',
-        bleed ? 'lg:p-0 lg:*:rounded-none lg:*:border-0' : 'lg:p-8',
+        'mx-auto w-full min-w-0 px-[var(--page-gutter)] py-4 sm:py-6',
+        bleed && 'lg:px-0 lg:*:rounded-none lg:*:border-0',
         widthClasses[width],
         className
       )}

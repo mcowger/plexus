@@ -29,9 +29,9 @@ export function ProviderList({
   return (
     <>
       {/* Mobile cards */}
-      <div className="space-y-3 p-3 md:hidden">
+      <div className="p-3 md:hidden">
         {providers.length === 0 ? (
-          <div className="border-border-glass bg-bg-subtle text-text-secondary rounded-lg border p-4 text-center text-sm">
+          <div className="border-border-glass text-text-secondary rounded-lg border p-4 text-center text-sm">
             No providers configured
           </div>
         ) : (
@@ -39,7 +39,7 @@ export function ProviderList({
             <article
               key={p.id}
               onClick={() => onEdit(p)}
-              className="border-border-glass bg-bg-card hover:border-primary/30 hover:bg-bg-hover rounded-lg border p-3 transition-colors"
+              className="border-border-glass hover:bg-bg-hover cursor-pointer border-b py-3 transition-colors first:pt-0 last:border-b-0"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -57,19 +57,19 @@ export function ProviderList({
                   />
                 </div>
               </div>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                <div className="bg-bg-subtle rounded-md p-2">
+              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+                <div>
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">Models</div>
                   <div className="text-text">{countModels(p)}</div>
                 </div>
-                <div className="bg-bg-subtle rounded-md p-2">
+                <div>
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">
                     Quota/Balance
                   </div>
                   <div className="mt-1 min-h-5">{getQuotaDisplay(p) || '-'}</div>
                 </div>
               </div>
-              <div className="border-border-glass mt-3 flex justify-end border-t pt-3">
+              <div className="mt-2 flex justify-end">
                 <Button
                   size="sm"
                   variant="ghost"

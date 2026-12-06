@@ -86,7 +86,7 @@ export const Modal: React.FC<ModalProps> = ({
       >
         <div
           className={clsx(
-            'flex shrink-0 items-center justify-between gap-3 border-b border-white/5',
+            'border-border flex shrink-0 items-center justify-between gap-3 border-b',
             fullScreenOnMobile ? FULL_SCREEN_HEADER : 'p-4 sm:p-5'
           )}
         >
@@ -113,7 +113,7 @@ export const Modal: React.FC<ModalProps> = ({
         {footer && (
           <div
             className={clsx(
-              'flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-white/5',
+              'border-border flex shrink-0 flex-wrap items-center justify-end gap-2 border-t',
               fullScreenOnMobile ? FULL_SCREEN_FOOTER : 'px-4 py-3 sm:px-5 sm:py-4'
             )}
           >

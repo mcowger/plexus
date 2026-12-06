@@ -41,7 +41,7 @@ export const Input: React.FC<InputProps> = ({
           className={clsx(
             'font-body text-text bg-bg-glass border-border-glass duration-fast placeholder:text-text-muted h-[27px] w-full rounded-sm border px-2 py-0 text-[12px] leading-none transition-all outline-none',
             'hover:border-border-2',
-            'focus:border-primary focus:shadow-[0_0_0_3px_rgba(245,158,11,0.18)]',
+            'focus:border-secondary',
             'disabled:cursor-not-allowed disabled:opacity-50',
             leadingIcon ? 'pl-9' : 'pl-3',
             trailingAction ? 'pr-10' : 'pr-3',

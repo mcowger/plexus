@@ -135,7 +135,7 @@ export const QuotaEditorModal = ({
         </p>
       </div>
 
-      <div className="border-border-glass bg-bg-subtle flex items-start justify-between gap-4 rounded-md border p-3">
+      <div className="border-border flex items-start justify-between gap-4 border-y py-3">
         <div className="min-w-0 flex-1">
           <div className="font-body text-text-secondary text-[13px] font-medium">Shared bucket</div>
           <p className="text-text-muted mt-1 text-xs">

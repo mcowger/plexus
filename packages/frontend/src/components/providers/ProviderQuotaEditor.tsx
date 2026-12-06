@@ -131,7 +131,7 @@ export function ProviderQuotaEditor({
     : null;
 
   return (
-    <div className="border-border-glass bg-bg-subtle flex flex-col gap-1 rounded-md border p-3">
+    <div className="flex flex-col gap-2">
       <label className="font-body text-text-secondary text-[13px] font-medium">Quota Checker</label>
       <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_120px] sm:items-end">
         <div className="flex flex-col gap-1">
@@ -182,7 +182,7 @@ export function ProviderQuotaEditor({
       </div>
 
       {QuotaConfigComponent && (
-        <div className="border-border-glass bg-bg-subtle mt-3 rounded-md border p-3">
+        <div className="border-border-glass mt-3 ml-5 border-l pl-3">
           <QuotaConfigComponent
             options={editingProvider.quotaChecker?.options || {}}
             onChange={setQuotaOptions}
@@ -190,7 +190,7 @@ export function ProviderQuotaEditor({
         </div>
       )}
       {customCheckerIds.includes(selectedQuotaCheckerType) && editingProvider.quotaChecker && (
-        <div className="border-border-glass bg-bg-subtle mt-3 rounded-md border p-3">
+        <div className="border-border-glass mt-3 ml-5 border-l pl-3">
           <CustomQuotaConfig
             checkerId={selectedQuotaCheckerType}
             provider={editingProvider.id}

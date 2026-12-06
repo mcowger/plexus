@@ -501,7 +501,7 @@ const ToolCard = ({
 }: {
   part: Extract<ThreadAssistantMessagePart, { type: 'tool-call' }>;
 }) => (
-  <div className="border-primary/40 my-2 overflow-hidden rounded-md border bg-slate-950/60">
+  <div className="border-primary/40 bg-bg-card-2 my-2 overflow-hidden rounded-md border">
     <div className="border-primary/20 bg-primary/10 flex items-center gap-2 border-b px-3 py-2">
       <Wrench className="text-primary h-3.5 w-3.5" />
       <span className="text-primary font-mono text-[10px] font-bold tracking-wider uppercase">
@@ -514,7 +514,7 @@ const ToolCard = ({
         <div className="text-text-muted mb-1 font-mono text-[9px] tracking-wider uppercase">
           Arguments
         </div>
-        <pre className="text-text-secondary max-h-32 overflow-auto rounded bg-slate-950/70 p-2 font-mono text-[10px] break-words whitespace-pre-wrap">
+        <pre className="text-text-secondary bg-bg-card-2 max-h-32 overflow-auto rounded p-2 font-mono text-[10px] break-words whitespace-pre-wrap">
           {JSON.stringify(part.args, null, 2)}
         </pre>
       </div>
@@ -522,7 +522,7 @@ const ToolCard = ({
         <div className="text-text-muted mb-1 font-mono text-[9px] tracking-wider uppercase">
           Result
         </div>
-        <pre className="text-text-secondary max-h-32 overflow-auto rounded bg-slate-950/70 p-2 font-mono text-[10px] break-words whitespace-pre-wrap">
+        <pre className="text-text-secondary bg-bg-card-2 max-h-32 overflow-auto rounded p-2 font-mono text-[10px] break-words whitespace-pre-wrap">
           {part.result === undefined ? 'Running…' : String(part.result)}
         </pre>
       </div>
@@ -538,12 +538,12 @@ const AssistantParts = () => (
           return <div className="text-text-muted py-1">Thinking…</div>;
         }
         return (
-          <MarkdownTextPrimitive className="[&_a]:text-primary space-y-2 break-words [&_code]:rounded [&_code]:bg-slate-950/70 [&_code]:px-1 [&_pre]:overflow-auto [&_pre]:rounded-md [&_pre]:bg-slate-950/70 [&_pre]:p-3" />
+          <MarkdownTextPrimitive className="[&_a]:text-primary [&_code]:bg-bg-card-2 [&_pre]:bg-bg-card-2 space-y-2 break-words [&_code]:rounded [&_code]:px-1 [&_pre]:overflow-auto [&_pre]:rounded-md [&_pre]:p-3" />
         );
       }
       if (part.type === 'reasoning') {
         return (
-          <details className="border-border text-text-secondary my-2 rounded-md border bg-slate-950/30 px-3 py-2">
+          <details className="border-border text-text-secondary bg-bg-card-2 my-2 rounded-md border px-3 py-2">
             <summary className="text-text-muted cursor-pointer font-mono text-[10px] tracking-wider uppercase">
               Reasoning
             </summary>
@@ -563,7 +563,7 @@ const AssistantParts = () => (
 
 const UserMessage = () => (
   <MessagePrimitive.Root className="mx-auto flex w-full max-w-3xl justify-end px-3 py-2">
-    <div className="bg-primary max-w-[85%] rounded-lg px-3 py-2 text-sm leading-relaxed text-slate-950">
+    <div className="bg-primary text-on-primary max-w-[85%] rounded-lg px-3 py-2 text-sm leading-relaxed">
       <MessagePrimitive.Parts>
         {({ part }) => {
           if (part.type === 'text') return <MessagePartPrimitive.Text />;
@@ -601,7 +601,7 @@ const AssistantMessageView = () => (
 
 const Composer = () => (
   <div className="border-border bg-bg-subtle/90 border-t p-3">
-    <ComposerPrimitive.Root className="border-border mx-auto max-w-3xl rounded-lg border bg-slate-950/70 p-2">
+    <ComposerPrimitive.Root className="border-border bg-bg-card-2 mx-auto max-w-3xl rounded-lg border p-2">
       <ComposerPrimitive.Attachments>
         {({ attachment }) => (
           <AttachmentPrimitive.Root className="border-border bg-bg-subtle text-text-secondary mb-2 inline-flex items-center gap-2 rounded border p-1.5 text-xs">
@@ -626,12 +626,12 @@ const Composer = () => (
           <Paperclip className="h-4 w-4" />
         </ComposerPrimitive.AddAttachment>
         <ThreadPrimitive.If running={false}>
-          <ComposerPrimitive.Send className="bg-primary hover:bg-primary-hover rounded-md p-2 text-slate-950 disabled:opacity-40">
+          <ComposerPrimitive.Send className="bg-primary hover:bg-primary-hover text-on-primary rounded-md p-2 disabled:opacity-40">
             <SendHorizontal className="h-4 w-4" />
           </ComposerPrimitive.Send>
         </ThreadPrimitive.If>
         <ThreadPrimitive.If running>
-          <ComposerPrimitive.Cancel className="bg-danger rounded-md p-2 text-white hover:opacity-90">
+          <ComposerPrimitive.Cancel className="bg-danger text-on-danger rounded-md p-2 hover:opacity-90">
             <Square className="h-4 w-4 fill-current" />
           </ComposerPrimitive.Cancel>
         </ThreadPrimitive.If>

@@ -157,10 +157,8 @@ export const TagSelect: React.FC<TagSelectProps> = ({
       )}
       <div
         className={clsx(
-          'font-body bg-bg-glass flex min-h-[42px] w-full cursor-text flex-wrap items-center gap-1.5 rounded-sm border px-3.5 py-2.5 text-sm backdrop-blur-md transition-all duration-200 outline-none',
-          isOpen
-            ? 'border-primary shadow-[0_0_0_3px_rgba(245,158,11,0.15)]'
-            : 'border-border-glass hover:border-border-glass'
+          'font-body bg-bg-card-2 flex min-h-[38px] w-full cursor-text flex-wrap items-center gap-1.5 rounded-md border px-3 py-2 text-sm transition-colors',
+          isOpen ? 'border-secondary' : 'border-border hover:border-border-2'
         )}
         onClick={handleContainerClick}
       >

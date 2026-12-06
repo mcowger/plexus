@@ -20,19 +20,23 @@ export const ModelTypeBadge: React.FC<ModelTypeBadgeProps> = ({ type, className 
       status = 'connected'; // green
       break;
     case 'transcriptions':
-      customClass = 'text-purple-400 border-purple-500/30 bg-purple-500/15'; // purple
+      customClass =
+        'text-purple-400 [[data-theme=light]_&]:text-purple-700 border-purple-500/30 bg-purple-500/15'; // purple
       break;
     case 'speech':
-      customClass = 'text-orange-400 border-orange-500/30 bg-orange-500/15'; // orange
+      customClass =
+        'text-orange-400 [[data-theme=light]_&]:text-orange-700 border-orange-500/30 bg-orange-500/15'; // orange
       break;
     case 'image':
-      customClass = 'text-pink-400 border-pink-500/30 bg-pink-500/15'; // pink
+      customClass =
+        'text-pink-400 [[data-theme=light]_&]:text-pink-700 border-pink-500/30 bg-pink-500/15'; // pink
       break;
     case 'decisions':
-      customClass = 'text-sky-400 border-sky-500/30 bg-sky-500/15'; // sky
+      customClass =
+        'text-sky-400 [[data-theme=light]_&]:text-sky-700 border-sky-500/30 bg-sky-500/15'; // sky
       break;
     default:
-      customClass = 'text-gray-400 border-gray-500/30 bg-gray-500/15';
+      customClass = 'text-text-secondary border-border-glass bg-bg-subtle';
   }
 
   return (

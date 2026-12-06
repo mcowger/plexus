@@ -5,6 +5,7 @@ import { MainLayout } from './components/layout/MainLayout';
 import { VersionReloader } from './components/VersionReloader';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { SidebarProvider } from './contexts/SidebarContext';
+import { ThemeProvider } from './contexts/ThemeContext';
 import { ToastProvider } from './contexts/ToastContext';
 import { Config } from './pages/Config';
 import { CustomQuotaCheckers } from './pages/CustomQuotaCheckers';
@@ -149,14 +150,16 @@ const AppRoutes = () => {
 
 const App = () => {
   return (
-    <ToastProvider>
-      <AuthProvider>
-        <SidebarProvider>
-          <AppRoutes />
-          <VersionReloader />
-        </SidebarProvider>
-      </AuthProvider>
-    </ToastProvider>
+    <ThemeProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <SidebarProvider>
+            <AppRoutes />
+            <VersionReloader />
+          </SidebarProvider>
+        </AuthProvider>
+      </ToastProvider>
+    </ThemeProvider>
   );
 };
 

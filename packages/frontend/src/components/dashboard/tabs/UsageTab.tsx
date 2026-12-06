@@ -534,9 +534,9 @@ export const UsageTab: React.FC<UsageTabProps> = ({
   };
 
   return (
-    <div className="p-6 transition-all duration-300">
-      <div className="mb-8">
-        <h1 className="font-heading text-text m-0 mb-2 text-3xl font-bold">Usage Analytics</h1>
+    <div className="app-tab p-6 transition-all duration-300">
+      <div className="app-tab-intro mb-8">
+        <h2 className="font-heading text-text m-0 mb-2 text-3xl font-bold">Usage Analytics</h2>
         <p className="text-text-secondary m-0 text-[15px]">
           Token usage and request statistics over time.
         </p>
@@ -566,7 +566,7 @@ export const UsageTab: React.FC<UsageTabProps> = ({
       </div>
 
       {/* All Charts in 4-Column Grid */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="app-usage-grid grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {/* Time Series - Requests */}
         <Card className="min-w-0" title="Requests over Time">
           <div style={{ height: 300, marginTop: '12px' }}>

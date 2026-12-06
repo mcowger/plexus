@@ -172,7 +172,7 @@ export const MobileLogRow = React.memo(
     return (
       <article
         className={clsx(
-          'border-border-glass bg-bg-card flex h-16 min-w-0 items-center rounded-lg border shadow-sm',
+          'app-row border-border-glass bg-bg-card flex h-16 min-w-0 items-center rounded-lg border shadow-sm',
           isNewest && 'animate-slide-in',
           status === 'pending' && 'bg-yellow-500/5'
         )}

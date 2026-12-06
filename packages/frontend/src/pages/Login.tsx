@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { PlexusMark } from '../components/layout/PlexusMark';
+import { ThemeSelect } from '../components/layout/ThemeSelect';
 import { Button } from '../components/ui/Button';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -32,7 +33,9 @@ export const Login: React.FC = () => {
       return null;
     }
   })();
-  const from = (location.state as any)?.from?.pathname || '/';
+  const requestedPage = (location.state as { from?: { pathname: string; search: string } } | null)
+    ?.from;
+  const from = requestedPage ? `${requestedPage.pathname}${requestedPage.search}` : '/';
   const appVersion: string = process.env.APP_VERSION || 'dev';
 
   useEffect(() => {
@@ -82,40 +85,23 @@ export const Login: React.FC = () => {
 
   return (
     <div className="bg-bg-deep flex min-h-screen items-center justify-center p-4 sm:p-6">
-      {/* Background mesh */}
-      <div className="pointer-events-none fixed inset-0 opacity-50" aria-hidden="true">
-        <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" className="h-full w-full">
-          <g stroke="rgba(245,158,11,0.10)" strokeWidth="0.5" fill="none">
-            <path d="M0 200 C 200 100, 600 300, 800 180" />
-            <path d="M0 320 C 220 220, 580 420, 800 300" />
-            <path d="M0 440 C 200 340, 600 540, 800 420" />
-          </g>
-          <circle cx="160" cy="200" r="3" fill="#F59E0B" opacity="0.7" />
-          <circle cx="380" cy="260" r="3" fill="#FBBF24" opacity="0.7" />
-          <circle cx="640" cy="220" r="3" fill="#F59E0B" opacity="0.7" />
-          <circle cx="240" cy="380" r="3" fill="#FBBF24" opacity="0.5" />
-          <circle cx="560" cy="420" r="3" fill="#F59E0B" opacity="0.5" />
-        </svg>
+      <div className="absolute top-4 right-4">
+        <ThemeSelect />
       </div>
 
       <main className="relative w-full max-w-md">
         {/* Logo + wordmark */}
         <div className="mb-6 flex flex-wrap items-center justify-center gap-3 sm:mb-8">
-          <div className="animate-float">
-            <PlexusMark size={44} />
-          </div>
+          <PlexusMark size={36} />
           <div className="flex items-baseline gap-2">
-            <span className="amber-grad-text font-heading text-3xl font-bold tracking-tight">
-              Plexus
-            </span>
+            <span className="font-heading text-3xl font-bold tracking-tight">Plexus</span>
             <span className="text-text-muted font-mono text-[10px] tracking-[0.18em] uppercase">
               {appVersion}
             </span>
           </div>
         </div>
 
-        {/* Card */}
-        <div className="glass-bg rounded-xl p-5 shadow-2xl sm:rounded-2xl sm:p-8">
+        <div className="border-border border-t pt-6">
           <div className="mb-6">
             <h1 className="font-heading mb-1.5 text-2xl font-semibold tracking-tight">Sign in</h1>
             <p className="text-text-secondary text-sm leading-relaxed">
@@ -157,19 +143,19 @@ export const Login: React.FC = () => {
                   }}
                   placeholder="sk-admin-•••• or sk-•••••••••••••"
                   autoFocus
-                  className="border-border text-text placeholder:text-text-muted hover:border-border-2 focus:border-primary duration-fast w-full rounded-md border bg-slate-900/60 py-3 pr-10 pl-10 font-mono text-sm transition-all focus:shadow-[0_0_0_3px_rgba(245,158,11,0.18)] focus:outline-none"
+                  className="border-border bg-bg-card text-text placeholder:text-text-muted hover:border-border-2 focus:border-secondary w-full rounded-md border py-3 pr-10 pl-10 font-mono text-sm transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowKey((v) => !v)}
-                  className="text-text-secondary absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5 hover:bg-slate-700/50"
+                  className="text-text-secondary hover:bg-bg-hover absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-1.5"
                   aria-label={showKey ? 'Hide key' : 'Show key'}
                 >
                   {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
                 </button>
               </div>
               {error && (
-                <div className="mt-2 flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">
+                <div className="border-danger/30 bg-danger/10 text-danger mt-2 flex items-start gap-2 rounded-md border p-2.5 text-xs">
                   <AlertCircle size={14} className="mt-0.5 flex-none" />
                   <span>{error}</span>
                 </div>
@@ -182,7 +168,7 @@ export const Login: React.FC = () => {
             </Button>
           </form>
 
-          <div className="text-text-muted mt-6 flex flex-col gap-2 border-t border-white/5 pt-5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-text-muted border-border mt-6 flex flex-col gap-2 border-t pt-5 text-[11px] sm:flex-row sm:items-center sm:justify-between">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck size={14} />
               End-to-end encrypted

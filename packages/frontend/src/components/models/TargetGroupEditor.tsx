@@ -286,9 +286,9 @@ export const TargetGroupEditor: React.FC<TargetGroupEditorProps> = ({
             onDragEnd={handleDragEnd}
             className="rounded border transition-all duration-200"
             style={{
-              borderColor: isGroupDragOver ? 'var(--color-primary)' : 'var(--color-border-glass)',
+              borderColor: isGroupDragOver ? 'var(--color-primary)' : 'transparent',
               borderWidth: isGroupDragOver ? '2px' : '1px',
-              backgroundColor: isGroupDrag ? 'transparent' : 'var(--color-bg-subtle)',
+              backgroundColor: 'transparent',
               opacity: isGroupDrag ? 0.5 : 1,
               cursor: 'grab',
             }}
@@ -388,7 +388,7 @@ export const TargetGroupEditor: React.FC<TargetGroupEditorProps> = ({
 
             {/* Targets list */}
             {!collapsed && (
-              <div className="flex flex-col gap-1 px-3 py-2">
+              <div className="flex flex-col gap-1 py-2 pr-1 pl-4">
                 {group.targets.length === 0 && (
                   <div className="text-text-muted py-1 text-xs italic">
                     No targets in this group
@@ -458,13 +458,13 @@ export const TargetGroupEditor: React.FC<TargetGroupEditorProps> = ({
                         handleDrop(e, 'target', groupIdx, targetIdx);
                       }}
                       onDragEnd={handleDragEnd}
-                      className="flex flex-wrap items-center gap-2 rounded px-2 py-2 transition-all duration-150 sm:flex-nowrap sm:py-1.5"
+                      className="hover:bg-bg-hover flex flex-wrap items-center gap-2 rounded px-2 py-2 transition-all duration-150 sm:flex-nowrap sm:py-1.5"
                       style={{
                         backgroundColor: isTargetDrag
                           ? 'transparent'
                           : isTargetDragOver
                             ? 'rgba(245, 158, 11, 0.05)'
-                            : 'var(--color-bg-glass)',
+                            : undefined,
                         border: isTargetDrag
                           ? '1px dashed var(--color-border-glass)'
                           : isTargetDragOver

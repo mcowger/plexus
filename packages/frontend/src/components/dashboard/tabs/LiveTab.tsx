@@ -283,70 +283,72 @@ export const LiveTab: React.FC<LiveTabProps> = ({
   };
 
   return (
-    <div className="overflow-x-clip px-3 py-4 transition-all duration-300 sm:p-6">
-      {/* ------- Page Header ------- */}
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-8">
-        <div className="header-left">
-          <h1 className="font-heading text-text m-0 mb-2 text-xl font-bold sm:text-3xl">
-            Live Metrics
-          </h1>
+    <div className="app-tab overflow-x-clip px-3 py-4 transition-all duration-300 sm:p-6">
+      <div className="app-live-controls">
+        {/* ------- Page Header ------- */}
+        <div className="app-live-header mb-4 flex flex-wrap items-start justify-between gap-3 sm:mb-8">
+          <div className="header-left">
+            <h2 className="font-heading text-text m-0 mb-2 text-xl font-bold sm:text-3xl">
+              Live Metrics
+            </h2>
+          </div>
+
+          <Badge
+            status={data.isConnected && !data.isStale ? 'connected' : 'warning'}
+            secondaryText={'Window: last ' + data.liveWindowMinutes + 'm'}
+            className="app-live-status w-full sm:w-auto sm:min-w-[210px]"
+          >
+            {data.isConnected
+              ? data.isStale
+                ? 'Live Polling Delayed'
+                : 'Live Polling Active'
+              : 'Live Polling Reconnecting'}
+          </Badge>
         </div>
 
-        <Badge
-          status={data.isConnected && !data.isStale ? 'connected' : 'warning'}
-          secondaryText={'Window: last ' + data.liveWindowMinutes + 'm'}
-          className="w-full sm:w-auto sm:min-w-[210px]"
-        >
-          {data.isConnected
-            ? data.isStale
-              ? 'Live Polling Delayed'
-              : 'Live Polling Active'
-            : 'Live Polling Reconnecting'}
-        </Badge>
-      </div>
-
-      {/* ------- Toolbar ------- */}
-      <div className="-mx-3 mb-4 flex [scrollbar-width:none] flex-nowrap items-center gap-1.5 overflow-x-auto px-3 pb-1 [-ms-overflow-style:none] sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => void data.loadData()}
-          isLoading={data.isRefreshing}
-        >
-          <RefreshCw size={14} />
-          Refresh Now
-        </Button>
-        {POLL_INTERVAL_OPTIONS.map((option) => {
-          const label = String(Math.floor(option / 1000)) + 's';
-          return (
+        {/* ------- Toolbar ------- */}
+        <div className="app-toolbar -mx-3 mb-4 flex [scrollbar-width:none] flex-nowrap items-center gap-1.5 overflow-x-auto px-3 pb-1 [-ms-overflow-style:none] sm:mx-0 sm:flex-wrap sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden">
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void data.loadData()}
+            isLoading={data.isRefreshing}
+          >
+            <RefreshCw size={14} />
+            Refresh Now
+          </Button>
+          {POLL_INTERVAL_OPTIONS.map((option) => {
+            const label = String(Math.floor(option / 1000)) + 's';
+            return (
+              <Button
+                key={option}
+                size="sm"
+                variant={data.pollIntervalMs === option ? 'primary' : 'secondary'}
+                onClick={() => {
+                  data.setPollIntervalMs(option);
+                }}
+              >
+                Poll {label}
+              </Button>
+            );
+          })}
+          <span className="text-text-secondary hidden text-xs sm:inline">|</span>
+          {LIVE_WINDOW_OPTIONS.map((option) => (
             <Button
-              key={option}
+              key={option.value}
               size="sm"
-              variant={data.pollIntervalMs === option ? 'primary' : 'secondary'}
+              variant={data.liveWindowMinutes === option.value ? 'primary' : 'secondary'}
               onClick={() => {
-                data.setPollIntervalMs(option);
+                data.setLiveWindowMinutes(option.value);
               }}
             >
-              Poll {label}
+              {option.label}
             </Button>
-          );
-        })}
-        <span className="text-text-secondary hidden text-xs sm:inline">|</span>
-        {LIVE_WINDOW_OPTIONS.map((option) => (
-          <Button
-            key={option.value}
-            size="sm"
-            variant={data.liveWindowMinutes === option.value ? 'primary' : 'secondary'}
-            onClick={() => {
-              data.setLiveWindowMinutes(option.value);
-            }}
-          >
-            {option.label}
-          </Button>
-        ))}
-        <span className="text-text-muted hidden text-xs sm:inline">
-          {data.isVisible ? 'Tab active' : 'Tab hidden'} - data refresh resumes on focus.
-        </span>
+          ))}
+          <span className="app-poll-note text-text-muted hidden text-xs sm:inline">
+            {data.isVisible ? 'Tab active' : 'Tab hidden'} - data refresh resumes on focus.
+          </span>
+        </div>
       </div>
 
       {/* ------- Draggable Card Grid ------- */}
@@ -356,9 +358,9 @@ export const LiveTab: React.FC<LiveTabProps> = ({
         onDragCancel={handleDragCancel}
       >
         <SortableContext items={orderedCardIds}>
-          <div className="mb-4 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="app-live-grid mb-4 grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
             {orderedCardIds.map((cardId, index) => (
-              <div key={cardId} className="min-w-0">
+              <div key={cardId} className="min-w-0" data-live-card={cardId}>
                 {renderCard(cardId, index)}
               </div>
             ))}

@@ -126,11 +126,11 @@ export function ProviderAdvancedEditor({
   };
 
   return (
-    <div className="border-border-glass overflow-hidden rounded-sm border">
+    <div className="flex flex-col">
       <button
         type="button"
         onClick={() => setIsOpen((o) => !o)}
-        className="bg-bg-subtle hover:bg-bg-hover flex w-full items-center justify-between px-3 py-2 text-left transition-colors duration-150"
+        className="hover:bg-bg-hover -mx-1 flex w-full items-center justify-between rounded-sm px-1 py-1.5 text-left transition-colors duration-150"
       >
         <span className="font-body text-text-secondary text-[13px] font-medium">Advanced</span>
         {isOpen ? (
@@ -140,13 +140,10 @@ export function ProviderAdvancedEditor({
         )}
       </button>
       {isOpen && (
-        <div
-          className="border-border-glass border-t px-3 py-2"
-          style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
-        >
+        <div className="border-border-glass mt-1 ml-5 flex flex-col gap-3 border-l pl-3">
           {/* Model Autosync */}
-          <div className="border-border-glass overflow-hidden rounded-md border">
-            <div className="bg-bg-hover flex flex-wrap items-center gap-3 p-2 px-3">
+          <div className="flex flex-col">
+            <div className="hover:bg-bg-hover flex flex-wrap items-center gap-3 py-1">
               <label className="flex min-w-[190px] flex-1 cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
@@ -196,9 +193,9 @@ export function ProviderAdvancedEditor({
           </div>
 
           {/* Provider Adapters */}
-          <div className="border-border-glass overflow-hidden rounded-md border">
+          <div className="flex flex-col">
             <div
-              className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3"
+              className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5"
               onClick={() => setIsAdaptersOpen(!isAdaptersOpen)}
             >
               {isAdaptersOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -215,13 +212,7 @@ export function ProviderAdvancedEditor({
               )}
             </div>
             {isAdaptersOpen && (
-              <div
-                style={{
-                  padding: '8px',
-                  borderTop: '1px solid var(--color-border-glass)',
-                  background: 'var(--color-bg-subtle)',
-                }}
-              >
+              <div className="border-border-glass mt-1 ml-5 border-l pl-3">
                 <div
                   className="font-body text-text-secondary mb-2 text-[11px]"
                   style={{ lineHeight: 1.4 }}
@@ -242,16 +233,7 @@ export function ProviderAdvancedEditor({
                     return (
                       <label
                         key={a.value}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          gap: '8px',
-                          cursor: 'pointer',
-                          padding: '4px 8px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--color-border-glass)',
-                          background: active ? 'var(--color-bg-hover)' : 'var(--color-bg-glass)',
-                        }}
+                        className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-start gap-2 rounded-sm px-1 py-1.5"
                       >
                         <input
                           type="checkbox"
@@ -332,18 +314,7 @@ export function ProviderAdvancedEditor({
                   };
 
                   return (
-                    <div
-                      style={{
-                        gridColumn: '1 / -1',
-                        padding: '4px 8px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--color-border-glass)',
-                        background: active ? 'var(--color-bg-hover)' : 'var(--color-bg-glass)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '6px',
-                      }}
-                    >
+                    <div className="border-border-glass flex flex-col gap-1.5 border-b py-1.5 last:border-b-0">
                       {/* Header row: checkbox + label */}
                       <label
                         style={{
@@ -494,17 +465,7 @@ export function ProviderAdvancedEditor({
                         return (
                           <div
                             key={adapter.name}
-                            style={{
-                              gridColumn: '1 / -1',
-                              padding: '4px 8px',
-                              borderRadius: 'var(--radius-sm)',
-                              border: '1px solid var(--color-border-glass)',
-                              background:
-                                mode === 'auto' ? 'var(--color-bg-glass)' : 'var(--color-bg-hover)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '6px',
-                            }}
+                            className="border-border-glass flex flex-col gap-1.5 border-b py-1.5 last:border-b-0"
                           >
                             <div>
                               <div className="flex items-center gap-1.5">
@@ -564,9 +525,9 @@ export function ProviderAdvancedEditor({
           </div>
 
           {/* Stall Detection Overrides — with Cooldown on Stall toggle in header */}
-          <div className="border-border-glass overflow-hidden rounded-md border">
+          <div className="flex flex-col">
             <div
-              className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3"
+              className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5"
               onClick={() => setIsStallOpen(!isStallOpen)}
             >
               {isStallOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -603,16 +564,7 @@ export function ProviderAdvancedEditor({
               )}
             </div>
             {isStallOpen && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                  padding: '8px',
-                  borderTop: '1px solid var(--color-border-glass)',
-                  background: 'var(--color-bg-subtle)',
-                }}
-              >
+              <div className="border-border-glass mt-1 ml-5 flex flex-col gap-1.5 border-l pl-3">
                 <div
                   className="font-body text-text-secondary text-[11px]"
                   style={{ lineHeight: 1.35 }}
@@ -754,10 +706,10 @@ export function ProviderAdvancedEditor({
           </div>
 
           {/* Compaction Override */}
-          <div className="border-border-glass overflow-hidden rounded-md border">
+          <div className="flex flex-col">
             <button
               type="button"
-              className="bg-bg-hover hover:bg-bg-glass flex w-full cursor-pointer items-center gap-2 border-0 p-2 px-3 text-left"
+              className="hover:bg-bg-hover -mx-1 flex w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-1 py-1.5 text-left"
               onClick={() => setIsCompactionOpen(!isCompactionOpen)}
               aria-expanded={isCompactionOpen}
             >
@@ -776,16 +728,7 @@ export function ProviderAdvancedEditor({
                 )}
             </button>
             {isCompactionOpen && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '6px',
-                  padding: '8px',
-                  borderTop: '1px solid var(--color-border-glass)',
-                  background: 'var(--color-bg-subtle)',
-                }}
-              >
+              <div className="border-border-glass mt-1 ml-5 flex flex-col gap-1.5 border-l pl-3">
                 <div
                   className="font-body text-text-secondary text-[11px]"
                   style={{ lineHeight: 1.35 }}
@@ -979,9 +922,9 @@ export function ProviderAdvancedEditor({
           </div>
 
           {/* Custom Headers */}
-          <div className="border-border-glass overflow-hidden rounded-md border">
+          <div className="flex flex-col">
             <div
-              className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3"
+              className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5"
               onClick={() => setIsHeadersOpen(!isHeadersOpen)}
             >
               {isHeadersOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -1007,16 +950,7 @@ export function ProviderAdvancedEditor({
               </Button>
             </div>
             {isHeadersOpen && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                  padding: '8px',
-                  borderTop: '1px solid var(--color-border-glass)',
-                  background: 'var(--color-bg-deep)',
-                }}
-              >
+              <div className="border-border-glass mt-1 ml-5 flex flex-col gap-1 border-l pl-3">
                 {Object.entries(editingProvider.headers || {}).length === 0 && (
                   <div className="font-body text-text-secondary text-[11px] italic">
                     No custom headers configured.
@@ -1057,9 +991,9 @@ export function ProviderAdvancedEditor({
           </div>
 
           {/* Extra Body Fields */}
-          <div className="border-border-glass overflow-hidden rounded-md border">
+          <div className="flex flex-col">
             <div
-              className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3"
+              className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5"
               onClick={() => setIsExtraBodyOpen(!isExtraBodyOpen)}
             >
               {isExtraBodyOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -1085,16 +1019,7 @@ export function ProviderAdvancedEditor({
               </Button>
             </div>
             {isExtraBodyOpen && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                  padding: '8px',
-                  borderTop: '1px solid var(--color-border-glass)',
-                  background: 'var(--color-bg-deep)',
-                }}
-              >
+              <div className="border-border-glass mt-1 ml-5 flex flex-col gap-1 border-l pl-3">
                 {Object.entries(editingProvider.extraBody || {}).length === 0 && (
                   <div className="font-body text-text-secondary text-[11px] italic">
                     No extra body fields configured.
@@ -1199,7 +1124,7 @@ export function ProviderAdvancedEditor({
           {/* Compact settings card — toggles left, value inputs right. Single
               column on phones: two fixed `1fr` tracks made the right column's
               selects wider than the modal, clipping them horizontally. */}
-          <div className="border-border-glass bg-bg-subtle rounded-md border p-2">
+          <div className="border-border-glass border-t pt-2">
             <div className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
               {/* Left: toggles */}
               <div className="flex min-w-0 flex-col gap-0.5">

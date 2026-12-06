@@ -1,5 +1,15 @@
 # Frontend Development Guidelines
 
+## Visual design
+
+Plexus uses a compact, flat layout inspired by OMP Stats. Start with one page title and a toolbar. Group content with headings, alignment, spacing, and thin horizontal rules. Don't wrap every section in a card, and never put a card around a table that's already grouped. Save filled or raised surfaces for controls, menus, dialogs, and selected states.
+
+- Use `PageHeader` and `PageContainer` for page alignment. Put page actions by the title, filters above results, and pagination below. On mobile, use compact rows with dividers instead of stacks of cards. Let wide tables scroll inside their own container, not the whole page.
+- A dialog or drawer is already a surface. Inside it, use unfilled sections, disclosure rows with a chevron and a divider, and aligned repeatable rows. Indent expanded content only enough to show what it belongs to. Keep borders on actual controls, not on groups of controls. Verify editors with their nested sections expanded, not just the list pages behind them.
+- Use the semantic tokens in `src/globals.css`: `bg-bg-surface`, `text-text`, `text-text-secondary`, `border-border`, and the status colors. Don't hardcode slate backgrounds, white foregrounds, or theme-specific hex values in components. Use neutral primary buttons; use accent colors for active navigation, focus, charts, and status. Don't rely on color alone to communicate status.
+- Use the shared sans stack for headings, labels, and metric values. Use mono for IDs, code, and dense numeric columns; use tabular figures where numbers align. Avoid decorative gradients, colored shadows, and all-caps headings for long labels.
+- Check both light and dark in the running app, with populated and empty states when possible. At phone width, check wrapping and horizontal overflow. Check keyboard focus and hover contrast in both themes.
+
 ## CSS and assets
 
 - **Never import CSS files with Tailwind directives into `.ts` or `.tsx` files.**

@@ -27,17 +27,17 @@ interface BadgeProps {
 }
 
 const statusClasses: Record<BadgeStatus, string> = {
-  connected: 'text-emerald-300 border-emerald-500/25 bg-emerald-500/12',
-  success: 'text-emerald-300 border-emerald-500/25 bg-emerald-500/12',
-  connecting: 'text-sky-300 border-sky-500/25 bg-sky-500/12',
-  info: 'text-sky-300 border-sky-500/25 bg-sky-500/12',
-  disconnected: 'text-slate-300 border-slate-500/18 bg-slate-500/10',
-  neutral: 'text-slate-300 border-slate-500/18 bg-slate-500/10',
-  error: 'text-rose-300 border-rose-500/28 bg-rose-500/12',
-  danger: 'text-rose-300 border-rose-500/28 bg-rose-500/12',
-  warning: 'text-amber-300 border-amber-500/28 bg-amber-500/12',
-  violet: 'text-violet-300 border-violet-500/25 bg-violet-500/12',
-  cyan: 'text-cyan-300 border-cyan-500/25 bg-cyan-500/12',
+  connected: 'text-success border-success/25 bg-success/10',
+  success: 'text-success border-success/25 bg-success/10',
+  connecting: 'text-info border-info/25 bg-info/10',
+  info: 'text-info border-info/25 bg-info/10',
+  disconnected: 'text-text-secondary border-border bg-bg-card-2',
+  neutral: 'text-text-secondary border-border bg-bg-card-2',
+  error: 'text-danger border-danger/25 bg-danger/10',
+  danger: 'text-danger border-danger/25 bg-danger/10',
+  warning: 'text-warning border-warning/25 bg-warning/10',
+  violet: 'text-primary border-primary/25 bg-primary/10',
+  cyan: 'text-cyan border-cyan/25 bg-cyan/10',
 };
 
 export const Badge: React.FC<BadgeProps> = ({

@@ -29,7 +29,7 @@ export const QuotaLists = ({
   onDeleteQuota,
 }: QuotaListsProps) => (
   <Card title="User Quotas" className="mb-6">
-    <div className="space-y-3 md:hidden">
+    <div className="md:hidden">
       {filteredQuotas.length === 0 ? (
         <div className="text-text-muted py-10 text-center text-sm">
           {totalQuotas === 0 ? 'No quotas defined yet' : 'No quotas found'}
@@ -39,7 +39,10 @@ export const QuotaLists = ({
           const keysUsingQuota = keys.filter((key) => key.quotas?.includes(name)).length;
 
           return (
-            <article key={name} className="border-border-glass bg-bg-subtle rounded-md border p-3">
+            <article
+              key={name}
+              className="border-border-glass border-b py-3 first:pt-0 last:border-b-0"
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -79,7 +82,7 @@ export const QuotaLists = ({
                 </div>
               </div>
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+                <div className="min-w-0 py-1">
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">Limit</div>
                   <div className="text-text truncate font-mono">
                     {quota.limitType === 'cost'
@@ -87,7 +90,7 @@ export const QuotaLists = ({
                       : `${formatNumber(quota.limit)} ${quota.limitType}`}
                   </div>
                 </div>
-                <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+                <div className="min-w-0 py-1">
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">Keys</div>
                   <div className="text-text-secondary truncate font-medium">
                     {keysUsingQuota} key{keysUsingQuota !== 1 ? 's' : ''}

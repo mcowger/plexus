@@ -66,7 +66,7 @@ export function ProviderApiUrlsEditor({
   const connectionDrafts = useRef<ConnectionDraftMap>({});
 
   return (
-    <div className="border-border-glass bg-bg-subtle flex flex-col gap-1 rounded-md border p-3">
+    <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-1" style={{ marginBottom: '6px' }}>
         <label className="font-body text-text-secondary text-[13px] font-medium">
           Connection Type
@@ -107,16 +107,7 @@ export function ProviderApiUrlsEditor({
         Supported APIs & Base URLs
       </label>
       {isOAuthMode ? (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            background: 'var(--color-bg-subtle)',
-            padding: '8px',
-            borderRadius: 'var(--radius-md)',
-          }}
-        >
+        <div className="border-border-glass flex flex-col gap-2 border-l pl-3">
           <div className="flex flex-col gap-1">
             <label className="font-body text-text-secondary text-[13px] font-medium">
               OAuth Provider
@@ -154,28 +145,26 @@ export function ProviderApiUrlsEditor({
           </div>
         </div>
       ) : (
-        <div className="border-border-glass overflow-hidden rounded-md border">
-          <div
-            className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3 transition-colors duration-200 select-none"
-            onClick={() => setIsApiBaseUrlsOpen(!isApiBaseUrlsOpen)}
-          >
-            {isApiBaseUrlsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <label
-              className="font-body text-text-secondary text-[13px] font-medium"
-              style={{ marginBottom: 0, flex: 1 }}
+        <div className="flex flex-col">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="text-text-secondary hover:bg-bg-hover -ml-1 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5 text-left text-[13px] font-medium transition-colors"
+              onClick={() => setIsApiBaseUrlsOpen(!isApiBaseUrlsOpen)}
+              aria-expanded={isApiBaseUrlsOpen}
             >
+              {isApiBaseUrlsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               Base URL Entries
-            </label>
+            </button>
             <Badge status="neutral" style={{ fontSize: '10px', padding: '2px 8px' }}>
               {Object.keys(getApiBaseUrlMap()).length}
             </Badge>
             <Button
+              type="button"
               size="sm"
               variant="secondary"
-              onClick={(e) => {
-                e.stopPropagation();
-                addApiBaseUrlEntry();
-              }}
+              aria-label="Add base URL entry"
+              onClick={addApiBaseUrlEntry}
               disabled={KNOWN_APIS.every((t) =>
                 Object.prototype.hasOwnProperty.call(getApiBaseUrlMap(), t)
               )}
@@ -184,16 +173,7 @@ export function ProviderApiUrlsEditor({
             </Button>
           </div>
           {isApiBaseUrlsOpen && (
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-                padding: '8px',
-                borderTop: '1px solid var(--color-border-glass)',
-                background: 'var(--color-bg-subtle)',
-              }}
-            >
+            <div className="mt-1 flex flex-col gap-1.5">
               {Object.entries(getApiBaseUrlMap()).length === 0 && (
                 <div className="font-body text-text-secondary text-[11px] italic">
                   No base URLs configured yet.
@@ -213,72 +193,74 @@ export function ProviderApiUrlsEditor({
                 return (
                   <div
                     key={apiType}
-                    className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto] sm:items-start"
+                    className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1.5 gap-y-1 sm:grid-cols-[7.25rem_minmax(0,1fr)_auto]"
                   >
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <select
-                        className="font-body text-text bg-bg-glass border-border-glass focus:border-primary h-[27px] w-full rounded-sm border px-2 py-0 text-[12px] leading-none outline-none"
-                        value={apiType}
-                        onChange={(e) =>
-                          updateApiBaseUrlEntry(
-                            apiType,
-                            e.target.value,
-                            typeof url === 'string' ? url : ''
-                          )
-                        }
-                      >
-                        {KNOWN_APIS.map((t) => (
-                          <option key={t} value={t} className="bg-bg-surface text-text">
-                            {t}
-                          </option>
-                        ))}
-                        {/* Stored configs can carry types no longer offered
+                    <select
+                      aria-label={`API type for ${apiType} endpoint`}
+                      className="text-text bg-bg-glass border-border focus:border-secondary col-start-1 row-start-1 h-[27px] min-w-0 rounded-sm border px-1.5 text-xs"
+                      value={apiType}
+                      onChange={(e) =>
+                        updateApiBaseUrlEntry(
+                          apiType,
+                          e.target.value,
+                          typeof url === 'string' ? url : ''
+                        )
+                      }
+                    >
+                      {KNOWN_APIS.map((t) => (
+                        <option key={t} value={t} className="bg-bg-surface text-text">
+                          {t}
+                        </option>
+                      ))}
+                      {/* Stored configs can carry types no longer offered
                             (e.g. pre-collapse Decisions names): show the
                             current value so the select never misrepresents
                             the config. */}
-                        {!KNOWN_APIS.includes(apiType) && (
-                          <option key={apiType} value={apiType} className="bg-bg-surface text-text">
-                            {apiType} (legacy)
-                          </option>
-                        )}
-                      </select>
-                      <input
-                        className="font-body text-text bg-bg-glass border-border-glass focus:border-primary h-[27px] w-full rounded-sm border px-2 py-0 text-[12px] leading-none outline-none"
-                        placeholder={
-                          apiType === 'ollama'
-                            ? 'http://localhost:11434'
-                            : 'https://api.example.com/v1/...'
-                        }
-                        value={typeof url === 'string' ? url : ''}
-                        onChange={(e) => updateApiBaseUrlEntry(apiType, apiType, e.target.value)}
-                      />
-                      {showOllamaV1Warning && (
-                        <div className="bg-warning/10 border-warning/30 flex items-start gap-2 rounded-sm border px-2 py-1.5">
-                          <AlertTriangle size={14} className="text-warning mt-0.5 shrink-0" />
-                          <span className="text-warning text-[11px]">
-                            <span style={{ fontWeight: 600 }}>native ollama</span> type expects root
-                            URL. URLs with <code>/v1</code> are OpenAI-compatible — use{' '}
-                            <span style={{ fontWeight: 600 }}>chat</span> type.
-                          </span>
-                        </div>
+                      {!KNOWN_APIS.includes(apiType) && (
+                        <option key={apiType} value={apiType} className="bg-bg-surface text-text">
+                          {apiType} (legacy)
+                        </option>
                       )}
-                      {showChatOllamaWarning && (
-                        <div className="bg-warning/10 border-warning/30 flex items-start gap-2 rounded-sm border px-2 py-1.5">
-                          <AlertTriangle size={14} className="text-warning mt-0.5 shrink-0" />
-                          <span className="text-warning text-[11px]">
-                            This URL contains <code>/api/</code> paths typical of native Ollama. Use{' '}
-                            <span style={{ fontWeight: 600 }}>ollama</span> type if native.
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                    </select>
+                    <input
+                      aria-label={`${apiType} base URL`}
+                      className="text-text bg-bg-glass border-border focus:border-secondary col-span-2 col-start-1 row-start-2 h-[27px] min-w-0 rounded-sm border px-2 text-xs sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                      placeholder={
+                        apiType === 'ollama'
+                          ? 'http://localhost:11434'
+                          : 'https://api.example.com/v1/...'
+                      }
+                      value={typeof url === 'string' ? url : ''}
+                      onChange={(e) => updateApiBaseUrlEntry(apiType, apiType, e.target.value)}
+                    />
+                    {showOllamaV1Warning && (
+                      <div className="bg-warning/10 border-warning/30 col-span-full row-start-3 flex items-start gap-2 rounded-sm border px-2 py-1.5 sm:row-start-2">
+                        <AlertTriangle size={14} className="text-warning mt-0.5 shrink-0" />
+                        <span className="text-warning text-[11px]">
+                          <span style={{ fontWeight: 600 }}>native ollama</span> type expects root
+                          URL. URLs with <code>/v1</code> are OpenAI-compatible — use{' '}
+                          <span style={{ fontWeight: 600 }}>chat</span> type.
+                        </span>
+                      </div>
+                    )}
+                    {showChatOllamaWarning && (
+                      <div className="bg-warning/10 border-warning/30 col-span-full row-start-3 flex items-start gap-2 rounded-sm border px-2 py-1.5 sm:row-start-2">
+                        <AlertTriangle size={14} className="text-warning mt-0.5 shrink-0" />
+                        <span className="text-warning text-[11px]">
+                          This URL contains <code>/api/</code> paths typical of native Ollama. Use{' '}
+                          <span style={{ fontWeight: 600 }}>ollama</span> type if native.
+                        </span>
+                      </div>
+                    )}
                     <Button
+                      type="button"
                       variant="ghost"
                       size="sm"
+                      aria-label={`Remove ${apiType} endpoint`}
                       onClick={() => removeApiBaseUrlEntry(apiType)}
-                      style={{ padding: '4px', marginTop: '4px' }}
+                      className="text-danger col-start-2 row-start-1 h-[27px] px-1.5 sm:col-start-3"
                     >
-                      <Trash2 size={14} style={{ color: 'var(--color-danger)' }} />
+                      <Trash2 size={14} />
                     </Button>
                   </div>
                 );

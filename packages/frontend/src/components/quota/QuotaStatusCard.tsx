@@ -112,9 +112,7 @@ export const QuotaStatusCard: React.FC<QuotaStatusCardProps> = ({
   return (
     <div
       className={
-        detailed
-          ? 'bg-bg-subtle border-border-glass flex flex-col gap-2 rounded-md border p-3'
-          : 'flex flex-col gap-2'
+        detailed ? 'border-border flex flex-col gap-2 border-t py-3' : 'flex flex-col gap-2'
       }
     >
       {actions ? (

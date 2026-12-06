@@ -222,10 +222,10 @@ export const OverallTab: React.FC = () => {
   const allowedModels = info?.allowedModels ?? [];
 
   return (
-    <div className="space-y-6 p-6 transition-all duration-300">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+    <div className="app-tab space-y-6 p-6 transition-all duration-300">
+      <header className="app-tab-intro flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-heading text-text m-0 mb-2 text-3xl font-bold">Overall</h1>
+          <h2 className="font-heading text-text m-0 mb-2 text-3xl font-bold">Overall</h2>
           <p className="text-text-secondary m-0 text-[15px]">
             Access, usage, and quota summary for your API key.
           </p>
@@ -356,6 +356,7 @@ export const OverallTab: React.FC = () => {
 
       {/* -------- Row 3: Token + request totals for selected range ------ */}
       <Card
+        className="app-overall-totals"
         title={`Totals (${timeRange})`}
         extra={<Activity size={16} className="text-text-muted" />}
       >
@@ -365,7 +366,7 @@ export const OverallTab: React.FC = () => {
           <p className="text-text-muted text-sm">No usage recorded in this range.</p>
         ) : (
           <div
-            className="grid gap-6"
+            className="app-overall-values grid gap-6"
             style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))' }}
           >
             <Metric label="Requests" value={formatNumber(summary.totalRequests, 0)} />

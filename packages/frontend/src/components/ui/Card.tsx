@@ -20,21 +20,16 @@ export const Card: React.FC<CardProps> = ({
   ...props
 }) => {
   return (
-    <div
-      className={clsx(
-        'bg-bg-card border-border duration-fast max-w-full overflow-hidden rounded-lg border transition-all',
-        className
-      )}
-      {...props}
-    >
+    <div data-ui-card className={clsx('max-w-full min-w-0', className)} {...props}>
       {(title || extra) && (
         <div
+          data-ui-card-header
           className={clsx(
             // flex-wrap so a long `extra` (e.g. "Analyze Concurrency" + auto-refresh
             // status) drops to its own line on narrow viewports instead of
             // overflowing the card.
-            'border-border flex flex-wrap items-start justify-between gap-2 border-b sm:items-center sm:gap-3',
-            dense ? 'px-3 py-2.5 sm:px-4 sm:py-3' : 'px-3 py-2.5 sm:px-5 sm:py-3'
+            'border-border flex flex-wrap items-start justify-between gap-2 border-t sm:items-center sm:gap-3',
+            dense ? 'pt-2' : 'pt-3'
           )}
         >
           {title && (
@@ -50,9 +45,15 @@ export const Card: React.FC<CardProps> = ({
         </div>
       )}
       {!flush && (
-        <div className={clsx('max-w-full', dense ? 'p-3 sm:p-4' : 'p-3 sm:p-5')}>{children}</div>
+        <div data-ui-card-body className={clsx('max-w-full', dense ? 'py-2' : 'pt-3 pb-4')}>
+          {children}
+        </div>
       )}
-      {flush && <div className="max-w-full">{children}</div>}
+      {flush && (
+        <div data-ui-card-body className="max-w-full">
+          {children}
+        </div>
+      )}
     </div>
   );
 };

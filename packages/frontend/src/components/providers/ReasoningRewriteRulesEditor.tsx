@@ -55,16 +55,7 @@ export function ReasoningRewriteRulesEditor({ adapters, onChange }: Props) {
         and writes one or more targets.
       </div>
       {rules.map((rule: any, rIdx: number) => (
-        <div
-          key={rIdx}
-          style={{
-            border: '1px solid var(--color-border-glass)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '6px',
-            marginBottom: '4px',
-            background: 'var(--color-bg-subtle)',
-          }}
-        >
+        <div key={rIdx} className="border-border-glass mb-1 border-b pb-2">
           {/* Source + When condition */}
           <div
             style={{

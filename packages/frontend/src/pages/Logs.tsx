@@ -609,11 +609,9 @@ export const Logs = () => {
               <span
                 className={clsx(
                   'inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-xs font-medium select-none sm:px-2.5',
-                  sseStatus === 'connected' && 'border-green-500/20 bg-green-500/10 text-green-400',
-                  sseStatus === 'reconnecting' &&
-                    'border-yellow-500/20 bg-yellow-500/10 text-yellow-400',
-                  sseStatus === 'disconnected' &&
-                    'text-text-muted border-border-glass bg-red-500/10'
+                  sseStatus === 'connected' && 'border-success/25 bg-success/10 text-success',
+                  sseStatus === 'reconnecting' && 'border-warning/25 bg-warning/10 text-warning',
+                  sseStatus === 'disconnected' && 'text-text-muted border-border bg-bg-card-2'
                 )}
                 title={
                   sseStatus === 'connected'
@@ -698,7 +696,7 @@ export const Logs = () => {
           </div>
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <PlayCircle size={14} className="shrink-0 text-slate-400" />
+              <PlayCircle size={14} className="text-text-muted shrink-0" />
               <DateTimePicker
                 value={filters.startDate}
                 onChange={(v) => setFilters((prev) => ({ ...prev, startDate: v }))}
@@ -707,7 +705,7 @@ export const Logs = () => {
               />
             </div>
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <Circle size={14} className="shrink-0 text-slate-400" />
+              <Circle size={14} className="text-text-muted shrink-0" />
               <DateTimePicker
                 value={filters.endDate}
                 onChange={(v) => setFilters((prev) => ({ ...prev, endDate: v }))}
@@ -856,8 +854,8 @@ export const Logs = () => {
         </div>
       </Drawer>
 
-      <PageContainer bleed className="max-lg:px-2!">
-        <Card flush className="max-lg:contents">
+      <PageContainer>
+        <Card flush className="app-log-card max-lg:contents">
           <PaginationControls
             position="top"
             currentPage={currentPage}
@@ -869,13 +867,13 @@ export const Logs = () => {
           />
 
           {!isDesktop && (
-            <div className="space-y-1.5 py-2">
+            <div className="app-log-results app-list space-y-1.5 py-2">
               {loading ? (
-                <div className="border-border-glass bg-bg-subtle text-text-secondary rounded-lg border p-4 text-center text-sm">
+                <div className="app-row border-border-glass bg-bg-subtle text-text-secondary rounded-lg border p-4 text-center text-sm">
                   Loading...
                 </div>
               ) : logs.length === 0 ? (
-                <div className="border-border-glass bg-bg-subtle text-text-secondary rounded-lg border p-4 text-center text-sm">
+                <div className="app-row border-border-glass bg-bg-subtle text-text-secondary rounded-lg border p-4 text-center text-sm">
                   No logs found
                 </div>
               ) : (
@@ -906,7 +904,7 @@ export const Logs = () => {
           )}
 
           {isDesktop && (
-            <div className="overflow-x-auto">
+            <div className="app-log-results overflow-x-auto">
               <table
                 className="font-body w-full table-fixed border-collapse text-[13px]"
                 style={{ minWidth: DESKTOP_TABLE_MIN_WIDTH }}

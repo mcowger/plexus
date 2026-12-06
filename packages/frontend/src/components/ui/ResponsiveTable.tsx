@@ -50,19 +50,19 @@ export function ResponsiveTable<T>({
       {/* Desktop / tablet table */}
       <div
         className={clsx(
-          'border-border-glass overflow-x-auto rounded-lg border',
+          'border-border overflow-x-auto border-t',
           noMobileCards ? 'block' : 'hidden md:block'
         )}
       >
         <table className="font-body w-full border-collapse text-sm">
           <thead>
-            <tr className="bg-bg-glass/40">
+            <tr>
               {columns.map((col) => (
                 <th
                   key={col.key}
                   style={col.width ? { width: col.width } : undefined}
                   className={clsx(
-                    'text-text-muted border-border-glass border-b px-4 py-3 text-xs font-semibold tracking-wider uppercase',
+                    'text-text-secondary border-border border-b px-3 py-2 text-xs font-medium',
                     alignClass[col.align ?? 'left'],
                     col.priority === 'low' && 'hidden lg:table-cell',
                     col.priority === 'medium' && 'hidden md:table-cell'
@@ -87,7 +87,7 @@ export function ResponsiveTable<T>({
                   <td
                     key={col.key}
                     className={clsx(
-                      'text-text px-4 py-3',
+                      'text-text px-3 py-2',
                       alignClass[col.align ?? 'left'],
                       col.priority === 'low' && 'hidden lg:table-cell',
                       col.priority === 'medium' && 'hidden md:table-cell'
@@ -102,9 +102,9 @@ export function ResponsiveTable<T>({
         </table>
       </div>
 
-      {/* Mobile card layout */}
+      {/* Compact rows prioritize the identifying field on narrow screens. */}
       {!noMobileCards && (
-        <div className="flex flex-col gap-3 md:hidden">
+        <div className="border-border flex flex-col border-t md:hidden">
           {data.map((row, rowIdx) => {
             const titleCol = columns.find((c) => c.mobileTitle);
             const detailCols = columns.filter((c) => !c.mobileTitle && c.priority !== 'low');
@@ -113,9 +113,8 @@ export function ResponsiveTable<T>({
                 key={getRowKey(row, rowIdx)}
                 onClick={onRowClick ? () => onRowClick(row, rowIdx) : undefined}
                 className={clsx(
-                  'glass-bg border-border-glass flex flex-col gap-2 rounded-lg border p-4',
-                  onRowClick &&
-                    'hover:border-primary/40 duration-fast cursor-pointer transition-colors'
+                  'border-border flex flex-col gap-2 border-b px-1 py-3',
+                  onRowClick && 'hover:bg-bg-hover duration-fast cursor-pointer transition-colors'
                 )}
               >
                 {titleCol && (

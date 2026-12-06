@@ -129,9 +129,9 @@ export function MetadataOverrideForm({
 
   return (
     <div
-      className="border-border-glass bg-bg-subtle rounded-sm border"
+      className="border-border-glass border-l"
       style={{
-        padding: '10px',
+        padding: '4px 0 4px 12px',
         display: 'flex',
         flexDirection: 'column',
         gap: '12px',

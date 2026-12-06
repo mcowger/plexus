@@ -69,12 +69,28 @@ export const TimelineCard: React.FC<TimelineCardProps> = ({
               <AreaChart data={minuteSeries} margin={{ top: 10, right: 24, left: 0, bottom: 0 }}>
                 <defs>
                   <linearGradient id="liveRequests" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.2} />
+                    <stop
+                      offset="5%"
+                      stopColor="var(--color-secondary, #3b82f6)"
+                      stopOpacity={0.8}
+                    />
+                    <stop
+                      offset="95%"
+                      stopColor="var(--color-secondary, #3b82f6)"
+                      stopOpacity={0.2}
+                    />
                   </linearGradient>
                   <linearGradient id="liveTokens" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.8} />
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0.2} />
+                    <stop
+                      offset="5%"
+                      stopColor="var(--color-chart-accent, #10b981)"
+                      stopOpacity={0.8}
+                    />
+                    <stop
+                      offset="95%"
+                      stopColor="var(--color-chart-accent, #10b981)"
+                      stopOpacity={0.2}
+                    />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-glass)" />
@@ -116,7 +132,7 @@ export const TimelineCard: React.FC<TimelineCardProps> = ({
                   yAxisId="left"
                   type="monotone"
                   dataKey="requests"
-                  stroke="#3b82f6"
+                  stroke="var(--color-secondary, #3b82f6)"
                   fillOpacity={1}
                   fill="url(#liveRequests)"
                   strokeWidth={2}
@@ -134,7 +150,7 @@ export const TimelineCard: React.FC<TimelineCardProps> = ({
                   yAxisId="right"
                   type="monotone"
                   dataKey="tokens"
-                  stroke="#10b981"
+                  stroke="var(--color-chart-accent, #10b981)"
                   fillOpacity={1}
                   fill="url(#liveTokens)"
                   strokeWidth={2}

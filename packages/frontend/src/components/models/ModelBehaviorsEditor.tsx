@@ -89,11 +89,11 @@ export function ModelBehaviorsEditor({ editingAlias, setEditingAlias, providerId
   };
 
   return (
-    <div className="border-border-glass overflow-hidden rounded-sm border">
+    <div>
       <button
         type="button"
         onClick={() => setIsOpen((o) => !o)}
-        className="bg-bg-subtle hover:bg-bg-hover flex w-full items-center justify-between px-3 py-2 text-left transition-colors duration-150"
+        className="hover:bg-bg-hover flex w-full items-center justify-between rounded-sm py-1 text-left transition-colors duration-150"
       >
         <span className="font-body text-text-secondary text-[13px] font-medium">Advanced</span>
         {isOpen ? (
@@ -105,7 +105,7 @@ export function ModelBehaviorsEditor({ editingAlias, setEditingAlias, providerId
 
       {isOpen && (
         <div
-          className="border-border-glass border-t px-3 py-3"
+          className="py-1 pl-4"
           style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
         >
           {/* ── Behaviors ── */}
@@ -390,13 +390,11 @@ export function ModelBehaviorsEditor({ editingAlias, setEditingAlias, providerId
             </button>
             {isCompactionOpen && (
               <div
-                className="border-border-glass rounded-md border"
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '6px',
-                  padding: '8px',
-                  background: 'var(--color-bg-subtle)',
+                  padding: '4px 0 4px 16px',
                 }}
               >
                 <div

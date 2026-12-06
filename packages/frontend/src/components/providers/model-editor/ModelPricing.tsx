@@ -63,15 +63,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
       </div>
 
       {mCfg.pricing?.source === 'simple' && (
-        <div
-          className="grid grid-cols-2"
-          style={{
-            background: 'var(--color-bg-subtle)',
-            padding: '8px',
-            borderRadius: 'var(--radius-sm)',
-            gap: '6px',
-          }}
-        >
+        <div className="grid grid-cols-2 gap-1.5">
           {[
             { label: 'Input $/M', key: 'input' },
             { label: 'Output $/M', key: 'output' },
@@ -102,16 +94,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
       )}
 
       {mCfg.pricing?.source === 'openrouter' && (
-        <div
-          style={{
-            background: 'var(--color-bg-subtle)',
-            padding: '8px',
-            borderRadius: 'var(--radius-sm)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
-          }}
-        >
+        <div className="flex flex-col gap-1.5">
           <div className="flex flex-col gap-0.5">
             <label className="font-body text-text-secondary text-[11px] font-medium">
               OpenRouter Model Slug
@@ -153,16 +136,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
       )}
 
       {mCfg.pricing?.source === 'defined' && (
-        <div
-          style={{
-            background: 'var(--color-bg-subtle)',
-            padding: '8px',
-            borderRadius: 'var(--radius-sm)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-          }}
-        >
+        <div className="flex flex-col gap-2">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="font-body text-text-secondary text-[11px] font-medium">
               Pricing Ranges
@@ -196,15 +170,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
           {(mCfg.pricing.range || []).map((range: any, idx: number) => (
             <div
               key={idx}
-              style={{
-                border: '1px solid var(--color-border-glass)',
-                padding: '8px',
-                borderRadius: 'var(--radius-sm)',
-                position: 'relative',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-              }}
+              className="border-border-glass relative flex flex-col gap-1.5 border-b pb-2"
             >
               <Button
                 size="sm"
@@ -299,16 +265,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
       )}
 
       {mCfg.pricing?.source === 'per_request' && (
-        <div
-          style={{
-            background: 'var(--color-bg-subtle)',
-            padding: '8px',
-            borderRadius: 'var(--radius-sm)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
-          }}
-        >
+        <div className="flex flex-col gap-1.5">
           <div className="flex flex-col gap-0.5">
             <label className="font-body text-text-secondary text-[11px] font-medium">
               Cost Per Request ($)

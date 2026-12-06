@@ -1,41 +1,44 @@
 @import 'tailwindcss';
+@import './styles/layout.css';
 @source '../src/**/*.{tsx,ts,jsx,js}';
 
-@theme {
+@theme static {
   /* Colors. */
-  --color-bg-deep: #000000;
-  --color-bg-surface: #0B1020;
-  --color-bg-card: #0F172A;
-  --color-bg-card-2: #111A30;
-  --color-bg-subtle: #0B1324;
-  --color-bg-glass: rgba(15, 23, 42, 0.72);
-  --color-bg-hover: rgba(51, 65, 85, 0.45);
+  --color-bg-deep: #000;
+  --color-bg-surface: #09090a;
+  --color-bg-card: #0e0e10;
+  --color-bg-card-2: #17171a;
+  --color-bg-subtle: var(--color-bg-card-2);
+  --color-bg-glass: var(--color-bg-card);
+  --color-bg-hover: #ffffff0d;
 
-  --color-primary: #F59E0B;
-  --color-secondary: #FBBF24;
-  --color-cta: #8B5CF6;
-  --color-success: #10B981;
-  --color-warning: #F59E0B;
-  --color-danger: #EF4444;
-  --color-info: #3B82F6;
-  --color-cyan: #06B6D4;
+  --color-primary: #f068c8;
+  --color-secondary: #5ad8e6;
+  --color-cta: var(--color-primary);
+  --color-success: #3ecf8e;
+  --color-warning: #f5a524;
+  --color-danger: #ff6166;
+  --color-on-primary: #14040f;
+  --color-on-danger: #14080a;
+  --color-info: var(--color-secondary);
+  --color-cyan: var(--color-secondary);
+  --color-chart-accent: #ed4abf;
 
-  --color-text: #F8FAFC;
-  --color-text-secondary: #94A3B8;
-  --color-text-muted: #64748B;
+  --color-text: #ededef;
+  --color-text-secondary: #a0a0a8;
+  --color-text-muted: #85858e;
 
-  --color-border: #1E293B;
-  --color-border-2: #334155;
-  --color-border-glass: rgba(255, 255, 255, 0.08);
-  --color-glow: rgba(245, 158, 11, 0.3);
+  --color-border: #ffffff17;
+  --color-border-2: #ffffff29;
+  --color-border-glass: var(--color-border);
+  --color-glow: color-mix(in srgb, var(--color-primary) 25%, transparent);
 
-  --color-terminal-bg: #05070D;
-  --color-terminal-fg: #E2E8F0;
+  --color-terminal-bg: var(--color-bg-card);
+  --color-terminal-fg: var(--color-text);
 
-  /* Fonts */
-  --font-heading: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
-  --font-body: 'DM Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-body: 'Inter var', Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-body);
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
 
   /* Spacing */
   --space-xxs: 2px;
@@ -50,13 +53,13 @@
 
   /* Radius */
   --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
 
   /* Typography scale */
   --text-caption: 0.75rem;
-  --text-body: 0.875rem;
+  --text-body: 13.5px;
   --text-body-lg: 1rem;
   --text-h4: clamp(0.95rem, 0.9rem + 0.25vw, 1.0625rem);
   --text-h3: clamp(1.05rem, 0.95rem + 0.5vw, 1.25rem);
@@ -82,39 +85,56 @@
   --duration-slow: 400ms;
 
   /* Shadows */
-  --shadow-glow-primary: 0 8px 22px -10px rgba(245, 158, 11, 0.55);
-  --shadow-glow-primary-sm: 0 6px 20px -10px rgba(245, 158, 11, 0.5);
-  --shadow-glow-danger: 0 4px 12px rgba(239, 68, 68, 0.3);
-  --shadow-nav-active: 0 2px 8px rgba(245, 158, 11, 0.15);
+  --shadow-glow-primary: none;
+  --shadow-glow-primary-sm: none;
+  --shadow-glow-danger: none;
+  --shadow-nav-active: none;
   --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+:root {
+  color-scheme: dark;
+  --app-bar-height: 52px;
+  --page-gutter: 12px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-bg-deep: #f2f2f3;
+  --color-bg-surface: #fff;
+  --color-bg-card: #fff;
+  --color-bg-card-2: #f6f6f7;
+  --color-bg-hover: #0000000a;
+  --color-border: #00000017;
+  --color-border-2: #00000029;
+  --color-text: #151518;
+  --color-text-secondary: #5a5a63;
+  --color-text-muted: #6a6a74;
+  --color-primary: #a92182;
+  --color-secondary: #067b8b;
+  --color-success: #087c51;
+  --color-warning: #895500;
+  --color-danger: #b62836;
+  --color-chart-accent: #c42596;
+  --color-on-primary: #fff;
+  --color-on-danger: #fff;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --page-gutter: 24px;
+  }
 }
 
 /* Custom utilities */
 @utility glass-bg {
-  /* Opacity bumped from 0.72 → 0.92 so sticky headers (AppBar, page headers)
-     actually obscure content scrolling under them. backdrop-filter alone isn't
-     enough on mobile browsers where it's often disabled or limited; the alpha
-     channel does the real work. */
-  background: rgba(15, 23, 42, 0.92);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
 }
 
 @utility glass-blur {
   backdrop-filter: blur(20px) saturate(140%);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
-}
-
-@utility amber-grad-text {
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 60%, #d97706 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-@utility amber-grad-bg {
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 60%, #d97706 100%);
 }
 
 @utility surface-card {
@@ -124,7 +144,7 @@
 }
 
 @utility surface-quiet {
-  background: rgba(15, 23, 42, 0.45);
+  background: var(--color-bg-card-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
 }
@@ -149,9 +169,6 @@
     font-size: var(--text-body);
     line-height: 1.5;
     background-color: var(--color-bg-deep);
-    background-image:
-      radial-gradient(1100px 600px at 12% -10%, rgba(245, 158, 11, 0.06), transparent 60%),
-      radial-gradient(900px 500px at 110% 10%, rgba(139, 92, 246, 0.05), transparent 60%);
     color: var(--color-text);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -178,19 +195,19 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #1e293b;
+    background: var(--color-border-2);
     border-radius: 999px;
     border: 2px solid var(--color-bg-deep);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #334155;
+    background: var(--color-text-muted);
   }
 
   /* Selection */
   ::selection {
     background-color: var(--color-primary);
-    color: #1a1006;
+    color: var(--color-bg-surface);
   }
 
   /* Focus rings */
@@ -198,26 +215,16 @@
     outline: none;
   }
   *:focus-visible {
-    outline: 2px solid var(--color-primary);
+    outline: 2px solid var(--color-secondary);
     outline-offset: 2px;
     border-radius: 6px;
-  }
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
-    box-shadow:
-      0 0 0 2px #000,
-      0 0 0 4px var(--color-primary);
-    outline: none;
   }
 }
 
 /* Keyframes */
 @keyframes pulse-fade {
   0% {
-    background-color: rgba(245, 158, 11, 0.2);
+    background-color: color-mix(in srgb, var(--color-primary) 15%, transparent);
   }
   100% {
     background-color: transparent;
@@ -257,7 +264,7 @@
   from {
     opacity: 0;
     transform: translateY(-4px);
-    background-color: rgba(245, 158, 11, 0.18);
+    background-color: color-mix(in srgb, var(--color-primary) 12%, transparent);
   }
   to {
     opacity: 1;

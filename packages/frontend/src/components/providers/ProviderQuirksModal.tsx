@@ -470,7 +470,7 @@ function collectDraftErrors(draft: QuirksDraft): string[] {
 const LABEL_CLASS = 'font-body text-[11px] font-medium text-text-secondary';
 const FIELD_CLASS =
   'h-[27px] py-0 px-2 font-body text-[12px] leading-none text-text bg-bg-glass border border-border-glass rounded-sm outline-none focus:border-primary';
-const SECTION_CLASS = 'rounded-md border border-border-glass p-3';
+const SECTION_CLASS = 'border-border-glass border-t pt-3';
 
 function TriSelect({
   value,
@@ -812,7 +812,7 @@ function ModelOverrideCard({
   onRemove: () => void;
 }) {
   return (
-    <div className="border-border-glass bg-bg-glass flex flex-col gap-3 rounded-md border p-3">
+    <div className="border-border-glass flex flex-col gap-3 border-t pt-3">
       <div className="flex items-end gap-2">
         <label className="flex min-w-0 flex-1 flex-col gap-1">
           <span className={LABEL_CLASS}>Model ID</span>
@@ -1039,7 +1039,7 @@ export function ProviderQuirksModal({
         {errors.length > 0 && (
           <div className="border-danger/30 bg-danger/10 flex gap-2 rounded-md border p-3">
             <AlertTriangle size={16} className="text-danger mt-0.5 shrink-0" />
-            <ul className="font-body flex list-disc flex-col gap-1 pl-4 text-[11px] text-red-300">
+            <ul className="font-body text-danger flex list-disc flex-col gap-1 pl-4 text-[11px]">
               {errors.map((error, index) => (
                 <li key={`${index}-${error}`}>{error}</li>
               ))}

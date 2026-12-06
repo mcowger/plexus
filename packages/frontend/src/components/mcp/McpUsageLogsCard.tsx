@@ -60,7 +60,7 @@ export function McpUsageLogsCard({
   const logsCurrentPage = Math.floor(logsOffset / logsLimit) + 1;
 
   return (
-    <Card className="glass-bg flex max-w-full flex-col gap-2 overflow-hidden rounded-lg p-3 shadow-xl">
+    <Card className="flex max-w-full flex-col gap-2 overflow-hidden">
       <div className="mb-2">
         <h2 className="font-heading text-text m-0 mb-3 text-lg font-semibold">MCP Usage Logs</h2>
         <form onSubmit={onSearch} className="flex flex-col gap-2 lg:flex-row lg:justify-between">
@@ -118,17 +118,14 @@ export function McpUsageLogsCard({
         </form>
       </div>
 
-      <div className="space-y-3 lg:hidden">
+      <div className="divide-border divide-y lg:hidden">
         {logsLoading ? (
           <div className="text-text-secondary py-8 text-center text-sm">Loading...</div>
         ) : logs.length === 0 ? (
           <div className="text-text-secondary py-8 text-center text-sm">No MCP logs found</div>
         ) : (
           logs.map((log) => (
-            <article
-              key={log.request_id}
-              className="border-border-glass bg-bg-subtle rounded-md border p-3"
-            >
+            <article key={log.request_id} className="py-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-text text-xs font-medium">
@@ -149,22 +146,22 @@ export function McpUsageLogsCard({
                 </Button>
               </div>
 
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+              <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div className="min-w-0">
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">Server</div>
                   <div className="text-text-secondary truncate font-medium">{log.server_name}</div>
                 </div>
-                <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+                <div className="min-w-0">
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">Method</div>
                   <div className="text-text-secondary truncate font-medium">
                     {log.method} {log.is_streamed ? 'streamed' : 'buffered'}
                   </div>
                 </div>
-                <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+                <div className="min-w-0">
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">RPC</div>
                   <div className="text-text truncate font-mono">{log.jsonrpc_method || '-'}</div>
                 </div>
-                <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+                <div className="min-w-0">
                   <div className="text-text-muted text-[10px] tracking-wider uppercase">
                     Duration
                   </div>
@@ -174,7 +171,7 @@ export function McpUsageLogsCard({
                 </div>
               </div>
 
-              <div className="border-border-glass bg-bg-glass mt-3 flex items-center justify-between gap-3 rounded border px-2 py-2 text-xs">
+              <div className="mt-2 flex items-center justify-between gap-3 text-xs">
                 <span className={clsx('font-semibold', statusColor(log.response_status))}>
                   Status {log.response_status ?? '?'}
                 </span>
@@ -290,19 +287,19 @@ export function McpUsageLogsCard({
                         className={clsx(
                           'text-xs font-semibold',
                           log.method === 'GET'
-                            ? 'text-blue-400'
+                            ? 'text-info'
                             : log.method === 'POST'
-                              ? 'text-green-400'
-                              : 'text-red-400'
+                              ? 'text-success'
+                              : 'text-danger'
                         )}
                       >
                         {log.method}
                       </span>
                       <div className="flex items-center gap-1">
                         {log.is_streamed ? (
-                          <Zap size={11} className="text-blue-400" />
+                          <Zap size={11} className="text-info" />
                         ) : (
-                          <ZapOff size={11} className="text-gray-400" />
+                          <ZapOff size={11} className="text-text-muted" />
                         )}
                         <span className="text-text-secondary" style={{ fontSize: '0.8em' }}>
                           {log.is_streamed ? 'streamed' : 'buffered'}
@@ -337,7 +334,7 @@ export function McpUsageLogsCard({
                         <div
                           className={clsx(
                             'inline-flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1 text-xs font-medium',
-                            'text-danger border-danger/30 bg-red-500/15'
+                            'text-danger border-danger/30 bg-danger/10'
                           )}
                           style={{ width: '52px' }}
                         >
@@ -351,8 +348,8 @@ export function McpUsageLogsCard({
                             log.response_status != null &&
                               log.response_status >= 200 &&
                               log.response_status < 300
-                              ? 'text-success border-success/30 bg-emerald-500/15'
-                              : 'text-danger border-danger/30 bg-red-500/15'
+                              ? 'text-success border-success/30 bg-success/10'
+                              : 'text-danger border-danger/30 bg-danger/10'
                           )}
                           style={{ width: '52px' }}
                         >
@@ -385,7 +382,7 @@ export function McpUsageLogsCard({
                   <td className="border-border-glass text-text border-b px-2 py-1.5 text-left align-middle">
                     <button
                       onClick={() => onDeleteLog(log.request_id)}
-                      className="text-text-muted hover:text-danger flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-1 opacity-100 transition-all duration-200 hover:bg-red-600/10 lg:opacity-0 lg:group-hover:opacity-100"
+                      className="text-text-muted hover:text-danger hover:bg-danger/10 flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-1 opacity-100 transition-all duration-200 lg:opacity-0 lg:group-hover:opacity-100"
                       title="Delete log"
                     >
                       <Trash2 size={14} />

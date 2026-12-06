@@ -28,7 +28,7 @@ export const DetailedUsageBreakdown = ({
               </div>
               <div className="border-border-glass bg-bg-glass rounded border px-2 py-1.5">
                 <div className="text-text-muted text-[10px] tracking-wider uppercase">Success</div>
-                <div className="font-medium text-green-500">{row.successRate.toFixed(1)}%</div>
+                <div className="text-success font-medium">{row.successRate.toFixed(1)}%</div>
               </div>
               <div className="border-border-glass bg-bg-glass rounded border px-2 py-1.5">
                 <div className="text-text-muted text-[10px] tracking-wider uppercase">Tokens</div>
@@ -76,8 +76,8 @@ export const DetailedUsageBreakdown = ({
               <tr key={index} className="border-border-glass/50 border-b">
                 <td className="py-3 pr-4 font-medium">{row.name}</td>
                 <td className="py-3 pr-4">{formatNumber(row.requests, 0)}</td>
-                <td className="py-3 pr-4 text-red-500">{formatNumber(row.errors, 0)}</td>
-                <td className="py-3 pr-4 text-green-500">{row.successRate.toFixed(1)}%</td>
+                <td className="text-danger py-3 pr-4">{formatNumber(row.errors, 0)}</td>
+                <td className="text-success py-3 pr-4">{row.successRate.toFixed(1)}%</td>
                 <td className="py-3 pr-4">{formatTokens(row.tokens)}</td>
                 <td className="py-3 pr-4">
                   {formatCostIn(row.cost, {

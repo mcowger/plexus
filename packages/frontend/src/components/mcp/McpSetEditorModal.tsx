@@ -313,10 +313,7 @@ export function McpSetEditorModal({
             const isExpanded = !!expanded[member.server];
             const defaultPrefix = getMcpSetMemberPrefix({ server: member.server });
             return (
-              <div
-                key={member.server}
-                className="border-border-glass bg-bg-glass rounded-md border p-3"
-              >
+              <div key={member.server} className="border-border border-t py-2">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

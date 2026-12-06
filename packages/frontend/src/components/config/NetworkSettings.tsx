@@ -202,7 +202,7 @@ function ExternalDataRefresh() {
       </div>
 
       {refreshing && (
-        <div className="border-border-2 bg-bg-hover/50 mt-3 rounded-md border px-3 py-2">
+        <div className="border-border mt-3 border-t pt-3">
           <div className="flex items-center gap-2">
             <Loader2 size={14} className="text-primary shrink-0 animate-spin" />
             <span className="font-body text-text text-[12px] font-medium">
@@ -228,7 +228,7 @@ function ExternalDataRefresh() {
       )}
 
       {!refreshing && result && (
-        <div className="border-border-2 bg-bg-hover/50 mt-3 rounded-md border px-3 py-2">
+        <div className="border-border mt-3 border-t pt-3">
           <div className="flex items-center gap-2">
             {result.hadErrors ? (
               <XCircle size={14} className="text-secondary shrink-0" />

@@ -82,7 +82,7 @@ export const DetailedUsage = ({
     >
       <DetailedUsageHeader embedded={embedded} onBack={onBack} lastUpdated={lastUpdated} />
       {loadError && (
-        <div className="mb-4 text-sm text-red-400" role="alert">
+        <div className="text-danger mb-4 text-sm" role="alert">
           Unable to load usage analytics for this selection. Try refreshing or choosing a shorter
           range.
         </div>

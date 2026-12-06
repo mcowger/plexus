@@ -82,12 +82,12 @@ export const AliasTableRow: React.FC<AliasTableRowProps> = ({
                 (
                   {
                     embeddings: 'text-success',
-                    transcriptions: 'text-purple-400',
-                    speech: 'text-orange-400',
-                    image: 'text-pink-400',
-                    text: 'text-gray-400',
+                    transcriptions: 'text-purple-300 [[data-theme=light]_&]:text-purple-700',
+                    speech: 'text-orange-300 [[data-theme=light]_&]:text-orange-700',
+                    image: 'text-pink-300 [[data-theme=light]_&]:text-pink-700',
+                    text: 'text-text-secondary',
                   } as Record<string, string>
-                )[alias.type ?? 'text'] ?? 'text-gray-400'
+                )[alias.type ?? 'text'] ?? 'text-text-secondary'
               }
             >
               {alias.type ?? 'text'}
