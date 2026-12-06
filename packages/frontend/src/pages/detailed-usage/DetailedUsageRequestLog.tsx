@@ -41,14 +41,14 @@ export const DetailedUsageRequestLog = ({
             <span
               className={`inline-flex shrink-0 items-center gap-1 text-xs font-semibold ${
                 record.responseStatus === 'success'
-                  ? 'text-green-500'
+                  ? 'text-success'
                   : record.responseStatus === 'pending'
                     ? 'text-warning'
                     : record.responseStatus === 'cancelled'
-                      ? 'text-blue-400'
+                      ? 'text-info'
                       : record.responseStatus === 'timeout'
-                        ? 'text-orange-400'
-                        : 'text-red-500'
+                        ? 'text-warning'
+                        : 'text-danger'
               }`}
             >
               {record.responseStatus === 'success' ? (
@@ -131,14 +131,14 @@ export const DetailedUsageRequestLog = ({
                 <span
                   className={`inline-flex items-center gap-1 text-xs ${
                     record.responseStatus === 'success'
-                      ? 'text-green-500'
+                      ? 'text-success'
                       : record.responseStatus === 'pending'
                         ? 'text-warning'
                         : record.responseStatus === 'cancelled'
-                          ? 'text-blue-400'
+                          ? 'text-info'
                           : record.responseStatus === 'timeout'
-                            ? 'text-orange-400'
-                            : 'text-red-500'
+                            ? 'text-warning'
+                            : 'text-danger'
                   }`}
                 >
                   {record.responseStatus === 'success' ? (

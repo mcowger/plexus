@@ -74,21 +74,9 @@ export function ModelCard({
   const testKey = `${providerId}-${modelId}`;
 
   return (
-    <div
-      style={{
-        border: '1px solid var(--color-border-glass)',
-        borderRadius: 'var(--radius-sm)',
-        background: 'var(--color-bg-surface)',
-      }}
-    >
+    <div className="border-border-glass border-b py-1 last:border-b-0">
       <div
-        style={{
-          padding: '6px 8px',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          cursor: 'pointer',
-        }}
+        className="hover:bg-bg-hover flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5"
         onClick={() => setIsOpen(!isOpen)}
       >
         {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -155,23 +143,8 @@ export function ModelCard({
       )}
 
       {isOpen && (
-        <div
-          style={{
-            padding: '8px',
-            borderTop: '1px solid var(--color-border-glass)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '6px',
-          }}
-        >
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '8px',
-              alignItems: 'start',
-            }}
-          >
+        <div className="flex flex-col gap-3 pt-2 pb-1 pl-5">
+          <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
             <ModelIdentity
               modelId={modelId}
               modelConfig={modelConfig}

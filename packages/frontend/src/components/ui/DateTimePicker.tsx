@@ -167,7 +167,7 @@ export const DateTimePicker: React.FC<DateTimePickerProps> = ({
               onClick={() => selectDay(day)}
               className={clsx(
                 'flex aspect-square items-center justify-center rounded text-[13px] transition-colors',
-                isSelected ? 'bg-primary font-semibold text-black' : 'text-text hover:bg-bg-hover'
+                isSelected ? 'bg-text text-bg-surface font-semibold' : 'text-text hover:bg-bg-hover'
               )}
             >
               {day}

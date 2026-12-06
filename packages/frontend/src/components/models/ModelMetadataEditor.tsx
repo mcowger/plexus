@@ -208,11 +208,11 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
 
   return (
     <>
-      <div className="border-border-glass overflow-hidden rounded-sm border">
+      <div>
         <button
           type="button"
           onClick={() => setIsOpen((o) => !o)}
-          className="bg-bg-subtle hover:bg-bg-hover flex w-full items-center justify-between px-3 py-2 text-left transition-colors duration-150"
+          className="hover:bg-bg-hover flex w-full items-center justify-between rounded-sm py-1 text-left transition-colors duration-150"
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <BookOpen size={13} className="text-text-muted" />
@@ -230,11 +230,11 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
 
         {isOpen && (
           <div
-            className="border-border-glass border-t px-3 py-3"
+            className="py-2 pl-4"
             style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
           >
             <div
-              className="border-border-glass bg-bg-subtle rounded-sm border px-3 py-3"
+              className="border-border-glass border-b pb-2"
               style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}
             >
               <div>
@@ -517,7 +517,7 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
                     ('source_path' in editingAlias.metadata && editingAlias.metadata.source_path) ||
                     editingAlias.metadata.overrides) && (
                     <div
-                      className="border-border-glass bg-bg-subtle rounded-sm border px-3 py-2"
+                      className="border-border-glass border-l py-0.5 pl-3"
                       style={{ fontSize: '11px', color: 'var(--color-text-secondary)' }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -674,7 +674,7 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
                   {/* Confirmation badge */}
                   {editingAlias.pi_model?.model_id && (
                     <div
-                      className="border-border-glass bg-bg-subtle rounded-sm border px-3 py-2"
+                      className="border-border-glass border-l py-0.5 pl-3"
                       style={{
                         fontSize: '11px',
                         color: 'var(--color-text-secondary)',
@@ -822,7 +822,7 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
               left: dropdownRect.left,
               width: dropdownRect.width,
               zIndex: 9999,
-              backgroundColor: '#1E293B',
+              backgroundColor: 'var(--color-bg-card)',
               border: '1px solid var(--color-border-glass)',
               borderRadius: 'var(--radius-sm)',
               boxShadow: '0 4px 12px rgba(0,0,0,0.15)',

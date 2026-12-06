@@ -113,10 +113,7 @@ export function ProviderOAuthEditor({
     await onDeleteCredential();
   };
   return (
-    <div
-      className="border-border-glass bg-bg-subtle rounded-md border p-3"
-      style={{ marginTop: '4px' }}
-    >
+    <div className="border-border-glass border-t pt-3">
       <div
         style={{
           display: 'flex',

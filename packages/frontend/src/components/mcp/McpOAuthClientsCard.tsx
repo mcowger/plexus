@@ -32,7 +32,7 @@ export function McpOAuthClientsCard({
   onDeleteClient,
 }: McpOAuthClientsCardProps) {
   return (
-    <Card className="glass-bg flex max-w-full flex-col gap-3 overflow-hidden rounded-lg p-3 shadow-xl">
+    <Card className="flex max-w-full flex-col gap-3 overflow-hidden">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="font-heading text-text m-0 mb-1 text-lg font-semibold">
@@ -75,11 +75,11 @@ export function McpOAuthClientsCard({
                     <KeyRound size={15} className="text-primary" />
                     <span>{client.clientName || 'Unnamed client'}</span>
                     {client.status === 'disabled' ? (
-                      <span className="rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 text-[10px] tracking-wider text-red-500 uppercase">
+                      <span className="border-danger/40 bg-danger/10 text-danger rounded border px-1.5 py-0.5 text-[10px] tracking-wider uppercase">
                         Disabled
                       </span>
                     ) : (
-                      <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] tracking-wider text-emerald-500 uppercase">
+                      <span className="border-success/40 bg-success/10 text-success rounded border px-1.5 py-0.5 text-[10px] tracking-wider uppercase">
                         Active
                       </span>
                     )}

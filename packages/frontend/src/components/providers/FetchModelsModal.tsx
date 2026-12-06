@@ -99,7 +99,7 @@ export function FetchModelsModal({
           </div>
         )}
         {fetchWarning && (
-          <div className="font-body rounded-sm border border-amber-500/30 bg-amber-500/10 p-3 text-[13px] text-amber-400">
+          <div className="font-body text-text border-warning/40 bg-warning/10 rounded-sm border p-3 text-[13px]">
             {fetchWarning}
           </div>
         )}
@@ -122,9 +122,7 @@ export function FetchModelsModal({
               style={{
                 maxHeight: '400px',
                 overflowY: 'auto',
-                border: '1px solid var(--color-border-glass)',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--color-bg-deep)',
+                borderTop: '1px solid var(--color-border-glass)',
               }}
             >
               {fetchedModels.map((model) => {

@@ -135,7 +135,7 @@ export const OpenRouterSlugInput: React.FC<OpenRouterSlugInputProps> = ({
         <input
           ref={inputRef}
           type="text"
-          className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border px-3.5 py-2.5 pr-10 text-sm backdrop-blur-md transition-all duration-200 outline-none focus:shadow-[0_0_0_3px_rgba(245,158,11,0.15)]"
+          className="font-body text-text bg-bg-card-2 border-border focus:border-secondary w-full rounded-md border px-3 py-2 pr-10 text-sm transition-colors"
           placeholder={placeholder}
           value={inputValue}
           onChange={handleInputChange}

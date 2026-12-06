@@ -37,7 +37,7 @@ export const DetailedUsageStats = ({
         label: 'Errors',
         value: formatNumber(errors, 0),
         icon: AlertTriangle,
-        color: errors > 0 ? 'text-red-500' : '',
+        color: errors > 0 ? 'text-danger' : '',
       },
       { label: 'Tokens', value: formatTokens(tokens), icon: Database },
       {
@@ -59,7 +59,7 @@ export const DetailedUsageStats = ({
             <Skeleton key={index} height={76} className="w-full" />
           ))
         : stats.map((stat, index) => (
-            <div key={index} className="glass-bg flex flex-col gap-1 rounded-lg p-3">
+            <div key={index} className="flex flex-col gap-1 py-2">
               <div className="flex items-start justify-between">
                 <span className="font-body text-text-muted text-xs font-semibold tracking-wider uppercase">
                   {stat.label}

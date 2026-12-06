@@ -134,10 +134,7 @@ export const Quotas = () => {
     };
 
     return (
-      <div
-        key={quota.checkerId}
-        className="border-border-glass bg-bg-card/60 relative rounded-lg border p-4"
-      >
+      <div key={quota.checkerId} className="border-border relative border-t py-3">
         <div
           className="text-text-secondary mb-3 pr-8 text-sm font-medium break-words"
           title={quota.provider || quota.checkerId}
@@ -149,7 +146,7 @@ export const Quotas = () => {
           onClick={() => handleRefresh(quota.checkerId)}
           disabled={refreshing.has(quota.checkerId) || quota.pending}
           aria-label="Refresh"
-          className="text-text-muted hover:bg-bg-hover hover:text-text duration-fast absolute top-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-50"
+          className="text-text-muted hover:bg-bg-hover hover:text-text duration-fast absolute top-2 right-0 inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors disabled:opacity-50"
         >
           <RefreshCw
             size={14}
@@ -157,7 +154,7 @@ export const Quotas = () => {
           />
         </button>
 
-        <div className="pr-8">{renderCheckerStatus()}</div>
+        {renderCheckerStatus()}
       </div>
     );
   };
@@ -222,7 +219,7 @@ export const Quotas = () => {
                     );
                     return (
                       <div key={checkerType} className="flex flex-col gap-3">
-                        <h3 className="font-heading text-text-secondary border-border-glass border-b px-1 pb-2 text-xs font-semibold tracking-wider uppercase">
+                        <h3 className="font-heading text-text-secondary text-xs font-semibold">
                           {displayName}
                         </h3>
                         <div className="flex flex-col gap-3">

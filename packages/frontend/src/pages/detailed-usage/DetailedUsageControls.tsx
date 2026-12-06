@@ -134,7 +134,7 @@ export const DetailedUsageControls = ({
               <button
                 key={metric.key}
                 onClick={() => onToggleMetric(metric.key)}
-                className={`rounded-md px-2 py-1 text-xs font-medium transition-all ${selectedMetrics.includes(metric.key) ? 'bg-primary text-white' : 'bg-bg-hover text-text-secondary'}`}
+                className={`rounded-md px-2 py-1 text-xs font-medium transition-all ${selectedMetrics.includes(metric.key) ? 'bg-primary text-text' : 'bg-bg-hover text-text-secondary'}`}
               >
                 {metric.label}
               </button>

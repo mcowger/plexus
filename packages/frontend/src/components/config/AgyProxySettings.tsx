@@ -212,7 +212,7 @@ export function AgyProxySettings() {
           </Button>
         </div>
 
-        <div className="border-border-2 flex flex-col gap-3 rounded-md border p-3">
+        <div className="border-border flex flex-col gap-3 border-t pt-3">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-2">
               <Network size={16} className="text-primary mt-0.5" />
@@ -273,7 +273,7 @@ export function AgyProxySettings() {
           </div>
         </div>
 
-        <div className="border-border-2 flex flex-col gap-3 rounded-md border p-3">
+        <div className="border-border flex flex-col gap-3 border-t pt-3">
           <div className="flex items-center gap-2">
             <ShieldCheck size={16} className="text-primary" />
             <p className="font-body text-text text-[12px] font-medium">Proxy CA</p>

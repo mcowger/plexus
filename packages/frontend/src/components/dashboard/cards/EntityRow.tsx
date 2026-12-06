@@ -21,7 +21,7 @@ export const EntityRow: React.FC<EntityRowProps> = ({ entity, isModel }) => {
   const { currency, rate, symbol } = useCurrency();
 
   return (
-    <div className="border-border-glass bg-bg-glass/50 hover:bg-bg-glass rounded-md border px-3 py-2 transition-colors">
+    <div className="app-row border-border-glass bg-bg-glass/50 hover:bg-bg-glass rounded-md border px-3 py-2 transition-colors">
       <div className="mb-1 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           {isModel ? (

@@ -1,5 +1,4 @@
 import type { McpServerSetConfig } from '@plexus/shared';
-import { clsx } from 'clsx';
 import { Download, Package, Plus, Terminal } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -18,7 +17,6 @@ import { McpSetTable } from '../components/mcp/McpSetTable';
 import { McpUpstreamConnectModal } from '../components/mcp/McpUpstreamConnectModal';
 import { McpUsageLogsCard } from '../components/mcp/McpUsageLogsCard';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { CopyButton } from '../components/ui/CopyButton';
 import { useToast } from '../contexts/ToastContext';
 import {
@@ -694,10 +692,13 @@ export const McpPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="from-bg-deep to-bg-surface min-h-screen bg-gradient-to-br p-6 transition-all duration-300">
-        <Card title="MCP Servers">
-          <div className="text-text-secondary p-4">Loading...</div>
-        </Card>
+      <div className="flex min-h-full flex-col">
+        <PageHeader title="MCP & Skills" />
+        <PageContainer>
+          <p className="text-text-secondary" role="status">
+            Loading MCP servers…
+          </p>
+        </PageContainer>
       </div>
     );
   }
@@ -800,16 +801,11 @@ export const McpPage: React.FC = () => {
         actions={
           <>
             <div className="relative inline-flex">
-              <div className="border-border-glass inline-flex overflow-hidden rounded-md border">
+              <div className="border-border bg-bg-card-2 text-text divide-border [&>button:hover]:bg-bg-hover inline-flex divide-x rounded-md border [&>button]:transition-colors [&>button:focus-visible]:z-10">
                 <button
                   type="button"
                   onClick={() => handleCopySkill(plexusCliSkill, 'Plexus CLI Skill')}
-                  className={clsx(
-                    'duration-fast inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-all',
-                    'from-secondary to-primary bg-gradient-to-br text-[#1A1006]',
-                    'hover:brightness-105',
-                    'border-r border-[#1A1006]/20'
-                  )}
+                  className="cursor-pointer rounded-l-md px-3 py-1.5 text-xs font-medium"
                 >
                   Plexus CLI Skill
                 </button>
@@ -818,12 +814,7 @@ export const McpPage: React.FC = () => {
                   onClick={() => handleDownloadSkill(plexusCliSkill, 'plexus-cli-SKILL.md')}
                   title="Download skill as file"
                   aria-label="Download Plexus CLI skill"
-                  className={clsx(
-                    'inline-flex items-center justify-center px-2 py-1.5 text-xs',
-                    'from-secondary to-primary bg-gradient-to-br text-[#1A1006]',
-                    'hover:brightness-105',
-                    'border-r border-[#1A1006]/20'
-                  )}
+                  className="inline-flex cursor-pointer items-center justify-center px-2 py-1.5"
                 >
                   <Download size={14} />
                 </button>
@@ -832,12 +823,7 @@ export const McpPage: React.FC = () => {
                   onClick={() => handleCopySkill(CLI_SKILLS_ADD_COMMAND, 'npx skills add command')}
                   title={`Copy: ${CLI_SKILLS_ADD_COMMAND}`}
                   aria-label="Copy npx skills add command for Plexus CLI skill"
-                  className={clsx(
-                    'inline-flex items-center justify-center px-2 py-1.5 text-xs',
-                    'from-secondary to-primary bg-gradient-to-br text-[#1A1006]',
-                    'hover:brightness-105',
-                    'border-r border-[#1A1006]/20'
-                  )}
+                  className="inline-flex cursor-pointer items-center justify-center px-2 py-1.5"
                 >
                   <Terminal size={14} />
                 </button>
@@ -847,17 +833,13 @@ export const McpPage: React.FC = () => {
                   title="Install Plexus CLI"
                   aria-label="Install Plexus CLI"
                   aria-expanded={isCliInstallOpen}
-                  className={clsx(
-                    'inline-flex items-center justify-center px-2 py-1.5 text-xs',
-                    'from-secondary to-primary bg-gradient-to-br text-[#1A1006]',
-                    'hover:brightness-105'
-                  )}
+                  className="inline-flex cursor-pointer items-center justify-center rounded-r-md px-2 py-1.5"
                 >
                   <Package size={14} />
                 </button>
               </div>
               {isCliInstallOpen && (
-                <div className="border-border-glass bg-bg-surface absolute top-full right-0 z-50 mt-2 w-80 rounded-md border p-3 shadow-lg">
+                <div className="border-border bg-bg-surface absolute top-full left-0 z-50 mt-2 w-[min(20rem,calc(100vw-3rem))] rounded-md border p-3 shadow-lg sm:right-0 sm:left-auto">
                   <p className="text-text mb-2 text-xs font-medium">Install Plexus CLI</p>
                   <div className="bg-bg-glass text-text-secondary mb-2 flex items-center gap-1 rounded px-2 py-1 font-mono text-xs">
                     <code className="min-w-0 flex-1 break-all">{CLI_BUNX_COMMAND}</code>
@@ -874,16 +856,11 @@ export const McpPage: React.FC = () => {
                 </div>
               )}
             </div>
-            <div className="border-border-glass inline-flex overflow-hidden rounded-md border">
+            <div className="border-border bg-bg-card-2 text-text divide-border [&>button:hover]:bg-bg-hover inline-flex divide-x rounded-md border [&>button]:transition-colors [&>button:focus-visible]:z-10">
               <button
                 type="button"
                 onClick={() => handleCopySkill(plexusRestApiSkill, 'Plexus REST API Skill')}
-                className={clsx(
-                  'duration-fast inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-all',
-                  'from-secondary to-primary bg-gradient-to-br text-[#1A1006]',
-                  'hover:brightness-105',
-                  'border-r border-[#1A1006]/20'
-                )}
+                className="cursor-pointer rounded-l-md px-3 py-1.5 text-xs font-medium"
               >
                 Plexus REST API Skill
               </button>
@@ -891,11 +868,8 @@ export const McpPage: React.FC = () => {
                 type="button"
                 onClick={() => handleDownloadSkill(plexusRestApiSkill, 'plexus-rest-api-SKILL.md')}
                 title="Download as file"
-                className={clsx(
-                  'inline-flex items-center justify-center px-2 py-1.5 text-xs',
-                  'from-secondary to-primary bg-gradient-to-br text-[#1A1006]',
-                  'hover:brightness-105'
-                )}
+                aria-label="Download Plexus REST API skill"
+                className="inline-flex cursor-pointer items-center justify-center rounded-r-md px-2 py-1.5"
               >
                 <Download size={14} />
               </button>

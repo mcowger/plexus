@@ -5,7 +5,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { Select } from '../components/ui/Select';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
@@ -20,7 +19,7 @@ interface LogEntry {
 
 const LEVEL_CLASS: Record<string, string> = {
   error: 'text-danger',
-  warn: 'text-secondary',
+  warn: 'text-warning',
   info: 'text-info',
   debug: 'text-text-muted',
   verbose: 'text-text-muted',
@@ -225,7 +224,7 @@ export const SystemLogs: React.FC = () => {
         subtitle="Live tail · stderr+stdout"
       />
       <PageContainer bleed>
-        <Card flush>
+        <div className="flex min-w-0 flex-col">
           <div className="border-border-glass flex flex-col gap-3 border-b px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
             <h3 className="font-heading text-h3 text-text m-0 font-semibold">Live Output</h3>
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
@@ -341,7 +340,7 @@ export const SystemLogs: React.FC = () => {
                   }
                 }}
                 placeholder="Add module..."
-                className="border-border-glass bg-bg text-text focus:border-primary h-8 w-full rounded-md border px-2 text-xs transition-colors outline-none sm:h-7 sm:w-32"
+                className="border-border-glass bg-bg-surface text-text focus:border-primary h-8 w-full rounded-md border px-2 text-xs transition-colors outline-none sm:h-7 sm:w-32"
                 disabled={false}
               />
               {moduleFilter.length > 0 && (
@@ -363,12 +362,12 @@ export const SystemLogs: React.FC = () => {
             </div>
           </div>
 
-          <div className="bg-terminal-bg text-terminal-fg h-[55vh] max-h-[700px] min-h-[280px] overflow-y-auto p-2 font-mono text-xs sm:h-[60vh] sm:min-h-[320px] sm:p-3 lg:h-[calc(100vh-13rem)] lg:max-h-none">
+          <div className="border-border-glass bg-bg-card-2 text-text h-[55vh] max-h-[700px] min-h-[280px] overflow-y-auto border-t p-2 font-mono text-xs sm:h-[60vh] sm:min-h-[320px] sm:p-3 lg:h-[calc(100vh-13rem)] lg:max-h-none">
             {logs.length === 0 && (
               <div className="text-text-muted mt-8 text-center italic">Waiting for logs...</div>
             )}
             {logs.map((log, i) => (
-              <div key={i} className="mb-1 rounded-sm px-1 py-0.5 break-all hover:bg-white/5">
+              <div key={i} className="hover:bg-bg-hover mb-1 rounded-sm px-1 py-0.5 break-all">
                 <span className="text-text-muted mr-2">[{log.timestamp}]</span>
                 <span
                   className={clsx(
@@ -397,7 +396,7 @@ export const SystemLogs: React.FC = () => {
             ))}
             <div ref={logsEndRef} />
           </div>
-        </Card>
+        </div>
       </PageContainer>
     </div>
   );

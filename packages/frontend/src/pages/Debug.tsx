@@ -23,6 +23,7 @@ import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { Switch } from '../components/ui/Switch';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { api } from '../lib/api';
 import type { Alias, KeyConfig, Provider } from '../lib/api';
 import { copyToClipboard, isClipboardAvailable } from '../lib/clipboard';
@@ -295,15 +296,15 @@ export const Debug: React.FC = () => {
       return 'border-border-glass bg-bg-glass text-text-muted';
     }
     if (status >= 200 && status < 300) {
-      return 'border-success/30 bg-emerald-500/15 text-success';
+      return 'border-success/30 bg-success/10 text-success';
     }
     if (status >= 300 && status < 400) {
-      return 'border-blue-400/30 bg-blue-500/15 text-blue-400';
+      return 'border-info/30 bg-info/15 text-info';
     }
     if (status >= 400 && status < 500) {
-      return 'border-warning/30 bg-yellow-500/15 text-warning';
+      return 'border-warning/30 bg-warning/15 text-warning';
     }
-    return 'border-danger/30 bg-red-500/15 text-danger';
+    return 'border-danger/30 bg-danger/10 text-danger';
   };
 
   const exportContent = useMemo(() => {
@@ -383,7 +384,7 @@ export const Debug: React.FC = () => {
                   >
                     Targets
                     {selectedCaptureTargetCount > 0 && (
-                      <span className="bg-primary ml-1 rounded-full px-1.5 py-0.5 text-xs text-white">
+                      <span className="bg-primary text-text ml-1 rounded-full px-1.5 py-0.5 text-xs">
                         {selectedCaptureTargetCount}
                       </span>
                     )}
@@ -520,11 +521,7 @@ export const Debug: React.FC = () => {
                     className="flex items-center gap-2"
                     onClick={handleCopyAll}
                     leftIcon={
-                      copiedAll ? (
-                        <Check size={14} className="text-green-500" />
-                      ) : (
-                        <Copy size={14} />
-                      )
+                      copiedAll ? <Check size={14} className="text-success" /> : <Copy size={14} />
                     }
                   >
                     {copiedAll ? 'Copied' : 'Copy All'}
@@ -590,7 +587,7 @@ export const Debug: React.FC = () => {
                     </div>
                     <button
                       onClick={(e) => handleDelete(e, log.requestId)}
-                      className="text-text-muted hover:text-danger flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-1 opacity-100 transition-all duration-200 hover:bg-red-600/10 md:opacity-0 md:group-hover:opacity-100"
+                      className="text-text-muted hover:text-danger hover:bg-danger/10 flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-1 opacity-100 transition-all duration-200 md:opacity-0 md:group-hover:opacity-100"
                       title="Delete log"
                     >
                       <Trash2 size={12} />
@@ -656,51 +653,51 @@ export const Debug: React.FC = () => {
               <AccordionPanel
                 title="Raw Request"
                 content={formatContent(detail.rawRequest)}
-                color="text-blue-400"
+                color="text-info"
                 defaultOpen={true}
               />
               {detail.requestHeaders && (
                 <AccordionPanel
                   title="Request Headers"
                   content={formatContent(detail.requestHeaders)}
-                  color="text-blue-400"
+                  color="text-info"
                 />
               )}
               <AccordionPanel
                 title="Transformed Request"
                 content={formatContent(detail.transformedRequest)}
-                color="text-purple-400"
+                color="text-cta"
               />
               <AccordionPanel
                 title="Raw Response"
                 content={formatContent(detail.rawResponse)}
-                color="text-orange-400"
+                color="text-warning"
               />
               {detail.rawResponseSnapshot && (
                 <AccordionPanel
                   title="Raw Response (Reconstructed)"
                   content={formatContent(detail.rawResponseSnapshot)}
-                  color="text-orange-400"
+                  color="text-warning"
                 />
               )}
               {detail.responseHeaders && (
                 <AccordionPanel
                   title="Response Headers"
                   content={formatContent(detail.responseHeaders)}
-                  color="text-yellow-400"
+                  color="text-warning"
                 />
               )}
               <AccordionPanel
                 title="Transformed Response"
                 content={formatContent(detail.transformedResponse)}
-                color="text-green-400"
+                color="text-success"
                 defaultOpen={true}
               />
               {detail.transformedResponseSnapshot && (
                 <AccordionPanel
                   title="Transformed Response (Reconstructed)"
                   content={formatContent(detail.transformedResponseSnapshot)}
-                  color="text-green-400"
+                  color="text-success"
                 />
               )}
             </div>
@@ -712,7 +709,7 @@ export const Debug: React.FC = () => {
           )}
 
           {loadingDetail && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-[rgba(15,23,42,0.5)] backdrop-blur-sm">
+            <div className="bg-bg-deep/50 absolute inset-0 z-10 flex items-center justify-center backdrop-blur-sm">
               <RefreshCw className="animate-spin text-[var(--color-primary)]" size={32} />
             </div>
           )}
@@ -773,6 +770,7 @@ const AccordionPanel: React.FC<{
   const [copied, setCopied] = useState(false);
   const [folded, setFolded] = useState(false);
   const editorRef = useRef<any>(null);
+  const { theme } = useTheme();
 
   const handleCopy = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -815,7 +813,7 @@ const AccordionPanel: React.FC<{
             {title}
           </span>
           <button
-            className="text-text-muted hover:text-text flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0.5 transition-all duration-200 hover:bg-white/10"
+            className="text-text-muted hover:text-text hover:bg-bg-hover flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0.5 transition-all duration-200"
             onClick={handleToggleFold}
             title={folded ? 'Unfold all' : 'Fold all'}
           >
@@ -823,11 +821,11 @@ const AccordionPanel: React.FC<{
           </button>
         </div>
         <button
-          className="text-text-muted hover:text-text flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-1 transition-all duration-200 hover:bg-white/10"
+          className="text-text-muted hover:text-text hover:bg-bg-hover flex cursor-pointer items-center justify-center rounded border-0 bg-transparent p-1 transition-all duration-200"
           onClick={handleCopy}
           title="Copy to clipboard"
         >
-          {copied ? <Check size={14} className="text-green-500" /> : <Copy size={14} />}
+          {copied ? <Check size={14} className="text-success" /> : <Copy size={14} />}
         </button>
       </div>
       <div
@@ -836,11 +834,11 @@ const AccordionPanel: React.FC<{
           isOpen ? 'max-h-[500px]' : 'max-h-0'
         )}
       >
-        <div className="h-[280px] bg-[#1e1e1e] sm:h-[400px]">
+        <div className="bg-bg-card-2 h-[280px] sm:h-[400px]">
           <Editor
             height="100%"
             defaultLanguage="json"
-            theme="vs-dark"
+            theme={theme === 'light' ? 'vs' : 'vs-dark'}
             value={content}
             onMount={(editor) => {
               editorRef.current = editor;

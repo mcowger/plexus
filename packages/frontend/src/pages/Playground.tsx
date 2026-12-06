@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   XCircle,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -19,7 +19,6 @@ import {
 } from '../components/playground/PlaygroundChat';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
-import { Card } from '../components/ui/Card';
 import { Select } from '../components/ui/Select';
 import { api, KeyConfig } from '../lib/api';
 
@@ -134,6 +133,13 @@ const parseAttemptedProviders = (value?: string | null): string[] => {
 
 const formatRoute = (provider?: string | null, model?: string | null) =>
   provider && model ? `${provider}/${model}` : provider || model || 'Pending';
+
+const SectionHeader = ({ title, extra }: { title: string; extra?: ReactNode }) => (
+  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <h3 className="font-heading text-text m-0 text-sm font-semibold">{title}</h3>
+    {extra}
+  </div>
+);
 
 export const Playground = () => {
   const [preferences] = useState(loadPlaygroundPreferences);
@@ -301,12 +307,12 @@ export const Playground = () => {
           subtitle="Simulate client keys to test quotas, routing, and access policies."
         />
         <PageContainer>
-          <Card className="min-h-[16rem]">
+          <div className="min-h-[16rem]">
             <div className="text-text-secondary flex h-64 items-center justify-center gap-2 text-sm">
               <RefreshCw className="h-4 w-4 animate-spin" />
               Loading playground data...
             </div>
-          </Card>
+          </div>
         </PageContainer>
       </div>
     );
@@ -338,7 +344,8 @@ export const Playground = () => {
           </div>
         )}
 
-        <Card title="Test Configuration" dense>
+        <section className="border-border border-b pb-4 sm:pb-5">
+          <SectionHeader title="Test Configuration" />
           <div className="grid gap-3 sm:grid-cols-[minmax(14rem,1fr)_minmax(0,2fr)]">
             <div className="space-y-1.5">
               <div className="space-y-1">
@@ -418,7 +425,7 @@ export const Playground = () => {
                   <dd
                     className={
                       selectedModel && (!keyAllowsSelectedModel || keyExcludesSelectedModel)
-                        ? 'inline-flex items-center gap-1 font-medium text-amber-200'
+                        ? 'text-warning inline-flex items-center gap-1 font-medium'
                         : 'text-success inline-flex items-center gap-1 font-medium'
                     }
                   >
@@ -485,22 +492,21 @@ export const Playground = () => {
               </div>
             )}
           </div>
-        </Card>
+        </section>
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-          <Card
-            className="min-h-0"
-            title="Chat Simulation"
-            extra={
-              <div className="text-text-muted flex items-center gap-2 text-xs">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                {selectedModel
-                  ? `${playgroundApiLabel(selectedApi)} · ${toolMode === 'sample-tools' ? 'tools on · ' : ''}${selectedModel}`
-                  : 'No model selected'}
-              </div>
-            }
-            flush
-          >
+          <section className="min-w-0">
+            <SectionHeader
+              title="Chat Simulation"
+              extra={
+                <div className="text-text-muted flex items-center gap-2 text-xs">
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  {selectedModel
+                    ? `${playgroundApiLabel(selectedApi)} · ${toolMode === 'sample-tools' ? 'tools on · ' : ''}${selectedModel}`
+                    : 'No model selected'}
+                </div>
+              }
+            />
             {selectedKey && selectedModel ? (
               <div className="h-[clamp(18rem,calc(100dvh-22rem),42.5rem)] overflow-hidden p-3 sm:p-4">
                 <PlaygroundChat
@@ -521,38 +527,35 @@ export const Playground = () => {
                 </span>
               </div>
             )}
-          </Card>
+          </section>
 
-          <Card
-            className="min-h-0"
-            title="Routing Decision"
-            extra={
-              <div className="text-text-muted flex items-center gap-2 text-xs">
-                {routingInfo.status === 'pending' ? (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                ) : routingInfo.status === 'complete' ? (
-                  <CheckCircle2 className="text-success h-3.5 w-3.5" />
-                ) : routingInfo.status === 'error' ? (
-                  <XCircle className="text-danger h-3.5 w-3.5" />
-                ) : (
-                  <Route className="h-3.5 w-3.5" />
-                )}
-                {routingInfo.status === 'idle'
-                  ? 'Waiting'
-                  : routingInfo.status === 'pending'
-                    ? 'Resolving'
-                    : routingInfo.status === 'complete'
-                      ? 'Routed'
-                      : 'Failed'}
-              </div>
-            }
-            dense
-          >
-            <div className="text-text-secondary space-y-3 text-xs">
-              <div className="border-border bg-bg-subtle/60 rounded-md border p-3">
-                <div className="text-text-muted mb-1 font-mono text-[10px] tracking-wider uppercase">
-                  Final route
+          <section className="xl:border-border min-w-0 space-y-4 xl:border-l xl:pl-6">
+            <SectionHeader
+              title="Routing Decision"
+              extra={
+                <div className="text-text-muted flex items-center gap-2 text-xs">
+                  {routingInfo.status === 'pending' ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : routingInfo.status === 'complete' ? (
+                    <CheckCircle2 className="text-success h-3.5 w-3.5" />
+                  ) : routingInfo.status === 'error' ? (
+                    <XCircle className="text-danger h-3.5 w-3.5" />
+                  ) : (
+                    <Route className="h-3.5 w-3.5" />
+                  )}
+                  {routingInfo.status === 'idle'
+                    ? 'Waiting'
+                    : routingInfo.status === 'pending'
+                      ? 'Resolving'
+                      : routingInfo.status === 'complete'
+                        ? 'Routed'
+                        : 'Failed'}
                 </div>
+              }
+            />
+            <div className="text-text-secondary space-y-3 text-xs">
+              <div>
+                <div className="text-text-secondary mb-1 font-medium">Final route</div>
                 <div className="text-text text-sm font-medium break-words">{finalRoute}</div>
                 <div className="text-text-muted mt-1 font-mono text-[10px] break-all">
                   {routingInfo.routing?.requestId || 'Send a prompt to inspect routing.'}
@@ -560,7 +563,7 @@ export const Playground = () => {
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-md bg-slate-950/30 p-2">
+                <div className="min-w-0">
                   <div className="text-text-muted mb-0.5 font-mono text-[9px] tracking-wider uppercase">
                     Alias
                   </div>
@@ -568,7 +571,7 @@ export const Playground = () => {
                     {selectedModel || '-'}
                   </div>
                 </div>
-                <div className="rounded-md bg-slate-950/30 p-2">
+                <div className="min-w-0">
                   <div className="text-text-muted mb-0.5 font-mono text-[9px] tracking-wider uppercase">
                     Canonical
                   </div>
@@ -579,13 +582,13 @@ export const Playground = () => {
                     {routingInfo.routing?.canonicalModel || '-'}
                   </div>
                 </div>
-                <div className="rounded-md bg-slate-950/30 p-2">
+                <div className="min-w-0">
                   <div className="text-text-muted mb-0.5 font-mono text-[9px] tracking-wider uppercase">
                     Attempts
                   </div>
                   <div className="text-text">{routingInfo.routing?.attemptCount ?? '-'}</div>
                 </div>
-                <div className="rounded-md bg-slate-950/30 p-2">
+                <div className="min-w-0">
                   <div className="text-text-muted mb-0.5 flex items-center gap-1 font-mono text-[9px] tracking-wider uppercase">
                     <Clock className="h-3 w-3" />
                     API
@@ -595,25 +598,23 @@ export const Playground = () => {
               </div>
 
               {toolCalls.length > 0 && (
-                <div className="border-border bg-bg-subtle/40 rounded-md border p-3">
-                  <div className="text-text-muted mb-2 font-mono text-[10px] tracking-wider uppercase">
-                    Browser tool calls
-                  </div>
+                <div className="border-border border-t pt-3">
+                  <div className="text-text-secondary mb-2 font-medium">Browser tool calls</div>
                   <ol className="space-y-2">
                     {toolCalls.map((toolCall, index) => (
                       <li
                         key={`${toolCall.name}:${toolCall.arguments}:${index}`}
-                        className="border-border/70 rounded border bg-slate-950/30 p-2"
+                        className="border-border border-t pt-2 first:border-t-0"
                       >
                         <div className="text-text mb-1 font-medium">
                           {index + 1}. {toolCall.name}
                         </div>
                         <div className="text-text-muted font-mono text-[10px]">Arguments</div>
-                        <pre className="text-text-secondary mt-0.5 max-h-24 overflow-auto rounded bg-slate-950/60 p-1.5 font-mono text-[10px] break-words whitespace-pre-wrap">
+                        <pre className="text-text-secondary bg-bg-card-2 mt-0.5 max-h-24 overflow-auto rounded p-1.5 font-mono text-[10px] break-words whitespace-pre-wrap">
                           {toolCall.arguments}
                         </pre>
                         <div className="text-text-muted mt-2 font-mono text-[10px]">Result</div>
-                        <pre className="text-text-secondary mt-0.5 max-h-24 overflow-auto rounded bg-slate-950/60 p-1.5 font-mono text-[10px] break-words whitespace-pre-wrap">
+                        <pre className="text-text-secondary bg-bg-card-2 mt-0.5 max-h-24 overflow-auto rounded p-1.5 font-mono text-[10px] break-words whitespace-pre-wrap">
                           {toolCall.result}
                         </pre>
                       </li>
@@ -623,10 +624,8 @@ export const Playground = () => {
               )}
 
               {attemptedProviders.length > 0 && (
-                <div className="border-border bg-bg-subtle/40 rounded-md border p-3">
-                  <div className="text-text-muted mb-2 font-mono text-[10px] tracking-wider uppercase">
-                    Candidate path
-                  </div>
+                <div className="border-border border-t pt-3">
+                  <div className="text-text-secondary mb-2 font-medium">Candidate path</div>
                   <div className="flex flex-wrap gap-1.5">
                     {attemptedProviders.map((attempted) => (
                       <Badge key={attempted} status="neutral">
@@ -637,16 +636,14 @@ export const Playground = () => {
                 </div>
               )}
 
-              <div className="border-border bg-bg-subtle/40 rounded-md border p-3">
-                <div className="text-text-muted mb-2 font-mono text-[10px] tracking-wider uppercase">
-                  Decision trail
-                </div>
+              <div className="border-border border-t pt-3">
+                <div className="text-text-secondary mb-2 font-medium">Decision trail</div>
                 {retryHistory.length > 0 ? (
                   <ol className="space-y-2">
                     {retryHistory.map((attempt, index) => (
                       <li
                         key={`${attempt.provider}:${attempt.model}:${index}`}
-                        className="rounded-md bg-slate-950/40 p-2"
+                        className="border-border border-t pt-2 first:border-t-0"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span
@@ -697,7 +694,7 @@ export const Playground = () => {
                 </div>
               )}
             </div>
-          </Card>
+          </section>
         </div>
       </PageContainer>
     </div>

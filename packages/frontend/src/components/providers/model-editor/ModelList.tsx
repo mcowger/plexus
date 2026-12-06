@@ -73,9 +73,9 @@ export function ModelList({
   isCodexOAuthProvider,
 }: Props) {
   return (
-    <div className="border-border-glass rounded-md border">
+    <div className="flex flex-col">
       <div
-        className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3 transition-colors duration-200 select-none"
+        className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5 transition-colors duration-200 select-none"
         onClick={() => setIsModelsOpen(!isModelsOpen)}
       >
         {isModelsOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -95,13 +95,7 @@ export function ModelList({
         </Button>
       </div>
       {isModelsOpen && (
-        <div
-          style={{
-            padding: '8px',
-            borderTop: '1px solid var(--color-border-glass)',
-            background: 'var(--color-bg-subtle)',
-          }}
-        >
+        <div className="mt-1">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <Button variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={addModel}>
               Add Model

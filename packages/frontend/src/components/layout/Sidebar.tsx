@@ -51,12 +51,7 @@ const NavItem: React.FC<NavItemProps> = ({ to, icon: Icon, label, collapsed }) =
           'group font-body duration-fast relative flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium no-underline transition-all',
           'text-text-secondary hover:bg-bg-hover hover:text-text',
           collapsed && 'justify-center',
-          // Active state: amber tint + a left rail via :before pseudo-element
-          // (cleaner than a sibling <span> and avoids NavLink render-prop quirks).
-          isActive &&
-            !collapsed &&
-            'before:from-secondary before:to-primary bg-amber-500/10 text-amber-300 before:absolute before:top-1.5 before:bottom-1.5 before:-left-3 before:w-0.5 before:rounded-sm before:bg-gradient-to-b before:content-[""]',
-          isActive && collapsed && 'bg-amber-500/10 text-amber-300'
+          isActive && 'bg-bg-hover text-text [&>svg]:text-primary'
         )
       }
     >
@@ -241,11 +236,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
             collapsed && 'w-0 overflow-hidden opacity-0'
           )}
         >
-          <PlexusMark size={28} />
+          {isDrawer && <PlexusMark size={28} />}
           <div className="flex min-w-0 flex-col leading-tight">
-            <span className="amber-grad-text font-heading truncate text-[1.05rem] font-semibold tracking-tight">
-              Plexus
-            </span>
+            {isDrawer && (
+              <span className="font-heading truncate text-[1.05rem] font-semibold tracking-tight">
+                Plexus
+              </span>
+            )}
             <div className="text-text-muted flex items-center gap-1 font-mono text-[9px] leading-none tracking-[0.16em] uppercase">
               <span>{appVersion}</span>
               {isOutdated && (
@@ -291,7 +288,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
 
         {/* Balances widget */}
         {isAdmin && balanceQuotas.length > 0 && !collapsed && (
-          <div className="mt-3 rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-2.5">
+          <div className="app-sidebar-section mt-3 px-2.5">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-text-muted text-[10px] font-medium tracking-wider uppercase">
                 Balances
@@ -303,7 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
 
         {/* Quotas widget */}
         {isAdmin && allowanceQuotas.length > 0 && !collapsed && (
-          <div className="mt-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-2.5">
+          <div className="app-sidebar-section mt-2 px-2.5">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-text-muted text-[10px] font-medium tracking-wider uppercase">
                 Quotas
@@ -336,8 +333,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
               className={clsx(
                 'duration-fast mr-1 flex-shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold transition-all',
                 debugMode
-                  ? 'bg-danger text-white hover:bg-red-700'
-                  : 'text-text-muted bg-slate-700/40 hover:bg-slate-700/60'
+                  ? 'bg-danger/15 text-danger hover:bg-danger/20'
+                  : 'text-text-muted bg-bg-card-2 hover:bg-bg-hover'
               )}
             >
               {debugMode ? 'ON' : 'OFF'}
@@ -353,10 +350,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
       </nav>
 
       {/* User pill + logout */}
-      <div className="mt-auto space-y-2 border-t border-slate-800/80 p-3">
+      <div className="border-border mt-auto space-y-2 border-t p-3">
         {principal && !collapsed && (
-          <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2 py-1.5">
-            <div className="amber-grad-bg grid h-7 w-7 flex-shrink-0 place-items-center rounded-full text-[11px] font-semibold text-amber-950">
+          <div className="flex items-center gap-2 px-2 py-1.5">
+            <div className="bg-bg-hover text-text grid h-7 w-7 flex-shrink-0 place-items-center rounded-full text-[11px] font-semibold">
               {initials}
             </div>
             <div className="min-w-0 flex-1">

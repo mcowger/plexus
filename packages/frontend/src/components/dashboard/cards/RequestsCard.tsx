@@ -100,7 +100,7 @@ export const RequestsCard: React.FC<RequestsCardProps> = ({
                 : 'No requests match the current filter.'}
             </div>
           ) : (
-            <div className="h-48 space-y-2 overflow-y-auto pr-1 sm:h-56">
+            <div className="app-list h-48 space-y-2 overflow-y-auto pr-1 sm:h-56">
               {filteredLiveRequests.slice(0, 20).map((request) => {
                 const requestTimeSeconds = Math.max(
                   0,
@@ -113,7 +113,7 @@ export const RequestsCard: React.FC<RequestsCardProps> = ({
                 return (
                   <div
                     key={request.requestId}
-                    className="border-border-glass bg-bg-glass rounded-md border p-3"
+                    className="app-row border-border-glass bg-bg-glass rounded-md border p-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">

@@ -14,6 +14,7 @@ export const PaginationControls = ({
   onOffsetChange,
 }: PaginationControlsProps) => (
   <div
+    data-pagination={position}
     className={clsx(
       'flex items-center justify-between gap-2 px-2 py-1 sm:justify-end sm:gap-3 sm:px-3',
       position === 'top' ? 'border-border border-b' : 'border-border border-t'

@@ -58,7 +58,7 @@ export const KeyLists = ({
 }: KeyListsProps) => (
   <>
     <Card title="Active Keys" className="mb-6" flush>
-      <div className="space-y-3 p-3 sm:p-5 md:hidden">
+      <div className="p-3 sm:p-5 md:hidden">
         {activeKeys.length === 0 ? (
           <div className="text-text-muted py-10 text-center text-sm">No keys found</div>
         ) : (
@@ -72,7 +72,7 @@ export const KeyLists = ({
             return (
               <article
                 key={key.key}
-                className="border-border-glass bg-bg-subtle rounded-md border p-3"
+                className="border-border-glass border-b py-3 first:pt-0 last:border-b-0"
               >
                 <div className="flex items-start justify-between gap-3">
                   <button
@@ -123,7 +123,7 @@ export const KeyLists = ({
                 </div>
 
                 <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-                  <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+                  <div className="min-w-0 py-1">
                     <div className="text-text-muted text-[10px] tracking-wider uppercase">
                       Secret
                     </div>
@@ -141,7 +141,7 @@ export const KeyLists = ({
                       </button>
                     </div>
                   </div>
-                  <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+                  <div className="min-w-0 py-1">
                     <div className="text-text-muted text-[10px] tracking-wider uppercase">
                       Quota
                     </div>
@@ -164,7 +164,7 @@ export const KeyLists = ({
                   </div>
                 </div>
 
-                <div className="border-border-glass bg-bg-glass mt-3 rounded border px-2 py-2">
+                <div className="border-border-glass mt-3 border-t pt-2">
                   {primary ? (
                     <div className="flex flex-col gap-2">
                       <div className="flex items-center justify-between gap-2 text-xs">

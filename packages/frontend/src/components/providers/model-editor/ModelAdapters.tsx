@@ -35,9 +35,9 @@ export function ModelAdapters({
   const modelAdapters = normalizeAdapterEntries(modelConfig.adapter);
 
   return (
-    <div className="border-border-glass overflow-hidden rounded-md border">
+    <div className="flex flex-col">
       <div
-        className="bg-bg-hover hover:bg-bg-glass flex cursor-pointer items-center gap-2 p-2 px-3"
+        className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-center gap-2 rounded-sm px-1 py-1.5"
         onClick={() => setIsOpen(!isOpen)}
       >
         {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -51,16 +51,7 @@ export function ModelAdapters({
         ) : null}
       </div>
       {isOpen && (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '4px',
-            padding: '8px',
-            borderTop: '1px solid var(--color-border-glass)',
-            background: 'var(--color-bg-subtle)',
-          }}
-        >
+        <div className="border-border-glass mt-1 ml-5 grid grid-cols-1 gap-1 border-l pl-3 sm:grid-cols-2">
           {isGpt5Model(modelId) && (
             <label
               style={{
@@ -69,17 +60,7 @@ export function ModelAdapters({
                 alignItems: 'flex-start',
                 gap: '8px',
                 cursor: 'pointer',
-                padding: '4px 8px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--color-border-glass)',
-                background: modelAdapters.some(
-                  (entry) =>
-                    typeof entry !== 'string' &&
-                    getAdapterName(entry) === GPT5_SUPPRESSION_ADAPTER &&
-                    entry.enabled === false
-                )
-                  ? 'var(--color-bg-glass)'
-                  : 'var(--color-bg-hover)',
+                padding: '4px 0',
               }}
             >
               <input
@@ -142,16 +123,8 @@ export function ModelAdapters({
             return (
               <label
                 key={adapter.value}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '8px',
-                  cursor: 'pointer',
-                  padding: '4px 8px',
-                  borderRadius: 'var(--radius-sm)',
-                  border: '1px solid var(--color-border-glass)',
-                  background: active ? 'var(--color-bg-hover)' : 'var(--color-bg-glass)',
-                }}
+                className="hover:bg-bg-hover -mx-1 flex cursor-pointer items-start gap-2 rounded-sm px-1 py-1.5"
+                style={{ background: active ? 'var(--color-bg-hover)' : undefined }}
               >
                 <input
                   type="checkbox"

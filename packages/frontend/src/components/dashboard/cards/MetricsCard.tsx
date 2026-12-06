@@ -62,7 +62,7 @@ export const MetricsCard: React.FC<MetricsCardProps> = ({
         style: { cursor: 'pointer' },
         className: 'hover:shadow-lg hover:border-primary/30 transition-all',
         content: (
-          <div className="divide-border grid h-48 grid-cols-2 divide-x overflow-hidden sm:h-56">
+          <div className="app-metrics divide-border grid h-48 grid-cols-2 divide-x overflow-hidden sm:h-56">
             {/* Overview column */}
             <div className="divide-border divide-y">
               <div className="bg-bg-subtle/50 px-3 py-1.5">

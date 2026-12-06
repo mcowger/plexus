@@ -548,7 +548,7 @@ export const Models = () => {
                   Primary Name (ID)
                 </label>
                 <input
-                  className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border px-3 py-2 text-sm backdrop-blur-md transition-all duration-200 outline-none focus:shadow-[0_0_0_3px_rgba(245,158,11,0.15)]"
+                  className="font-body text-text bg-bg-card-2 border-border focus:border-secondary w-full rounded-md border px-3 py-2 text-sm transition-colors"
                   value={editingAlias.id}
                   onChange={(e) => setEditingAlias({ ...editingAlias, id: e.target.value })}
                   placeholder="e.g. gpt-4-turbo"
@@ -560,7 +560,7 @@ export const Models = () => {
                   Model Type
                 </label>
                 <select
-                  className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border px-3 py-2 text-sm backdrop-blur-md transition-all duration-200 outline-none focus:shadow-[0_0_0_3px_rgba(245,158,11,0.15)]"
+                  className="font-body text-text bg-bg-card-2 border-border focus:border-secondary w-full rounded-md border px-3 py-2 text-sm transition-colors"
                   value={editingAlias.type ?? 'text'}
                   onChange={(e) =>
                     setEditingAlias({
@@ -584,7 +584,7 @@ export const Models = () => {
                   Priority
                 </label>
                 <select
-                  className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border px-3 py-2 text-sm backdrop-blur-md transition-all duration-200 outline-none focus:shadow-[0_0_0_3px_rgba(245,158,11,0.15)]"
+                  className="font-body text-text bg-bg-card-2 border-border focus:border-secondary w-full rounded-md border px-3 py-2 text-sm transition-colors"
                   value={editingAlias.priority || 'selector'}
                   onChange={(e) =>
                     setEditingAlias({ ...editingAlias, priority: e.target.value as any })
@@ -604,11 +604,11 @@ export const Models = () => {
             <div className="bg-border-glass h-px" style={{ margin: '4px 0' }}></div>
 
             {/* Additional Aliases disclosure */}
-            <div className="border-border-glass overflow-hidden rounded-sm border">
+            <div>
               <button
                 type="button"
                 onClick={() => setIsAliasesOpen((o) => !o)}
-                className="bg-bg-subtle hover:bg-bg-hover flex w-full items-center justify-between px-3 py-2 text-left transition-colors duration-150"
+                className="hover:bg-bg-hover flex w-full items-center justify-between rounded-sm py-1 text-left transition-colors duration-150"
               >
                 <span className="font-body text-text-secondary text-[13px] font-medium">
                   Additional Aliases
@@ -620,7 +620,7 @@ export const Models = () => {
                 )}
               </button>
               {isAliasesOpen && (
-                <div className="border-border-glass flex flex-col gap-1 border-t px-3 py-3">
+                <div className="flex flex-col gap-1 py-1 pl-4">
                   {(!editingAlias.aliases || editingAlias.aliases.length === 0) && (
                     <div className="text-text-muted py-1 text-center text-sm italic">
                       No additional aliases

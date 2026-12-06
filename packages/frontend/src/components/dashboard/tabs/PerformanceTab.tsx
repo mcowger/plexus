@@ -89,14 +89,14 @@ const PerformanceBarChart = ({
           <YAxis type="category" dataKey="label" stroke="var(--color-text-secondary)" width={80} />
           <Tooltip
             contentStyle={{
-              backgroundColor: 'rgba(8, 13, 28, 0.96)',
-              borderColor: 'rgba(148, 163, 184, 0.35)',
+              backgroundColor: 'var(--color-bg-card)',
+              borderColor: 'var(--color-border)',
               borderRadius: '8px',
-              color: '#f8fafc',
+              color: 'var(--color-text)',
             }}
-            labelStyle={{ color: '#f8fafc', fontWeight: 600 }}
-            itemStyle={{ color: '#f8fafc' }}
-            cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+            labelStyle={{ color: 'var(--color-text)', fontWeight: 600 }}
+            itemStyle={{ color: 'var(--color-text)' }}
+            cursor={{ fill: 'var(--color-bg-hover)' }}
             formatter={(value) => {
               const numericValue = Number(value ?? 0);
               return [
@@ -194,15 +194,15 @@ export const PerformanceTab = () => {
   );
 
   return (
-    <div className="p-6 transition-all duration-300">
-      <div className="mb-8">
-        <h1 className="font-heading text-text m-0 mb-2 text-3xl font-bold">Performance</h1>
+    <div className="app-tab p-6 transition-all duration-300">
+      <div className="app-tab-intro mb-8">
+        <h2 className="font-heading text-text m-0 mb-2 text-3xl font-bold">Performance</h2>
         <p className="text-text-secondary m-0 text-[15px]">
           Compare provider speed for a given model by throughput and time-to-first-token.
         </p>
       </div>
 
-      <Card className="mb-4" title="Filters & Summary">
+      <Card className="app-flat mb-4" title="Filters & Summary">
         <div className="flex flex-wrap items-center gap-3">
           <select
             value={selectedModel}

@@ -70,7 +70,10 @@ export const Dashboard = () => {
   const [liveWindowPeriod, setLiveWindowPeriod] = useState<LiveWindowPeriod>(DEFAULT_LIVE_WINDOW);
 
   const setTab = (id: TabId) => {
-    setSearchParams(id === defaultTabId ? {} : { tab: id });
+    const updated = new URLSearchParams(searchParams);
+    if (id === defaultTabId) updated.delete('tab');
+    else updated.set('tab', id);
+    setSearchParams(updated);
   };
 
   useEffect(() => {
@@ -79,14 +82,14 @@ export const Dashboard = () => {
 
   return (
     <div className="flex min-h-full flex-col">
-      <div className="bg-bg-card border-border sticky top-12 z-20 border-b md:top-0">
-        <div className="px-3 pt-3 sm:px-6 sm:pt-4 lg:px-8">
+      <div className="bg-bg-surface border-border sticky top-[var(--app-bar-height)] z-20 border-b">
+        <div className="px-[var(--page-gutter)] pt-3 sm:pt-4">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3 sm:mb-3">
             <div>
-              <h1 className="font-heading m-0 text-lg leading-tight font-semibold tracking-tight sm:text-2xl">
+              <h1 className="font-heading m-0 text-[22px] leading-tight font-semibold tracking-tight">
                 Dashboard
               </h1>
-              <p className="text-text-secondary mt-0.5 text-[11px] sm:text-xs">
+              <p className="text-text-secondary mt-0.5 text-[13px]">
                 Real-time gateway traffic across all providers
               </p>
             </div>

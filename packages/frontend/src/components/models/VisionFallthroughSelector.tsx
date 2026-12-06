@@ -41,7 +41,7 @@ export function VisionFallthroughSelector({ aliases }: Props) {
   const sortedAliases = [...aliases].sort((a, b) => a.id.localeCompare(b.id));
 
   return (
-    <span className="border-border inline-flex w-full flex-wrap items-center gap-2 rounded-md border bg-slate-900/60 px-3 py-1.5 sm:w-auto">
+    <span className="border-border text-text bg-bg-subtle inline-flex w-full flex-wrap items-center gap-2 rounded-md border px-3 py-1.5 sm:w-auto">
       <Eye size={14} className="text-text-secondary" />
       <span className="text-text-secondary text-xs font-medium">Vision Fall Through:</span>
       <select

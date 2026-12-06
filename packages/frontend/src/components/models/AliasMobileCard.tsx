@@ -50,7 +50,10 @@ export const AliasMobileCard: React.FC<Props> = ({
   const firstTargetGroup = alias.target_groups[0];
 
   return (
-    <article key={alias.id} className="border-border-glass bg-bg-subtle rounded-md border p-3">
+    <article
+      key={alias.id}
+      className="border-border-glass border-b py-3 first:pt-0 last:border-b-0"
+    >
       <div className="flex items-start justify-between gap-3">
         <div
           role="button"
@@ -89,14 +92,14 @@ export const AliasMobileCard: React.FC<Props> = ({
       </div>
 
       <div className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
-        <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+        <div className="min-w-0 py-1">
           <div className="text-text-muted text-[10px] tracking-wider uppercase">Selector</div>
           <div className="text-text-secondary truncate font-medium capitalize">
             {alias.target_groups.map((g) => `${g.name}: ${g.selector}`).join(', ')} /{' '}
             {alias.priority || 'selector'}
           </div>
         </div>
-        <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+        <div className="min-w-0 py-1">
           <div className="text-text-muted text-[10px] tracking-wider uppercase">Providers</div>
           <div className="mt-1 flex flex-wrap gap-1">
             {providerLabels.length > 0 ? (
@@ -113,7 +116,7 @@ export const AliasMobileCard: React.FC<Props> = ({
             {targetCount} target{targetCount === 1 ? '' : 's'}
           </div>
         </div>
-        <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5">
+        <div className="min-w-0 py-1">
           <div className="text-text-muted text-[10px] tracking-wider uppercase">Aliases</div>
           <div className="text-text-secondary flex flex-wrap gap-1 font-medium">
             {alias.aliases?.length
@@ -126,7 +129,7 @@ export const AliasMobileCard: React.FC<Props> = ({
               : '-'}
           </div>
         </div>
-        <div className="border-border-glass bg-bg-glass min-w-0 rounded border px-2 py-1.5 sm:col-span-2">
+        <div className="min-w-0 py-1 sm:col-span-2">
           <div className="mb-2 min-w-0">
             <div className="text-text-muted flex min-w-0 items-center gap-2 text-[10px] font-semibold tracking-wider uppercase">
               <span className="shrink-0">Targets</span>
@@ -150,20 +153,16 @@ export const AliasMobileCard: React.FC<Props> = ({
           {alias.target_groups.length === 0 ||
           !firstTargetGroup ||
           firstTargetGroup.targets.length === 0 ? (
-            <div className="border-border-glass bg-bg-glass text-text-muted rounded border px-2 py-2 text-xs italic">
-              No targets configured
-            </div>
+            <div className="text-text-muted text-xs italic">No targets configured</div>
           ) : (
-            <div className="space-y-2">
+            <div className="divide-border divide-y">
               {firstTargetGroup.targets.map((t, i) => {
                 if (t.alias) {
                   const isTargetDisabled = t.enabled === false;
                   return (
                     <div
                       key={`alias-${t.alias}-${i}`}
-                      className={`border-border-glass bg-bg-glass rounded border px-2 py-2 ${
-                        isTargetDisabled ? 'opacity-70' : ''
-                      }`}
+                      className={`py-2 ${isTargetDisabled ? 'opacity-70' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
@@ -200,9 +199,7 @@ export const AliasMobileCard: React.FC<Props> = ({
                 return (
                   <div
                     key={`${t.provider}-${t.model}-${i}`}
-                    className={`border-border-glass bg-bg-glass rounded border px-2 py-2 ${
-                      isDisabled ? 'opacity-70' : ''
-                    }`}
+                    className={`py-2 ${isDisabled ? 'opacity-70' : ''}`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">

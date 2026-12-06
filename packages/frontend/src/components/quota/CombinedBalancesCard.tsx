@@ -42,7 +42,7 @@ export const CombinedBalancesCard: React.FC<CombinedBalancesCardProps> = ({
     return (
       <div
         key={quota.checkerId}
-        className="hover:bg-bg-hover flex flex-col gap-3 px-3 py-3 transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4"
+        className="hover:bg-bg-hover flex flex-col gap-2 py-2 transition-colors sm:flex-row sm:items-center sm:justify-between lg:px-2"
       >
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex items-center gap-2">
@@ -109,10 +109,10 @@ export const CombinedBalancesCard: React.FC<CombinedBalancesCardProps> = ({
 
   return (
     <>
-      <div className="bg-bg-card border-border overflow-hidden rounded-lg border">
-        <div className="bg-bg-subtle border-border flex items-center gap-2 border-b px-4 py-3">
+      <section>
+        <div className="border-border mb-1 flex items-center gap-2 border-b pb-2">
           <Wallet size={18} className="text-info" />
-          <h3 className="font-heading text-text text-base font-semibold">Account Balances</h3>
+          <h2 className="font-heading text-h2 text-text font-semibold">Account balances</h2>
         </div>
 
         <div
@@ -125,7 +125,7 @@ export const CombinedBalancesCard: React.FC<CombinedBalancesCardProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {historyTarget && (
         <MeterHistoryModal
