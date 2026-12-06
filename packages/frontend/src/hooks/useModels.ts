@@ -267,6 +267,7 @@ export const useModels = () => {
   const handleRecalculateAutoTargets = async () => {
     try {
       const { recalculated } = await api.recalculateAutoTargets();
+      await loadData();
       toast.success(
         `Recalculated auto targets for ${recalculated} alias${recalculated === 1 ? '' : 'es'}`
       );
