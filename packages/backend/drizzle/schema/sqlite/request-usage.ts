@@ -7,6 +7,10 @@ export const requestUsage = sqliteTable(
     id: integer('id').primaryKey({ autoIncrement: true }),
     requestId: text('request_id').notNull().unique(),
     clientRequestId: text('client_request_id'),
+    // Client-provided conversation identity (see utils/session-identity.ts). agentSessionId is set
+    // only when the request came from a sub-agent whose id differs from the root sessionId.
+    sessionId: text('session_id'),
+    agentSessionId: text('agent_session_id'),
     date: text('date').notNull(),
     sourceIp: text('source_ip'),
     apiKey: text('api_key'),
@@ -60,6 +64,8 @@ export const requestUsage = sqliteTable(
     parallelToolCallsEnabled: integer('parallel_tool_calls_enabled'),
     // Response metadata
     toolCallsCount: integer('tool_calls_count'),
+    // JSON array of tool names the model called, in call order.
+    toolNames: text('tool_names'),
     finishReason: text('finish_reason'),
     // Vision Fallthrough metadata
     isVisionFallthrough: integer('is_vision_fallthrough').notNull().default(0),
@@ -78,5 +84,6 @@ export const requestUsage = sqliteTable(
     requestIdIdx: index('idx_request_usage_request_id').on(table.requestId),
     clientRequestIdIdx: index('idx_request_usage_client_request_id').on(table.clientRequestId),
     apiKeyIdx: index('idx_request_usage_api_key').on(table.apiKey, table.startTime),
+    sessionIdIdx: index('idx_request_usage_session_id').on(table.sessionId, table.startTime),
   })
 );

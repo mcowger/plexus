@@ -41,6 +41,7 @@ import { getClientIp } from '../utils/ip';
 import { logger } from '../utils/logger';
 import { applyProviderReportedCost, applyUsageCostDetails } from '../utils/provider-cost';
 import { sanitizeHeaders } from '../utils/sanitize-headers';
+import { resolveSessionIdentity } from '../utils/session-identity';
 import { DEFAULT_STALL_CONFIG } from '../utils/stall';
 import { wireEarlyDisconnectDetection } from '../utils/timeout';
 import { extractUsageCostDetails } from '../utils/usage-normalizer';
@@ -256,6 +257,7 @@ export async function registerRawPassthroughRoutes(
         const usageRecord: Partial<UsageRecord> = {
           requestId,
           clientRequestId,
+          ...resolveSessionIdentity(request.headers, parsedBody),
           date: new Date().toISOString(),
           sourceIp: getClientIp(request),
           apiKey: (request as any).keyName,

@@ -21,6 +21,8 @@ import { MyKey } from './pages/MyKey';
 import { Playground } from './pages/Playground';
 import { Providers } from './pages/Providers';
 import { Quotas } from './pages/Quotas';
+import { SessionDetail } from './pages/SessionDetail';
+import { Sessions } from './pages/Sessions';
 import { SystemLogs } from './pages/SystemLogs';
 
 interface ProtectedRouteProps {
@@ -61,6 +63,8 @@ const AppRoutes = () => {
                 {/* Accessible to both admin and limited users */}
                 <Route path="/" element={<Dashboard />} />
                 <Route path="/logs" element={<Logs />} />
+                <Route path="/sessions" element={<Sessions />} />
+                <Route path="/session" element={<SessionDetail />} />
                 <Route path="/debug" element={<Debug />} />
                 <Route path="/errors" element={<Errors />} />
                 <Route path="/me" element={<MyKey />} />

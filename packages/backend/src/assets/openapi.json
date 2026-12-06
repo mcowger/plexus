@@ -7241,6 +7241,14 @@
           },
           {
             "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only requests that belong to this client session (see `GET /v0/management/sessions`).\n"
+          },
+          {
+            "in": "query",
             "name": "attribution",
             "schema": {
               "type": "string"
@@ -7536,6 +7544,151 @@
           }
         },
         "operationId": "deleteV0ManagementUsageByrequestId"
+      }
+    },
+    "/v0/management/sessions": {
+      "get": {
+        "tags": [
+          "Management — Usage"
+        ],
+        "summary": "List client sessions",
+        "description": "One summary row per client session: requests that share a conversation id\nsent by the client. Newest activity first. Fetch a session's requests with\n`GET /v0/management/usage?sessionId=<id>&sortBy=date&sortDir=asc`.\n\n## How sessions are identified\n\nPlexus reads the session from request headers. When a Plexus agent plugin\nis installed it states the session outright: the `x-plexus-session-id`\n(root conversation) and `x-plexus-agent-id` (sub-agent) headers, or, for\nclients whose plugin API cannot set headers (omp), an\n`x_plexus: { \"session_id\": \"...\", \"agent_id\": \"...\" }` field in the JSON\nbody of chat, messages, responses and Gemini requests. Plexus removes that\nfield before the request is parsed, so it is never forwarded upstream.\nThese are authoritative and the client's own headers are then ignored.\n\nOtherwise the first match wins:\n`x-session-id`, `session-id`, `session_id`, `x-claude-code-session-id`,\n`x-opencode-session`, `x-session-affinity`, `x-multi-turn-session-id`,\n`x-client-session-id`. For Claude Code versions that send no session\nheader, the id is read from `metadata.user_id` in the request body.\n`x-client-request-id` is per-request and is never used.\n\nA sub-agent's own id (`x-claude-code-agent-id`, `thread-id`, or a session\nheader that differs from the root session) is recorded as `agentSessionId`\non the request. Requests from clients that send no session id are not part\nof any session.\n\n## Scoping\n\nLimited principals are force-scoped to their own `apiKey`, regardless of\nquery parameters. Admins see all sessions.\n\n## Time window\n\n`startDate` / `endDate` filter whole sessions by the start time of their\nlast request. A session that straddles the window keeps its full\naggregates.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "default": 50,
+              "minimum": 1,
+              "maximum": 200
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer",
+              "default": 0
+            }
+          },
+          {
+            "in": "query",
+            "name": "startDate",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only sessions whose last request started at or after this time."
+          },
+          {
+            "in": "query",
+            "name": "endDate",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "description": "Only sessions whose last request started at or before this time."
+          },
+          {
+            "in": "query",
+            "name": "apiKey",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Substring match on the API key name (exact match for limited principals)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session summaries, newest activity first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "sessionId": {
+                            "type": "string"
+                          },
+                          "apiKey": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "requests": {
+                            "type": "integer"
+                          },
+                          "agents": {
+                            "type": "integer",
+                            "description": "Distinct sub-agent ids in the session, not counting the root agent."
+                          },
+                          "startTime": {
+                            "type": "integer",
+                            "description": "First request start, epoch milliseconds."
+                          },
+                          "endTime": {
+                            "type": "integer",
+                            "description": "Latest request end (start + duration), epoch milliseconds."
+                          },
+                          "costTotal": {
+                            "type": "number"
+                          },
+                          "tokens": {
+                            "type": "integer",
+                            "description": "Input + output + cache read + cache write tokens."
+                          },
+                          "toolCalls": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "sessionId",
+                          "apiKey",
+                          "requests",
+                          "agents",
+                          "startTime",
+                          "endTime",
+                          "costTotal",
+                          "tokens",
+                          "toolCalls"
+                        ]
+                      }
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "limit",
+                    "offset"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid `startDate` or `endDate`."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "getV0ManagementSessions"
       }
     },
     "/v0/management/concurrency": {
@@ -15923,6 +16076,20 @@
             "format": "uuid",
             "description": "Unique request identifier (UUID)."
           },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Client-provided conversation id shared by every request in the session, including its sub-agents. Null when the client sends none.\n"
+          },
+          "agentSessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sub-agent id when the request came from an agent other than the root session; null for the root agent.\n"
+          },
           "date": {
             "type": "string",
             "format": "date-time",
@@ -16247,6 +16414,13 @@
               "null"
             ],
             "description": "Number of tool calls made in the response."
+          },
+          "toolNames": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JSON array of the tool names the model called in the response, in call order (e.g. `[\"Read\",\"Bash\"]`).\n"
           },
           "finishReason": {
             "type": [

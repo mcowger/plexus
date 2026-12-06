@@ -10,6 +10,7 @@ import {
   isProviderFaultStreamFailure,
   type StreamFailureSnapshot,
 } from '../../utils/stream-failure';
+import { extractToolNames } from '../../utils/tool-names';
 import {
   extractUsageCostDetails,
   normalizeAnthropicUsage,
@@ -221,6 +222,8 @@ export class UsageInspector extends PassThrough {
             this.providerApiType
           );
           this.usageRecord.toolCallsCount = responseMetadata.toolCallsCount;
+          const toolNames = extractToolNames(reconstructed, this.providerApiType);
+          this.usageRecord.toolNames = toolNames ? JSON.stringify(toolNames) : null;
           this.usageRecord.finishReason = responseMetadata.finishReason;
           this.handleTerminalStreamFailure(reconstructed, responseMetadata.finishReason);
 

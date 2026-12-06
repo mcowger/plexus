@@ -16,6 +16,7 @@ import {
   Settings,
   Terminal,
   UserCircle2,
+  Workflow,
 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
@@ -283,6 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
         <NavSection title="Main" collapsed={collapsed} />
         <NavItem to="/" icon={LayoutDashboard} label="Dashboard" collapsed={collapsed} />
         <NavItem to="/logs" icon={ScrollText} label="Logs" collapsed={collapsed} />
+        <NavItem to="/sessions" icon={Workflow} label="Sessions" collapsed={collapsed} />
         <NavItem to="/errors" icon={AlertTriangle} label="Errors" collapsed={collapsed} />
         {isLimited && <NavItem to="/me" icon={UserCircle2} label="My Key" collapsed={collapsed} />}
 

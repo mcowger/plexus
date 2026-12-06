@@ -381,3 +381,24 @@ export function resolveProgressBytesPerToken(
     isCalibrated: false,
   };
 }
+
+/**
+ * Compact elapsed time for spans and sessions: "340ms", "2.3s", "45s", "4m 10s".
+ */
+export function formatElapsed(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
+  const totalSeconds = Math.round(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  return `${Math.floor(totalSeconds / 60)}m ${seconds}s`;
+}
+
+/**
+ * Offset into a session as "mm:ss.s" (minutes keep growing past 59).
+ */
+export function formatClockOffset(ms: number): string {
+  const minutes = String(Math.floor(ms / 60_000)).padStart(2, '0');
+  const seconds = ((ms % 60_000) / 1000).toFixed(1).padStart(4, '0');
+  return `${minutes}:${seconds}`;
+}

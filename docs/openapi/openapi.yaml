@@ -521,6 +521,8 @@ paths:
     $ref: paths/v0_management_usage_summary.yaml
   /v0/management/usage/{requestId}:
     $ref: paths/v0_management_usage_{requestId}.yaml
+  /v0/management/sessions:
+    $ref: paths/v0_management_sessions.yaml
   /v0/management/concurrency:
     $ref: paths/v0_management_concurrency.yaml
   /v0/management/debug:

@@ -1,6 +1,8 @@
 export interface UsageRecord {
   requestId: string;
   clientRequestId?: string | null;
+  sessionId?: string | null;
+  agentSessionId?: string | null;
   date: string; // ISO string
   sourceIp: string | null;
   apiKey: string | null;
@@ -57,6 +59,7 @@ export interface UsageRecord {
   parallelToolCallsEnabled?: boolean | null;
   // Response metadata
   toolCallsCount?: number | null;
+  toolNames?: string | null; // JSON array of tool names, in call order
   finishReason?: string | null;
   // Vision Fallthrough metadata
   isVisionFallthrough?: boolean;
