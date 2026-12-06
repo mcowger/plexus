@@ -85,6 +85,23 @@ describe('analyzeSession', () => {
     expect(analysis.stats.modelMs).toBe(6000);
   });
 
+  it('labels sibling sub-agents distinctly even when their UUIDv7 ids share a timestamp prefix', () => {
+    // Codex thread ids are UUIDv7: the first 8 characters are a ~65s timestamp, so siblings collide there.
+    const root = '01a249af-c41d-7ec1-8559-6923a7cae124';
+    const first = '01a249af-fb43-7933-ac79-fa796c552e66';
+    const second = '01a249af-fe10-7a41-91c2-0d4f3b7a9c11';
+    const analysis = analyzeSession([
+      rec(0, 1000, { finishReason: 'tool_use' }),
+      rec(1500, 1000, { agentSessionId: first, finishReason: 'end_turn', toolCallsCount: 0 }),
+      rec(1600, 1000, { agentSessionId: second, finishReason: 'end_turn', toolCallsCount: 0 }),
+      rec(4000, 1000, { finishReason: 'end_turn', toolCallsCount: 0 }),
+    ])!;
+
+    const labels = analysis.streams.filter((s) => s.role === 'agent').map((s) => s.short);
+    expect(new Set(labels).size).toBe(2);
+    expect(labels.every((label) => !label.includes(root.slice(0, 8)))).toBe(true);
+  });
+
   it('puts root requests without tools (titles, advisors) in per-model aux streams that never create idle time', () => {
     const analysis = analyzeSession([
       rec(0, 1000, { finishReason: 'end_turn', toolCallsCount: 0 }),

@@ -39,7 +39,7 @@ export interface SessionStream {
   role: StreamRole;
   /** Row label with models, e.g. "main · claude-sonnet-5-5". */
   label: string;
-  /** Compact label without models, e.g. "main" or "agent 3f1c9a52". */
+  /** Compact label without models, e.g. "main" or "agent 6c552e66". */
   short: string;
   requests: number;
   cost: number;
@@ -189,7 +189,8 @@ function streamLabels(
   const modelText = models.length > 2 ? `${models[0]} +${models.length - 1}` : models.join(', ');
   if (role === 'main') return { label: `main · ${modelText}`, short: 'main' };
   if (role === 'agent') {
-    const short = `agent ${key.slice('agent:'.length, 'agent:'.length + 8)}`;
+    // Tail, not head: Codex and omp ids are UUIDv7, whose first 8 characters are a ~65s timestamp.
+    const short = `agent ${key.slice('agent:'.length).slice(-8)}`;
     return { label: `${short} · ${modelText}`, short };
   }
   return { label: modelText, short: models[0] };
