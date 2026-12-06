@@ -1398,6 +1398,110 @@ describe('handleResponse', () => {
       expect(text).toContain('message_stop');
     });
 
+    test('bypass streaming rewrites model in CRLF-framed SSE bytes', async () => {
+      const encoder = new TextEncoder();
+      // CRLF line endings (\r\n) — the rewrite must strip the trailing \r
+      // before matching so the model field is still overwritten.
+      const sseBytes = encoder.encode(
+        'event: message_start\r\n' +
+          'data: {"type":"message_start","message":{"id":"msg_1","model":"anthropic/claude-sonnet-5.5","role":"assistant","content":[]}}\r\n' +
+          '\r\n' +
+          'event: message_stop\r\n' +
+          'data: {"type":"message_stop"}\r\n' +
+          '\r\n'
+      );
+      const rawStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(sseBytes);
+          controller.close();
+        },
+      });
+
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-bypass-crlf',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: null,
+        stream: rawStream,
+        bypassTransformation: true,
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'anthropic/claude-sonnet-5.5',
+          apiType: 'messages',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId: 'req-echo-bypass-crlf' };
+
+      await handleResponse(
+        mockRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'messages'
+      );
+
+      const lastCall = (mockReply.send as any).mock.calls.at(-1);
+      const nodeStream = lastCall[0] as Readable;
+      const chunks: string[] = [];
+      const drain = Promise.withResolvers<void>();
+      nodeStream.on('data', (c: Buffer) => chunks.push(c.toString()));
+      nodeStream.once('end', drain.resolve);
+      nodeStream.once('error', drain.reject);
+      await drain.promise;
+      const text = chunks.join('');
+      expect(text).not.toContain('anthropic/claude-sonnet-5.5');
+      expect(text).toContain('claude-sonnet-5-5');
+      expect(text).toContain('message_stop');
+    });
+
+    test('bypass unary preserves the raw debug snapshot when rewriting model', async () => {
+      const requestId = 'req-echo-bypass-debug';
+      const rawResponse = {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: [{ type: 'text', text: 'ok' }],
+      };
+      // The dispatcher stores the raw body by reference (DebugManager
+      // .addRawResponse does not copy). handleResponse must not mutate that
+      // object when rewriting the client-facing model, or the persisted
+      // debug trace would show the alias instead of the upstream slug.
+      const unifiedResponse: UnifiedChatResponse = {
+        id: 'resp-echo-bypass-debug',
+        model: 'anthropic/claude-sonnet-5.5',
+        content: 'ok',
+        bypassTransformation: true,
+        rawResponse,
+        plexus: {
+          provider: 'openrouter-s',
+          model: 'anthropic/claude-sonnet-5.5',
+          apiType: 'messages',
+          requestedModel: 'claude-sonnet-5-5',
+        },
+      };
+      const usageRecord: Partial<UsageRecord> = { requestId };
+
+      await handleResponse(
+        { id: requestId, headers: {} } as unknown as FastifyRequest,
+        mockReply,
+        unifiedResponse,
+        mockTransformer,
+        usageRecord,
+        mockStorage,
+        Date.now(),
+        'messages'
+      );
+
+      // The client-facing body carries the alias...
+      expect(getLastSentJson().model).toBe('claude-sonnet-5-5');
+      // ...but the shared raw object is untouched (debug snapshot intact).
+      expect(rawResponse.model).toBe('anthropic/claude-sonnet-5.5');
+    });
+
     test('falls back to unifiedResponse.model when requestedModel is absent', async () => {
       const unifiedResponse: UnifiedChatResponse = {
         id: 'resp-echo-fallback',

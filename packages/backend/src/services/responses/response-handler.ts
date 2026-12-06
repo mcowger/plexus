@@ -124,9 +124,14 @@ function rewriteBypassStreamModel(
   const decoder = new TextDecoder();
   let buffer = '';
 
-  const rewriteLine = (line: string): string => {
+  const rewriteLine = (rawLine: string): string => {
+    // SSE frames may be terminated with \r\n; strip a trailing \r before
+    // matching so the regex sees the bare line, and restore it on output.
+    const hasCR = rawLine.endsWith('\r');
+    const line = hasCR ? rawLine.slice(0, -1) : rawLine;
     const match = /^(data:\s*)(.*)$/.exec(line);
-    if (!match || match[2] === '[DONE]') return line;
+    const cr = hasCR ? '\r' : '';
+    if (!match || match[2] === '[DONE]') return rawLine;
     try {
       const payload = JSON.parse(match[2]!) as Record<string, unknown>;
       let changed = false;
@@ -148,9 +153,9 @@ function rewriteBypassStreamModel(
         response.model = clientModelName;
         changed = true;
       }
-      return changed ? `${match[1]}${JSON.stringify(payload)}` : line;
+      return changed ? `${match[1]}${JSON.stringify(payload)}${cr}` : rawLine;
     } catch {
-      return line;
+      return rawLine;
     }
   };
 
@@ -968,14 +973,22 @@ export async function handleResponse(
     // field(s) so the client sees the name it requested, not the upstream slug.
     // Only overwrite fields that already exist — don't inject `modelVersion`
     // into Messages/Chat/Responses bodies or `model` into Gemini bodies.
-    if (clientModelName && responseBody && typeof responseBody === 'object') {
-      const body = responseBody as Record<string, unknown>;
+    // Shallow-clone so the raw debug snapshot (which stores this object by
+    // reference) keeps the model the provider actually returned.
+    if (
+      clientModelName &&
+      responseBody &&
+      typeof responseBody === 'object' &&
+      !Buffer.isBuffer(responseBody)
+    ) {
+      const body = { ...(responseBody as Record<string, unknown>) };
       if (body.model !== undefined && clientModelName !== body.model) {
         body.model = clientModelName;
       }
       if (body.modelVersion !== undefined && clientModelName !== body.modelVersion) {
         body.modelVersion = clientModelName;
       }
+      responseBody = body;
     }
     // Synthetic safeguard approval: Messages clients on opted-in aliases
     // routed to translated targets get `evaluated`/`not_flagged` + explanation.
