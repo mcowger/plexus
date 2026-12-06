@@ -2,7 +2,12 @@ import React, { useCallback } from 'react';
 
 import { useCurrency } from '../../lib/CurrencyContext';
 import { formatCostIn } from '../../lib/format';
-import { isToolFinish, type SessionAnalysis, type SpanKind } from '../../lib/sessions';
+import {
+  ERRORS_STREAM_KEY,
+  isToolFinish,
+  type SessionAnalysis,
+  type SpanKind,
+} from '../../lib/sessions';
 import { Badge } from '../ui/Badge';
 
 /** Span fill by kind. Model spans use their stream's color instead (see `streamColor`). */
@@ -27,12 +32,14 @@ const STREAM_COLORS = [
 ];
 
 export const streamColor = (analysis: SessionAnalysis, key: string) =>
-  STREAM_COLORS[
-    Math.max(
-      0,
-      analysis.streams.findIndex((s) => s.key === key)
-    ) % STREAM_COLORS.length
-  ];
+  key === ERRORS_STREAM_KEY
+    ? 'var(--color-danger)'
+    : STREAM_COLORS[
+        Math.max(
+          0,
+          analysis.streams.findIndex((s) => s.key === key)
+        ) % STREAM_COLORS.length
+      ];
 
 export const percent = (part: number, whole: number) =>
   whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : '0%';

@@ -161,4 +161,38 @@ describe('analyzeSession', () => {
     ])!;
     expect(analysis.stats).toMatchObject({ tokens: 110, cost: 0.5 });
   });
+
+  it('keeps requests that failed before reaching a model in their own lane, outside agents and turns', () => {
+    const failed = (offsetMs: number) =>
+      rec(offsetMs, 2, {
+        responseStatus: 'error',
+        toolsDefined: undefined,
+        finishReason: undefined,
+        canonicalModelName: 'anthropic/missing-model',
+        tokensInput: 0,
+        tokensOutput: 0,
+        tokensCached: 0,
+        costTotal: 0,
+      });
+    const analysis = analyzeSession([
+      rec(0, 1000, { finishReason: 'end_turn', toolCallsCount: 0 }),
+      failed(5000),
+      failed(6000),
+    ])!;
+
+    expect(analysis.streams.map((s) => [s.key, s.role, s.requests])).toEqual([
+      ['main', 'main', 1],
+      ['errors', 'error', 2],
+    ]);
+    expect(analysis.stats.agents).toBe(1);
+    expect(analysis.turns).toHaveLength(1);
+  });
+
+  it('treats a session made only of failed requests as the main stream', () => {
+    const analysis = analyzeSession([
+      rec(0, 2, { responseStatus: 'error', toolsDefined: undefined, finishReason: undefined }),
+    ])!;
+    expect(analysis.streams.map((s) => [s.key, s.role])).toEqual([['main', 'main']]);
+    expect(analysis.turns).toHaveLength(1);
+  });
 });

@@ -6,8 +6,14 @@ export type SpanKind = 'model' | 'tool' | 'idle';
  * - main: the root agent's own conversation (root session, tools defined).
  * - agent: a sub-agent, identified by the client's agent id.
  * - aux: root-session requests without tools (titles, advisors, summaries), one stream per model.
+ * - error: requests that failed without ever reaching a model, kept out of the agent lanes.
  */
-export type StreamRole = 'main' | 'agent' | 'aux';
+export type StreamRole = 'main' | 'agent' | 'aux' | 'error';
+
+/** Stream key for failed requests; shared with the timeline for coloring. */
+export const ERRORS_STREAM_KEY = 'errors';
+
+const ROLE_ORDER: Record<StreamRole, number> = { main: 0, agent: 1, aux: 1, error: 2 };
 
 export interface SessionRequest {
   id: string;
@@ -150,6 +156,8 @@ function toRequest(rec: UsageRecord): SessionRequest {
   let stream: string;
   if (rec.agentSessionId) stream = `agent:${rec.agentSessionId}`;
   else if ((rec.toolsDefined ?? 0) > 0) stream = 'main';
+  // Requests rejected before the body is parsed (e.g. unknown model) record no tool definitions.
+  else if (rec.responseStatus === 'error') stream = ERRORS_STREAM_KEY;
   else stream = `aux:${model}`;
 
   return {
@@ -177,6 +185,7 @@ function streamLabels(
   role: StreamRole,
   models: string[]
 ): { label: string; short: string } {
+  if (role === 'error') return { label: 'failed requests', short: 'failed' };
   const modelText = models.length > 2 ? `${models[0]} +${models.length - 1}` : models.join(', ');
   if (role === 'main') return { label: `main · ${modelText}`, short: 'main' };
   if (role === 'agent') {
@@ -196,12 +205,21 @@ export function analyzeSession(records: UsageRecord[]): SessionAnalysis | null {
   const byStream = new Map<string, SessionRequest[]>();
   for (const r of requests) byStream.set(r.stream, [...(byStream.get(r.stream) ?? []), r]);
 
+  // A session of only failed requests has no other lane to separate them from.
+  const onlyFailures = byStream.size === 1 ? byStream.get(ERRORS_STREAM_KEY) : undefined;
+  if (onlyFailures) {
+    byStream.clear();
+    for (const r of onlyFailures) r.stream = 'main';
+    byStream.set('main', onlyFailures);
+  }
+
   // Clients that record no tool definitions leave every root request in an aux stream;
   // promote the busiest root stream so turns and idle time still have a main agent.
   if (!byStream.has('main')) {
-    const rootStreams = [...byStream.entries()].filter(([key]) => !key.startsWith('agent:'));
-    const busiest = (rootStreams.length > 0 ? rootStreams : [...byStream.entries()]).reduce(
-      (a, b) => (b[1].length > a[1].length ? b : a)
+    const candidates = [...byStream.entries()].filter(([key]) => key !== ERRORS_STREAM_KEY);
+    const rootStreams = candidates.filter(([key]) => !key.startsWith('agent:'));
+    const busiest = (rootStreams.length > 0 ? rootStreams : candidates).reduce((a, b) =>
+      b[1].length > a[1].length ? b : a
     );
     byStream.delete(busiest[0]);
     for (const r of busiest[1]) r.stream = 'main';
@@ -210,7 +228,14 @@ export function analyzeSession(records: UsageRecord[]): SessionAnalysis | null {
 
   const streams: SessionStream[] = [...byStream.entries()]
     .map(([key, rs]) => {
-      const role: StreamRole = key === 'main' ? 'main' : key.startsWith('agent:') ? 'agent' : 'aux';
+      const role: StreamRole =
+        key === 'main'
+          ? 'main'
+          : key === ERRORS_STREAM_KEY
+            ? 'error'
+            : key.startsWith('agent:')
+              ? 'agent'
+              : 'aux';
       return {
         key,
         role,
@@ -220,9 +245,7 @@ export function analyzeSession(records: UsageRecord[]): SessionAnalysis | null {
         tokens: sum(rs, requestTokens),
       };
     })
-    .sort(
-      (a, b) => Number(b.role === 'main') - Number(a.role === 'main') || b.requests - a.requests
-    );
+    .sort((a, b) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || b.requests - a.requests);
 
   const spans: SessionSpan[] = [];
   for (const [key, rs] of byStream) {
@@ -306,7 +329,7 @@ export function analyzeSession(records: UsageRecord[]): SessionAnalysis | null {
       turns: turns.length,
       requests: requests.length,
       toolCalls: sum(requests, (r) => r.toolCalls),
-      agents: streams.filter((s) => s.role !== 'aux').length,
+      agents: streams.filter((s) => s.role === 'main' || s.role === 'agent').length,
       tokens: sum(requests, requestTokens),
       cost: sum(requests, (r) => r.cost),
     },
