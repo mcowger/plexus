@@ -1,6 +1,45 @@
 import { getApiBaseType, isDecisionsTargetAccess } from '../../lib/apiFormats';
 import type { UsageRecord } from '../../types/usage';
 
+const AGY_PROVIDER_SLUG = 'antigravity';
+const AGY_API_KEY_LABEL = '[Passthru]';
+
+/** Resolves the API type whose icon should represent `apiType` for a log row. */
+export const getDisplayApiTypeForIcon = (
+  log: Pick<UsageRecord, 'provider' | 'finalAttemptProvider' | 'apiKey'>,
+  apiType?: string | null
+): string | null | undefined => {
+  if (
+    apiType === 'raw' &&
+    (log.provider === AGY_PROVIDER_SLUG ||
+      log.finalAttemptProvider === AGY_PROVIDER_SLUG ||
+      log.apiKey === AGY_API_KEY_LABEL)
+  ) {
+    return 'gemini';
+  }
+  return apiType;
+};
+
+export const getEffectiveTokensPerSec = (
+  log: Pick<
+    UsageRecord,
+    'tokensPerSec' | 'tokensOutput' | 'tokensReasoning' | 'durationMs' | 'ttftMs' | 'isStreamed'
+  >
+): number | null => {
+  if (log.tokensPerSec != null && log.tokensPerSec > 0) {
+    return log.tokensPerSec;
+  }
+  const totalOutputTokens = Number(log.tokensOutput || 0) + Number(log.tokensReasoning || 0);
+  if (totalOutputTokens <= 0 || log.durationMs == null || log.durationMs <= 0) {
+    return null;
+  }
+  const generationMs =
+    log.isStreamed && log.ttftMs != null && log.ttftMs > 0
+      ? log.durationMs - log.ttftMs
+      : log.durationMs;
+  return generationMs > 0 ? (totalOutputTokens / generationMs) * 1000 : null;
+};
+
 /** True when `apiType` is the Decisions ingress type or a Decisions target protocol. */
 export const isDecisionsApiType = (apiType?: string | null): boolean => {
   if (!apiType) return false;

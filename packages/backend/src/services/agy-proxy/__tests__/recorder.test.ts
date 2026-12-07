@@ -1,4 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, type Mock, mock, spyOn } from 'bun:test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  mock,
+  setSystemTime,
+  spyOn,
+} from 'bun:test';
 
 import type { UsageRecord } from '../../../types/usage';
 import { DebugManager } from '../../observability/debug-manager';
@@ -251,6 +261,62 @@ describe('createInferenceRecorder', () => {
     expect(record.tokensOutput).toBe(3);
     expect(record.tokensReasoning).toBe(2);
     expect(record.responseStatus).toBe('success');
+  });
+
+  it('calculates effective tokensPerSec from first chunk to finish, excluding pricing lookup time', async () => {
+    const t0 = new Date('2026-12-07T21:00:00.000Z').getTime();
+    try {
+      setSystemTime(new Date(t0));
+      const begin = createInferenceRecorder(storage, async () => {
+        // Simulate async pricing-rule lookup taking 500ms after response completion.
+        setSystemTime(new Date(Date.now() + 500));
+        return pricingRules;
+      });
+      const recording = begin({
+        host: HOST,
+        method: 'POST',
+        path: STREAM_PATH,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        sourceIp: '10.0.0.5',
+      })!;
+      recording.onRequestBody(enc.encode(requestText));
+      setSystemTime(new Date(t0 + 500));
+      recording.onResponseHead(200, new Headers({ 'content-type': 'text/event-stream' }));
+      setSystemTime(new Date(t0 + 1500));
+      for (const chunk of splitBytes(sseWire, 37)) recording.onResponseChunk(chunk);
+      setSystemTime(new Date(t0 + 4000));
+      await recording.finish();
+
+      const record = savedRecord();
+      expect(record.ttftMs).toBe(1500);
+      expect(record.durationMs).toBe(4000);
+      // 5 output + 7 reasoning = 12 tokens over (4000 - 1500) = 2500ms -> 4.8 tok/s
+      expect(record.tokensPerSec).toBeCloseTo(4.8, 5);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  it('calculates tokensPerSec over full duration for unary responses', async () => {
+    const t0 = new Date('2026-12-07T21:00:00.000Z').getTime();
+    try {
+      setSystemTime(new Date(t0));
+      const recording = startRecording(storage, UNARY_PATH);
+      recording.onRequestBody(enc.encode(requestText));
+      setSystemTime(new Date(t0 + 1000));
+      recording.onResponseHead(200, new Headers({ 'content-encoding': 'gzip' }));
+      recording.onResponseChunk(Bun.gzipSync(enc.encode(unaryText)));
+      setSystemTime(new Date(t0 + 2500));
+      await recording.finish();
+
+      const record = savedRecord();
+      expect(record.durationMs).toBe(2500);
+      expect(record.ttftMs).toBe(2500);
+      // 3 output + 2 reasoning = 5 tokens over 2500ms -> 2.0 tok/s
+      expect(record.tokensPerSec).toBeCloseTo(2.0, 5);
+    } finally {
+      setSystemTime();
+    }
   });
 
   it('captures the wire request and base64 gzipped unary response when debug capture is enabled', async () => {

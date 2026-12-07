@@ -62,6 +62,8 @@ import {
   formatDateSafely,
   formatReasoningEffort,
   getAttemptIndicatorLabel,
+  getDisplayApiTypeForIcon,
+  getEffectiveTokensPerSec,
   getServiceTierDisplay,
   hasUpstreamRewrite,
 } from './helpers';
@@ -261,11 +263,17 @@ export const DesktopLogRow = React.memo(
             {/* API type icons */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
               <div style={{ width: '16px', display: 'flex', justifyContent: 'center' }}>
-                <ApiTypeIcon apiType={log.incomingApiType} size={16} />
+                <ApiTypeIcon
+                  apiType={getDisplayApiTypeForIcon(log, log.incomingApiType)}
+                  size={16}
+                />
               </div>
               <span style={{ width: '14px', textAlign: 'center' }}>→</span>
               <div style={{ width: '16px', display: 'flex', justifyContent: 'center' }}>
-                <ApiTypeIcon apiType={log.outgoingApiType} size={16} />
+                <ApiTypeIcon
+                  apiType={getDisplayApiTypeForIcon(log, log.outgoingApiType)}
+                  size={16}
+                />
               </div>
             </div>
             <div className="hidden min-[1150px]:block">
@@ -592,6 +600,7 @@ export const DesktopLogRow = React.memo(
               log.durationMs != null && log.durationMs > 0 && e2eOutputTokens > 0
                 ? e2eOutputTokens / (log.durationMs / 1000)
                 : null;
+            const effectiveTps = getEffectiveTokensPerSec(log);
             if (progress) {
               const semanticBytesReceived =
                 progress.semanticBytesReceived ?? progress.bytesReceived;
@@ -670,8 +679,8 @@ export const DesktopLogRow = React.memo(
                 </span>
                 <span
                   title={
-                    log.tokensPerSec && log.tokensPerSec > 0
-                      ? `Tokens per second: ${formatTPS(log.tokensPerSec)}`
+                    effectiveTps != null
+                      ? `Tokens per second: ${formatTPS(effectiveTps)}`
                       : 'Tokens per second: unavailable'
                   }
                   style={{
@@ -680,9 +689,7 @@ export const DesktopLogRow = React.memo(
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {log.tokensPerSec && log.tokensPerSec > 0
-                    ? `TPS: ${formatTPS(log.tokensPerSec)}`
-                    : 'TPS: -'}
+                  {effectiveTps != null ? `TPS: ${formatTPS(effectiveTps)}` : 'TPS: -'}
                 </span>
                 <span
                   title={
