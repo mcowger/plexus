@@ -81,6 +81,23 @@ describe('isGenuineClaudeCodeRequest', () => {
     expect(isGenuineClaudeCodeRequest(sdkBody)).toBe(false);
   });
 
+  test('rejects mismatched entrypoint / identity combinations', () => {
+    const sdkIdentityWithCli = genuineRequest();
+    (sdkIdentityWithCli.originalBody as any).system[1].text =
+      "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+    expect(isGenuineClaudeCodeRequest(sdkIdentityWithCli)).toBe(false);
+
+    const paseoWithClaudeCodeIdentity = genuineRequest();
+    paseoWithClaudeCodeIdentity.userAgent = 'claude-cli/2.1.336 (external, Paseo)';
+    (paseoWithClaudeCodeIdentity.originalBody as any).system[0].text =
+      'x-anthropic-billing-header: cc_version=2.1.336.58f; cc_entrypoint=Paseo;';
+    expect(isGenuineClaudeCodeRequest(paseoWithClaudeCodeIdentity)).toBe(false);
+
+    const uaBillingMismatch = genuineRequest();
+    uaBillingMismatch.userAgent = 'claude-cli/2.1.336 (external, Paseo, agent-sdk/0.3.326)';
+    expect(isGenuineClaudeCodeRequest(uaBillingMismatch)).toBe(false);
+  });
+
   test('rejects a missing user-agent', () => {
     const request = genuineRequest();
     delete (request as any).userAgent;
