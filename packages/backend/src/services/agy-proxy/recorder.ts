@@ -93,6 +93,7 @@ class AgyInferenceRecording implements RequestRecording {
   private readonly responseChunks: Uint8Array[] = [];
   private settled = false;
   private debugStarted = false;
+  private firstChunkSeen = false;
   private readonly wireResponseChunks: Uint8Array[] = [];
   private wireResponseBytes = 0;
   private contentEncoding: string | null = null;
@@ -211,11 +212,16 @@ class AgyInferenceRecording implements RequestRecording {
     this.status = status;
     this.responseHeaders = headers;
     this.contentEncoding = headers.get('content-encoding');
-    this.record.ttftMs = Date.now() - this.startTime;
     this.debugManager.addResponseMeta(this.requestId, status, Object.fromEntries(headers));
   }
 
   onResponseChunk(chunk: Uint8Array): void {
+    if (chunk.byteLength > 0 && !this.firstChunkSeen) {
+      this.firstChunkSeen = true;
+      if (this.isStreamed) {
+        this.record.ttftMs = Date.now() - this.startTime;
+      }
+    }
     if (this.wireResponseBytes < MAX_WIRE_CAPTURE_BYTES) {
       this.wireResponseChunks.push(chunk);
       this.wireResponseBytes += chunk.byteLength;
@@ -232,6 +238,7 @@ class AgyInferenceRecording implements RequestRecording {
   async finish(): Promise<void> {
     if (this.settled) return;
     this.settled = true;
+    const endTime = Date.now();
     const status = this.status ?? 0;
     const isError = status >= 400;
 
@@ -290,7 +297,7 @@ class AgyInferenceRecording implements RequestRecording {
     }
 
     await this.applyCosts();
-    this.record.durationMs = Date.now() - this.startTime;
+    this.record.durationMs = endTime - this.startTime;
     if (!this.isStreamed) {
       this.record.ttftMs = this.record.durationMs;
     }

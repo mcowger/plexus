@@ -263,14 +263,26 @@ describe('createInferenceRecorder', () => {
     expect(record.responseStatus).toBe('success');
   });
 
-  it('calculates effective tokensPerSec excluding TTFT for streamed responses', async () => {
+  it('calculates effective tokensPerSec from first chunk to finish, excluding pricing lookup time', async () => {
     const t0 = new Date('2026-12-07T21:00:00.000Z').getTime();
     try {
       setSystemTime(new Date(t0));
-      const recording = startRecording(storage, STREAM_PATH);
+      const begin = createInferenceRecorder(storage, async () => {
+        // Simulate async pricing-rule lookup taking 500ms after response completion.
+        setSystemTime(new Date(Date.now() + 500));
+        return pricingRules;
+      });
+      const recording = begin({
+        host: HOST,
+        method: 'POST',
+        path: STREAM_PATH,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        sourceIp: '10.0.0.5',
+      })!;
       recording.onRequestBody(enc.encode(requestText));
-      setSystemTime(new Date(t0 + 1500));
+      setSystemTime(new Date(t0 + 500));
       recording.onResponseHead(200, new Headers({ 'content-type': 'text/event-stream' }));
+      setSystemTime(new Date(t0 + 1500));
       for (const chunk of splitBytes(sseWire, 37)) recording.onResponseChunk(chunk);
       setSystemTime(new Date(t0 + 4000));
       await recording.finish();
