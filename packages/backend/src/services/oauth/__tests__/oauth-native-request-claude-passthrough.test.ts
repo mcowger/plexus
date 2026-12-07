@@ -61,6 +61,26 @@ describe('isGenuineClaudeCodeRequest', () => {
     expect(isGenuineClaudeCodeRequest(request)).toBe(true);
   });
 
+  test('accepts a Paseo Agent SDK request', () => {
+    const request = genuineRequest();
+    request.userAgent = 'claude-cli/2.1.336 (external, Paseo, agent-sdk/0.3.326)';
+    const system = (request.originalBody as any).system;
+    system[0].text = 'x-anthropic-billing-header: cc_version=2.1.336.58f; cc_entrypoint=Paseo;';
+    system[1].text = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+    expect(isGenuineClaudeCodeRequest(request)).toBe(true);
+  });
+
+  test('rejects sdk-* entrypoints (user-agent and billing header)', () => {
+    const request = genuineRequest();
+    request.userAgent = 'claude-cli/2.1.336 (external, sdk-cli)';
+    expect(isGenuineClaudeCodeRequest(request)).toBe(false);
+
+    const sdkBody = genuineRequest();
+    (sdkBody.originalBody as any).system[0].text =
+      'x-anthropic-billing-header: cc_version=2.1.336.58f; cc_entrypoint=sdk-cli;';
+    expect(isGenuineClaudeCodeRequest(sdkBody)).toBe(false);
+  });
+
   test('rejects a missing user-agent', () => {
     const request = genuineRequest();
     delete (request as any).userAgent;

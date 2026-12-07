@@ -137,14 +137,42 @@ function mergeBetas(callerBetas?: string): string {
 // traces). This mirrors `isCodexCliShapedBody` below: fail-closed heuristics
 // that route genuine clients to a verbatim + key-swap fast-path.
 
-/** Matches `claude-cli/<semver> (external, cli)` — the UA real Claude Code sends. */
-const CLAUDE_CLI_USER_AGENT_PATTERN = /^claude-cli\/\d+\.\d+\.\d+ \(external, cli\)$/;
+/**
+ * Entrypoint labels accepted as genuine Claude Code clients. `cli` is the
+ * stock client; `Paseo` is Paseo's Claude Agent SDK launch (set through
+ * `CLAUDE_CODE_ENTRYPOINT`). Anything else (notably the `sdk-*` labels that
+ * Anthropic meters at a higher rate) is masked and relabelled `cli`.
+ */
+const GENUINE_ENTRYPOINTS = ['cli', 'Paseo'];
+const ENTRYPOINT_ALTERNATION = GENUINE_ENTRYPOINTS.join('|');
+
+/**
+ * Matches `claude-cli/<semver> (external, <entrypoint>[, agent-sdk/<semver>])` —
+ * the UA a real Claude Code client or Agent SDK embedder sends.
+ */
+const CLAUDE_CLI_USER_AGENT_PATTERN = new RegExp(
+  `^claude-cli/\\d+\\.\\d+\\.\\d+ \\(external, (?:${ENTRYPOINT_ALTERNATION})(?:, agent-sdk/\\d+\\.\\d+\\.\\d+)?\\)$`
+);
+
+/** Billing-header placeholder carrying one of the accepted entrypoints. */
+const GENUINE_BILLING_ENTRYPOINT_PATTERN = new RegExp(
+  `cc_entrypoint=(?:${ENTRYPOINT_ALTERNATION});`
+);
 
 /** The `anthropic-beta` flag every genuine Claude Code request carries. */
 const CLAUDE_CODE_BETA_FLAG = 'claude-code-20250219';
 
 /** `system[1]` of every genuine Claude Code request (see cc-identity.ts). */
 const CLAUDE_CODE_IDENTITY_LINE = "You are Claude Code, Anthropic's official CLI for Claude.";
+
+/** `system[1]` when Claude Code runs as an Agent SDK embedder (e.g. Paseo). */
+const CLAUDE_AGENT_SDK_IDENTITY_LINE =
+  "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+
+const GENUINE_IDENTITY_LINES: readonly unknown[] = [
+  CLAUDE_CODE_IDENTITY_LINE,
+  CLAUDE_AGENT_SDK_IDENTITY_LINE,
+];
 
 /** Wire shape the genuine-client detector reads (all fields optional). */
 interface ClaudeCodeWireBody {
@@ -211,14 +239,14 @@ export function isGenuineClaudeCodeRequest(request: UnifiedChatRequest): boolean
   if (
     typeof billingText !== 'string' ||
     !billingText.startsWith('x-anthropic-billing-header:') ||
-    !billingText.includes('cc_entrypoint=cli') ||
+    !GENUINE_BILLING_ENTRYPOINT_PATTERN.test(billingText) ||
     // A `cch=` hash means the body already went through masking — not a
     // genuine unmasked client (and must not be masked a second time here).
     billingText.includes('cch=')
   ) {
     return false;
   }
-  if (system[1]?.text !== CLAUDE_CODE_IDENTITY_LINE) return false;
+  if (!GENUINE_IDENTITY_LINES.includes(system[1]?.text)) return false;
 
   const userId = parseClaudeCodeUserId(body.metadata?.user_id);
   if (!userId) return false;
