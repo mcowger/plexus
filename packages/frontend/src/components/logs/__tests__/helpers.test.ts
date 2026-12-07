@@ -3,6 +3,8 @@ import { describe, expect, it } from 'bun:test';
 import {
   formatReasoningEffort,
   getAttemptIndicatorLabel,
+  getDisplayApiTypeForIcon,
+  getEffectiveTokensPerSec,
   getServiceTierDisplay,
   hasUpstreamRewrite,
   isDecisionsApiType,
@@ -47,6 +49,84 @@ describe('isDecisionsApiType', () => {
     expect(isDecisionsApiType('messages')).toBe(false);
     expect(isDecisionsApiType(undefined)).toBe(false);
     expect(isDecisionsApiType(null)).toBe(false);
+  });
+});
+
+describe('getDisplayApiTypeForIcon', () => {
+  it('maps raw apiType to gemini for agy passthrough logs', () => {
+    expect(getDisplayApiTypeForIcon({ provider: 'antigravity', apiKey: '[Passthru]' }, 'raw')).toBe(
+      'gemini'
+    );
+    expect(getDisplayApiTypeForIcon({ finalAttemptProvider: 'antigravity' }, 'raw')).toBe('gemini');
+    expect(getDisplayApiTypeForIcon({ apiKey: '[Passthru]' }, 'raw')).toBe('gemini');
+  });
+
+  it('keeps raw apiType for non-agy raw passthrough logs', () => {
+    expect(getDisplayApiTypeForIcon({ provider: 'openai', apiKey: 'my-key' }, 'raw')).toBe('raw');
+  });
+
+  it('returns non-raw apiTypes unchanged', () => {
+    expect(getDisplayApiTypeForIcon({ provider: 'antigravity' }, 'messages')).toBe('messages');
+    expect(getDisplayApiTypeForIcon({ provider: 'antigravity' }, null)).toBeNull();
+    expect(getDisplayApiTypeForIcon({ provider: 'antigravity' }, undefined)).toBeUndefined();
+  });
+});
+
+describe('getEffectiveTokensPerSec', () => {
+  it('prefers persisted positive tokensPerSec when present', () => {
+    expect(
+      getEffectiveTokensPerSec({
+        tokensPerSec: 123.4,
+        tokensOutput: 100,
+        tokensReasoning: 0,
+        durationMs: 2000,
+        ttftMs: 500,
+        isStreamed: true,
+      })
+    ).toBe(123.4);
+  });
+
+  it('derives effective TPS excluding TTFT for streamed logs without persisted tokensPerSec', () => {
+    const tps = getEffectiveTokensPerSec({
+      tokensPerSec: undefined,
+      tokensOutput: 98,
+      tokensReasoning: 662,
+      durationMs: 9800,
+      ttftMs: 5500,
+      isStreamed: true,
+    });
+    expect(tps).toBeCloseTo((760 / 4300) * 1000, 5);
+  });
+
+  it('derives TPS over full duration for non-streamed logs', () => {
+    const tps = getEffectiveTokensPerSec({
+      tokensOutput: 50,
+      tokensReasoning: 50,
+      durationMs: 2000,
+      ttftMs: 2000,
+      isStreamed: false,
+    });
+    expect(tps).toBeCloseTo(50, 5);
+  });
+
+  it('returns null when output tokens or generation time are non-positive', () => {
+    expect(
+      getEffectiveTokensPerSec({
+        tokensOutput: 0,
+        tokensReasoning: 0,
+        durationMs: 2000,
+        ttftMs: 500,
+        isStreamed: true,
+      })
+    ).toBeNull();
+    expect(
+      getEffectiveTokensPerSec({
+        tokensOutput: 10,
+        durationMs: 1000,
+        ttftMs: 1000,
+        isStreamed: true,
+      })
+    ).toBeNull();
   });
 });
 

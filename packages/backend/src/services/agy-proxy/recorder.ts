@@ -291,6 +291,16 @@ class AgyInferenceRecording implements RequestRecording {
 
     await this.applyCosts();
     this.record.durationMs = Date.now() - this.startTime;
+    if (!this.isStreamed) {
+      this.record.ttftMs = this.record.durationMs;
+    }
+    const totalOutputTokens = (this.record.tokensOutput ?? 0) + (this.record.tokensReasoning ?? 0);
+    if (totalOutputTokens > 0 && this.record.durationMs > 0) {
+      const generationMs = this.isStreamed
+        ? this.record.durationMs - (this.record.ttftMs ?? 0)
+        : this.record.durationMs;
+      this.record.tokensPerSec = generationMs > 0 ? (totalOutputTokens / generationMs) * 1000 : 0;
+    }
     this.record.responseStatus = status < 400 ? 'success' : `HTTP ${status}`;
     applyByteStats(this.record, this.stall);
     this.usageStorage.saveRequest(this.record as UsageRecord);
