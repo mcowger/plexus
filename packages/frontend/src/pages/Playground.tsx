@@ -17,13 +17,14 @@ import {
   type PlaygroundToolCall,
   type ToolMode,
 } from '../components/playground/PlaygroundChat';
+import { PlaygroundImage } from '../components/playground/PlaygroundImage';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
 import { api, KeyConfig } from '../lib/api';
 
 type ModelListResponse = {
-  data?: Array<{ id?: string }>;
+  data?: Array<{ id?: string; type?: string }>;
 };
 
 type PlaygroundPreferences = {
@@ -153,6 +154,7 @@ export const Playground = () => {
   const [keys, setKeys] = useState<KeyConfig[]>([]);
   const [selectedKeyName, setSelectedKeyName] = useState(() => preferences.selectedKeyName ?? '');
   const [models, setModels] = useState<string[]>([]);
+  const [imageModels, setImageModels] = useState<Set<string>>(() => new Set());
   const [selectedModel, setSelectedModel] = useState(() => preferences.selectedModel ?? '');
   const [selectedApi, setSelectedApi] = useState<PlaygroundApi>(
     () => preferences.selectedApi ?? 'openai-completions'
@@ -169,10 +171,24 @@ export const Playground = () => {
     () => keys.find((key) => key.key === selectedKeyName) ?? null,
     [keys, selectedKeyName]
   );
+  const [imageMode, setImageMode] = useState(false);
+
+  // Follow the selected model's type once loaded and whenever the model changes. Refreshing the
+  // model list must not reset a manual Chat/Image choice, so imageModels is deliberately not a dep.
+  useEffect(() => {
+    if (!loading) setImageMode(imageModels.has(selectedModel));
+  }, [loading, selectedModel]);
 
   const keyAllowsSelectedModel =
     !selectedKey?.allowedModels?.length || selectedKey.allowedModels.includes(selectedModel);
   const keyExcludesSelectedModel = selectedKey?.excludedModels?.includes(selectedModel) ?? false;
+
+  const toolsLabel = toolMode === 'sample-tools' ? 'tools on · ' : '';
+  const headerSummary = !selectedModel
+    ? 'No model selected'
+    : imageMode
+      ? `images · ${selectedModel}`
+      : `${playgroundApiLabel(selectedApi)} · ${toolsLabel}${selectedModel}`;
 
   const loadData = async () => {
     setError(null);
@@ -196,6 +212,13 @@ export const Playground = () => {
 
       setKeys(sortedKeys);
       setModels(modelIds);
+      setImageModels(
+        new Set(
+          (modelResponse.data ?? [])
+            .filter((model) => model.type === 'image' && model.id)
+            .map((model) => model.id as string)
+        )
+      );
       setSelectedKeyName((current) =>
         current && sortedKeys.some((key) => key.key === current)
           ? current
@@ -392,35 +415,65 @@ export const Playground = () => {
               </div>
 
               <div className="space-y-1">
-                <label
-                  htmlFor="playground-api"
-                  className="text-text-muted font-mono text-[9px] tracking-wider uppercase"
-                >
-                  API
-                </label>
-                <Select
-                  id="playground-api"
-                  value={selectedApi}
-                  onChange={(value) => setSelectedApi(value as PlaygroundApi)}
-                  options={playgroundApiOptions}
-                  className="h-8 truncate py-1 text-xs"
-                />
+                <div className="text-text-muted font-mono text-[9px] tracking-wider uppercase">
+                  Mode
+                </div>
+                <div role="group" aria-label="Playground mode" className="flex gap-1.5">
+                  <Button
+                    size="sm"
+                    variant={imageMode ? 'secondary' : 'primary'}
+                    aria-pressed={!imageMode}
+                    onClick={() => setImageMode(false)}
+                  >
+                    Chat
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant={imageMode ? 'primary' : 'secondary'}
+                    aria-pressed={imageMode}
+                    onClick={() => setImageMode(true)}
+                  >
+                    Image
+                  </Button>
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <div className="text-text-muted font-mono text-[9px] tracking-wider uppercase">
-                  Tool Mode
-                </div>
-                <label className="text-text-secondary flex h-8 cursor-pointer items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={toolMode === 'sample-tools'}
-                    onChange={(event) => setToolMode(event.target.checked ? 'sample-tools' : 'off')}
-                    className="accent-primary h-3.5 w-3.5"
-                  />
-                  Sample browser tools
-                </label>
-              </div>
+              {!imageMode && (
+                <>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="playground-api"
+                      className="text-text-muted font-mono text-[9px] tracking-wider uppercase"
+                    >
+                      API
+                    </label>
+                    <Select
+                      id="playground-api"
+                      value={selectedApi}
+                      onChange={(value) => setSelectedApi(value as PlaygroundApi)}
+                      options={playgroundApiOptions}
+                      className="h-8 truncate py-1 text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="text-text-muted font-mono text-[9px] tracking-wider uppercase">
+                      Tool Mode
+                    </div>
+                    <label className="text-text-secondary flex h-8 cursor-pointer items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={toolMode === 'sample-tools'}
+                        onChange={(event) =>
+                          setToolMode(event.target.checked ? 'sample-tools' : 'off')
+                        }
+                        className="accent-primary h-3.5 w-3.5"
+                      />
+                      Sample browser tools
+                    </label>
+                  </div>
+                </>
+              )}
             </div>
 
             {selectedKey ? (
@@ -504,27 +557,34 @@ export const Playground = () => {
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <section className="min-w-0">
             <SectionHeader
-              title="Chat Simulation"
+              title={imageMode ? 'Image Generation' : 'Chat Simulation'}
               extra={
                 <div className="text-text-muted flex items-center gap-2 text-xs">
                   <SlidersHorizontal className="h-3.5 w-3.5" />
-                  {selectedModel
-                    ? `${playgroundApiLabel(selectedApi)} · ${toolMode === 'sample-tools' ? 'tools on · ' : ''}${selectedModel}`
-                    : 'No model selected'}
+                  {headerSummary}
                 </div>
               }
             />
             {selectedKey && selectedModel ? (
               <div className="h-[clamp(18rem,calc(100dvh-22rem),42.5rem)] overflow-hidden p-3 sm:p-4">
-                <PlaygroundChat
-                  key={`${selectedKey.key}:${selectedModel}:${selectedApi}:${toolMode}`}
-                  selectedKey={selectedKey}
-                  selectedModel={selectedModel}
-                  selectedApi={selectedApi}
-                  toolMode={toolMode}
-                  onRoutingPending={handleRoutingPending}
-                  onToolCalls={handleToolCalls}
-                />
+                {imageMode ? (
+                  <PlaygroundImage
+                    key={`${selectedKey.key}:${selectedModel}`}
+                    selectedKey={selectedKey}
+                    selectedModel={selectedModel}
+                    onRoutingPending={handleRoutingPending}
+                  />
+                ) : (
+                  <PlaygroundChat
+                    key={`${selectedKey.key}:${selectedModel}:${selectedApi}:${toolMode}`}
+                    selectedKey={selectedKey}
+                    selectedModel={selectedModel}
+                    selectedApi={selectedApi}
+                    toolMode={toolMode}
+                    onRoutingPending={handleRoutingPending}
+                    onToolCalls={handleToolCalls}
+                  />
+                )}
               </div>
             ) : (
               <div className="text-text-secondary flex min-h-[28rem] flex-col items-center justify-center gap-2 p-6 text-center text-sm xl:min-h-[42.5rem]">
