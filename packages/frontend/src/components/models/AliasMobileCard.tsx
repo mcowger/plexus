@@ -2,6 +2,7 @@ import { findMatchingCooldown, formatMsToMinSec } from '@plexus/shared';
 import { AlertTriangle, CheckCircle, Link2, Loader2, Play, Trash2 } from 'lucide-react';
 import React from 'react';
 
+import { getAliasTestApiTypes } from '../../lib/aliasTest';
 import type { Alias, Cooldown, Provider } from '../../lib/api';
 import { getAliasProviderLabels, getAliasTargetCount } from '../../lib/modelList';
 import { dedupeStrings } from '../../lib/modelOptions';
@@ -235,18 +236,12 @@ export const AliasMobileCard: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            if (isDisabled || !t.provider || !t.model) return;
-                            let testApiTypes: string[] = ['chat'];
-                            if (alias.type === 'embeddings') testApiTypes = ['embeddings'];
-                            else if (alias.type === 'image') testApiTypes = ['images'];
-                            else if (alias.type === 'decisions') testApiTypes = ['decisions'];
-                            else if (alias.type === 'speech') testApiTypes = ['speech'];
-                            else if (alias.type === 'transcriptions')
-                              testApiTypes = ['transcriptions'];
+                            const testApiTypes = getAliasTestApiTypes(alias.type);
+                            if (isDisabled || !testApiTypes || !t.provider || !t.model) return;
 
                             onTestTarget(alias.id, testKey, t.provider, t.model, testApiTypes);
                           }}
-                          disabled={isDisabled}
+                          disabled={isDisabled || !getAliasTestApiTypes(alias.type)}
                           className="text-primary hover:bg-bg-hover flex h-9 w-9 items-center justify-center rounded transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                           aria-label={`Test ${alias.id} target ${i + 1}`}
                         >
