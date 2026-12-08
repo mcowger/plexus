@@ -1436,6 +1436,12 @@
                   "type": "string"
                 },
                 "description": "The date when the response hash last changed."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-cache` — clients must revalidate with the ETag before reusing a cached response, so a changed model list is never served stale."
               }
             },
             "content": {
@@ -1541,6 +1547,12 @@
                   "type": "string"
                 },
                 "description": "The date when the response hash last changed."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`no-cache` — clients must revalidate with the ETag before reusing a cached response, so a changed model list is never served stale."
               }
             },
             "content": {
