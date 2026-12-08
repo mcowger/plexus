@@ -1,5 +1,11 @@
+import { lookup } from 'node:dns/promises';
+
 import { getConfig, getProviderTypes } from '../../config';
-import { isUnsafeRemoteImageHost, MAX_REMOTE_IMAGE_BYTES } from '../../transformers/image';
+import {
+  isUnsafeRemoteImageHost,
+  MAX_REMOTE_IMAGE_BYTES,
+  REMOTE_IMAGE_TIMEOUT_MS,
+} from '../../transformers/image';
 import {
   OPENROUTER_DECISIONS_API_TYPE,
   parseDecisionsUpstreamResponse,
@@ -401,17 +407,58 @@ async function inlineImageUrlsAsBase64(
     if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
     // Same guards as resolveImageReference (transformers/image.ts): the URL
     // comes from a third-party upstream response, so treat it as untrusted.
-    if (url.username || url.password || isUnsafeRemoteImageHost(url.hostname)) continue;
+    // Exception: an exact match on the provider's own origin is an
+    // operator-configured endpoint that already receives generation
+    // requests and credentials, so LAN-hosted providers keep working.
+    // Credentials embedded in the URL are always refused.
+    if (url.username || url.password) continue;
+    const sameOrigin = url.origin === providerOrigin;
+    if (!sameOrigin) {
+      if (isUnsafeRemoteImageHost(url.hostname)) continue;
+      // A public hostname can still resolve to a private address, so check
+      // the resolved addresses too. A lookup error falls through to the
+      // fetch (which then fails harmlessly itself); the remaining TOCTOU
+      // via re-resolution at fetch time is accepted — pinning an address
+      // would need a custom dispatcher.
+      try {
+        const addresses = await lookup(url.hostname, { all: true });
+        if (addresses.some(({ address }) => isUnsafeRemoteImageHost(address))) continue;
+      } catch {
+        // fall through to fetch
+      }
+    }
     const fetchHeaders: Record<string, string> = { Accept: 'image/*' };
-    if (url.origin === providerOrigin) {
+    if (sameOrigin) {
+      // Forward the provider's headers — including operator-configured
+      // custom auth such as `api-key` — to its own origin only, never the
+      // generation Content-Type/Accept or hop-by-hop headers.
       for (const [name, value] of Object.entries(headers)) {
-        if (['authorization', 'x-goog-api-key', 'x-api-key'].includes(name.toLowerCase())) {
-          fetchHeaders[name] = value;
+        const lower = name.toLowerCase();
+        if (
+          lower === 'content-type' ||
+          lower === 'content-length' ||
+          lower === 'host' ||
+          lower === 'accept' ||
+          lower === 'connection'
+        ) {
+          continue;
         }
+        fetchHeaders[name] = value;
       }
     }
     try {
-      const res = await fetch(url, { signal, headers: fetchHeaders, redirect: 'error' });
+      // Own timeout off the caller signal (not the attempt signal): a slow
+      // or aborted download here must not reclassify a generation that
+      // already succeeded upstream as a provider failure/failover.
+      const fetchSignal = AbortSignal.any([
+        ...(signal ? [signal] : []),
+        AbortSignal.timeout(REMOTE_IMAGE_TIMEOUT_MS),
+      ]);
+      const res = await fetch(url, {
+        signal: fetchSignal,
+        headers: fetchHeaders,
+        redirect: 'error',
+      });
       if (!res.ok) {
         logger.warn(`Image URL inlining skipped: upstream returned ${res.status}`);
         continue;
@@ -420,9 +467,26 @@ async function inlineImageUrlsAsBase64(
       if (Number.isFinite(contentLength) && contentLength > MAX_REMOTE_IMAGE_BYTES) continue;
       const contentType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
       if (!contentType?.startsWith('image/')) continue;
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.byteLength === 0 || bytes.byteLength > MAX_REMOTE_IMAGE_BYTES) continue;
-      item.b64_json = bytes.toString('base64');
+      if (!res.body) continue;
+      // Stream with a running total: a missing/dishonest content-length
+      // must not let arrayBuffer() allocate unbounded memory.
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      let oversize = false;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_REMOTE_IMAGE_BYTES) {
+          oversize = true;
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        chunks.push(value);
+      }
+      if (oversize || total === 0) continue;
+      item.b64_json = Buffer.concat(chunks).toString('base64');
       item.media_type = contentType;
       delete item.url;
     } catch (err) {
@@ -1534,15 +1598,13 @@ export class MediaDispatcher {
           responseBody,
           requestWithModel
         );
-        await inlineImageUrlsAsBase64(
-          unifiedResponse,
-          requestWithModel,
-          headers,
-          baseUrl,
-          attemptTimeout.signal
-        );
+        await inlineImageUrlsAsBase64(unifiedResponse, requestWithModel, headers, baseUrl, signal);
 
-        attemptTimeout.signal.throwIfAborted();
+        // Only a caller disconnect should fail here: the generation already
+        // succeeded upstream, and inlining above is best-effort — an attempt
+        // timeout expiring during it must not trigger failover (a second
+        // paid generation) or a provider cooldown.
+        signal?.throwIfAborted();
         unifiedResponse.plexus = {
           provider: route.provider,
           model: route.model,

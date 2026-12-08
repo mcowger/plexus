@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
 
-import { editRequestToGenerationRequest, ImageTransformer } from '../image';
+import {
+  editRequestToGenerationRequest,
+  ImageTransformer,
+  isUnsafeRemoteImageHost,
+} from '../image';
 
 describe('ImageTransformer', () => {
   let transformer: ImageTransformer;
@@ -554,6 +558,48 @@ describe('ImageTransformer', () => {
           media_type: 'image/png',
         },
       ]);
+    });
+  });
+
+  describe('isUnsafeRemoteImageHost', () => {
+    it('blocks private, loopback, link-local and IPv4-mapped hosts', () => {
+      const blocked = [
+        'localhost',
+        'printer.local',
+        '127.0.0.1',
+        '10.0.0.5',
+        '192.168.1.1',
+        '172.16.0.1',
+        '172.31.255.255',
+        '169.254.169.254',
+        '0.0.0.0',
+        '::1',
+        '::',
+        'fc00::1',
+        'fd12:3456::1',
+        'fe80::1',
+        'febf::1',
+        '::ffff:127.0.0.1',
+        '::ffff:7f00:1',
+        '::ffff:c0a8:101',
+      ];
+      for (const host of blocked) {
+        expect(isUnsafeRemoteImageHost(host), host).toBe(true);
+      }
+    });
+
+    it('allows public hosts', () => {
+      const allowed = [
+        'example.com',
+        '8.8.8.8',
+        '172.15.0.1',
+        '172.32.0.1',
+        '2606:4700:4700::1111',
+        '::ffff:808:808',
+      ];
+      for (const host of allowed) {
+        expect(isUnsafeRemoteImageHost(host), host).toBe(false);
+      }
     });
   });
 });

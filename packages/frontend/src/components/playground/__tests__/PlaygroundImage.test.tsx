@@ -110,6 +110,23 @@ describe('PlaygroundImage', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,QUJD');
   });
 
+  it('downloads URL results with the format from the URL', async () => {
+    fetchSpy.mockImplementation(
+      asFetch(async () =>
+        jsonResponse({ data: [{ url: 'https://cdn.example.com/img/photo.JPG' }] })
+      )
+    );
+
+    await generate('a red fox');
+
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(
+      'https://cdn.example.com/img/photo.JPG'
+    );
+    expect(container.querySelector('a[download]')?.getAttribute('download')).toBe(
+      'plexus-image-1.jpg'
+    );
+  });
+
   it('shows the gateway error message and no image on failure', async () => {
     fetchSpy.mockImplementation(
       asFetch(async () => jsonResponse({ error: { message: 'Model blocked by key policy' } }, 403))

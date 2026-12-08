@@ -54,6 +54,34 @@ const IMAGE_EXTENSIONS: Record<string, string> = {
   'image/svg+xml': 'svg',
 };
 
+const URL_MEDIA_TYPES: Record<string, string> = {
+  '.avif': 'image/avif',
+  '.gif': 'image/gif',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+};
+
+function mediaTypeFromUrl(url: string): string | undefined {
+  const match = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(url);
+  return match ? URL_MEDIA_TYPES[`.${match[1]!.toLowerCase()}`] : undefined;
+}
+
+function extensionForMediaType(mediaType: string | undefined): string {
+  if (!mediaType) return 'png';
+  const mapped = IMAGE_EXTENSIONS[mediaType];
+  if (mapped) return mapped;
+  const subtype = mediaType
+    .split(';', 1)[0]
+    ?.trim()
+    .toLowerCase()
+    .split('/')[1]
+    ?.replace(/\+xml$/, '');
+  return subtype && /^[a-z0-9]+$/.test(subtype) ? subtype : 'png';
+}
+
 const FieldLabel = ({ htmlFor, children }: { htmlFor: string; children: string }) => (
   <label
     htmlFor={htmlFor}
@@ -128,8 +156,10 @@ export const PlaygroundImage = memo(
         }
 
         const generated = (payload.data ?? []).flatMap((item) => {
-          const mediaType = item.media_type ?? 'image/png';
-          const src = item.b64_json ? `data:${mediaType};base64,${item.b64_json}` : item.url;
+          const mediaType = item.media_type ?? (item.url ? mediaTypeFromUrl(item.url) : undefined);
+          const src = item.b64_json
+            ? `data:${mediaType ?? 'image/png'};base64,${item.b64_json}`
+            : item.url;
           return src
             ? [
                 {
@@ -137,7 +167,7 @@ export const PlaygroundImage = memo(
                   src,
                   prompt: trimmed,
                   model: selectedModel,
-                  mediaType: item.b64_json ? mediaType : undefined,
+                  mediaType,
                 },
               ]
             : [];
@@ -274,7 +304,7 @@ export const PlaygroundImage = memo(
                   </div>
                   <a
                     href={image.src}
-                    download={`plexus-image-${images.length - index}.${IMAGE_EXTENSIONS[image.mediaType ?? ''] ?? 'png'}`}
+                    download={`plexus-image-${images.length - index}.${extensionForMediaType(image.mediaType)}`}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Download image"

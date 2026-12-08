@@ -196,6 +196,7 @@ describe('Dispatcher image translation', () => {
     expect(artifactUrl.toString()).toBe('https://api.example.com/v1/media/artifacts/abc');
     expect(artifactOptions.headers.Authorization).toBe('Bearer mart-key');
     expect(artifactOptions.redirect).toBe('error');
+    expect(artifactOptions.signal).toBeInstanceOf(AbortSignal);
   });
 
   test('inlines foreign image URLs without forwarding provider auth', async () => {
@@ -324,6 +325,56 @@ describe('Dispatcher image translation', () => {
 
     expect(response.data).toEqual([{ url: 'https://cdn.example.net/signed/img.jpg' }]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('inlines same-origin LAN artifact URLs with custom provider headers', async () => {
+    setConfigForTesting(
+      baseConfig(
+        'mart',
+        {
+          api_base_url: 'http://192.168.1.10:1234/v1',
+          api_key: 'mart-key',
+          headers: { 'api-key': 'azure-key' },
+          models: {
+            'gemini-image': {
+              type: 'image',
+              access_via: ['openai-images'],
+            },
+          },
+        },
+        'gemini-image'
+      )
+    );
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            created: 1,
+            data: [{ url: 'http://192.168.1.10:1234/v1/media/artifacts/abc' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        })
+      );
+
+    const response = await new Dispatcher().dispatchImageGenerations({
+      ...request,
+      input_references: undefined,
+      response_format: 'b64_json',
+    });
+
+    expect(response.data[0]?.b64_json).toBe(
+      Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')
+    );
+    const [, artifactOptions] = fetchMock.mock.calls[1]!;
+    expect(artifactOptions.headers['api-key']).toBe('azure-key');
+    expect(artifactOptions.headers.Authorization).toBe('Bearer mart-key');
+    expect(artifactOptions.headers['Content-Type']).toBeUndefined();
   });
 
   test('prefers the dedicated OpenAI Images base URL over chat', async () => {
