@@ -39,7 +39,7 @@ describe('calculateCosts - per_second pricing', () => {
     expect(record.costTotal).toBeCloseTo(0.8, 8);
   });
 
-  test('the first matching rate wins over later ones', () => {
+  test('the most specific matching rate wins regardless of order', () => {
     const record = costOf(
       {
         source: 'per_second',
@@ -49,7 +49,23 @@ describe('calculateCosts - per_second pricing', () => {
       { seconds: 2, resolution: '720p' }
     );
 
-    expect(record.costTotal).toBeCloseTo(0.6, 8);
+    expect(record.costTotal).toBeCloseTo(1.8, 8);
+  });
+
+  test('equally specific matching rates fall back to the first listed', () => {
+    const record = costOf(
+      {
+        source: 'per_second',
+        amount,
+        rates: [
+          { resolution: '720p', amount: 0.4 },
+          { resolution: '720p', amount: 0.9 },
+        ],
+      },
+      { seconds: 2, resolution: '720p' }
+    );
+
+    expect(record.costTotal).toBeCloseTo(0.8, 8);
   });
 
   test('audio-specific rates only apply when the audio flag matches', () => {

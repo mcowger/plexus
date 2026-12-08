@@ -193,16 +193,19 @@ export function calculateCosts(
 type PerSecondPricing = Extract<Pricing, { source: 'per_second' }>;
 
 /**
- * First `rates` entry whose optional `resolution` (case-insensitive) and `audio`
- * constraints match the job; falls back to the flat `amount`.
+ * The matching `rates` entry with the most constraints (`resolution`, `audio`) wins; ties go
+ * to the first listed. Unconstrained entries therefore never shadow specific ones. Falls back
+ * to the flat `amount` when nothing matches.
  */
 function findPerSecondRate(pricing: PerSecondPricing, units: VideoCostUnits | undefined): number {
   const resolution = units?.resolution?.toLowerCase();
   const hasAudio = units?.hasAudio ?? false;
-  const match = pricing.rates?.find(
-    (r) =>
-      (r.resolution === undefined || r.resolution.toLowerCase() === resolution) &&
-      (r.audio === undefined || r.audio === hasAudio)
-  );
-  return match ? match.amount : pricing.amount;
+  let best: { amount: number; constraints: number } | undefined;
+  for (const r of pricing.rates ?? []) {
+    if (r.resolution !== undefined && r.resolution.toLowerCase() !== resolution) continue;
+    if (r.audio !== undefined && r.audio !== hasAudio) continue;
+    const constraints = (r.resolution === undefined ? 0 : 1) + (r.audio === undefined ? 0 : 1);
+    if (!best || constraints > best.constraints) best = { amount: r.amount, constraints };
+  }
+  return best ? best.amount : pricing.amount;
 }

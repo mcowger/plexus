@@ -1,10 +1,12 @@
 import { getConfig } from '../../config';
 import {
   isTrustedVideoUpstreamUrl,
+  type VideoJobUpstreamRef,
   VideoRequestValidationError,
   type VideoUpstreamRequest,
 } from '../../types/video';
 import { fetchWithSession } from '../../utils/fetch-sessions';
+import { VideoGenerationTransformerFactory } from '../dispatch/video-transformer-factory';
 import { resolveVideoProviderBaseUrl } from '../providers/provider-api-selection';
 import type { RouteResult } from '../routing/router';
 
@@ -36,6 +38,37 @@ export function resolveVideoUpstreamTarget(
     baseUrl: resolveVideoProviderBaseUrl(route, targetApiType),
     headers,
   };
+}
+
+/** Upstream calls that produce no response headers within this window are aborted. */
+const HEADER_TIMEOUT_MS = 30_000;
+
+/**
+ * Sends one fetch, aborting it when the caller aborts or no headers arrive within
+ * `HEADER_TIMEOUT_MS`. The timer is cleared as soon as headers arrive, so a slow streaming
+ * body is only cut off by the caller's signal (for example a client disconnect).
+ */
+async function fetchWithHeaderTimeout(
+  url: string,
+  init: RequestInit,
+  callerSignal?: AbortSignal
+): Promise<Response> {
+  const headerTimeout = new AbortController();
+  const timer = setTimeout(
+    () =>
+      headerTimeout.abort(
+        new DOMException(`No response headers within ${HEADER_TIMEOUT_MS}ms`, 'TimeoutError')
+      ),
+    HEADER_TIMEOUT_MS
+  );
+  const signal = callerSignal
+    ? AbortSignal.any([headerTimeout.signal, callerSignal])
+    : headerTimeout.signal;
+  try {
+    return await fetchWithSession(url, { ...init, signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -84,13 +117,16 @@ export async function sendVideoUpstreamRequest(
   let url = resolveVideoUpstreamUrl(upstreamTarget.baseUrl, upstream.url);
   let credentialed = true;
   for (let hop = 0; ; hop++) {
-    const response = await fetchWithSession(url, {
-      method: upstream.method,
-      headers: credentialed ? headers : (extraHeaders ?? {}),
-      body,
-      signal,
-      redirect: 'manual',
-    });
+    const response = await fetchWithHeaderTimeout(
+      url,
+      {
+        method: upstream.method,
+        headers: credentialed ? headers : (extraHeaders ?? {}),
+        body,
+        redirect: 'manual',
+      },
+      signal
+    );
     const location = response.headers.get('location');
     if (
       !REDIRECT_STATUSES.has(response.status) ||
@@ -100,8 +136,36 @@ export async function sendVideoUpstreamRequest(
     ) {
       return response;
     }
+    await response.body?.cancel().catch(() => {});
     url = new URL(location, url).toString();
     credentialed = isTrustedVideoUpstreamUrl(url, upstreamTarget.baseUrl);
+  }
+}
+
+/**
+ * Sends a cancel request for a video job Plexus tracks or has just created. Throws when the
+ * transformer cannot cancel (409) or upstream rejects the cancel (502); the response body is
+ * discarded either way.
+ */
+export async function cancelVideoUpstreamJob(
+  target: VideoJobTarget,
+  ref: VideoJobUpstreamRef
+): Promise<void> {
+  const transformer = VideoGenerationTransformerFactory.getTransformer(target.targetApiType);
+  if (!transformer.buildCancelRequest) {
+    throw new VideoRequestValidationError(
+      `Video job ${ref.upstreamJobId} cannot be cancelled on ${target.targetApiType}`,
+      409
+    );
+  }
+  const response = await fetchVideoUpstream(target, transformer.buildCancelRequest(ref));
+  await response.body?.cancel().catch(() => {});
+  if (!response.ok) {
+    throw new VideoRequestValidationError(
+      `Upstream cancel for ${ref.upstreamJobId} failed with status ${response.status}`,
+      502,
+      'upstream_invalid_response'
+    );
   }
 }
 

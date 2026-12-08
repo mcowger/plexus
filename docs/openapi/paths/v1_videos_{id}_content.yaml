@@ -10,6 +10,15 @@ parameters:
       type: integer
       minimum: 0
       default: 0
+  - name: variant
+    in: query
+    required: false
+    description: Output variant. Only `video` is supported.
+    schema:
+      type: string
+      enum:
+        - video
+      default: video
   - name: Range
     in: header
     required: false
@@ -23,7 +32,8 @@ get:
   description: |
     Streams the upstream output through Plexus. Plexus stores no video bytes.
     A `Range` header is forwarded upstream and the partial response is
-    returned as `206`. Only completed jobs have content.
+    returned as `206`. Only completed jobs have content; any other status
+    returns `404`. Content removed with `DELETE /v1/videos/{id}` returns `410`.
   responses:
     '200':
       description: Full video file.
@@ -41,10 +51,12 @@ get:
             format: binary
     '401':
       $ref: ../components/responses/AuthError.yaml
+    '400':
+      $ref: ../components/responses/BadRequestOpenAI.yaml
     '404':
-      $ref: ../components/responses/NotFoundOpenAI.yaml
-    '409':
-      description: The job has not completed.
+      description: >
+        The job is not `completed`, `index` is past its last output, or the
+        upstream no longer has the content.
       content:
         application/json:
           schema:

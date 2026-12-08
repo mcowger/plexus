@@ -25,9 +25,14 @@ function jobError(job: VideoJobRecord): { code: string | null; message: string }
   return job.error ? { code: job.error.code ?? null, message: job.error.message } : null;
 }
 
+/** Status names that differ from the stored job status in the OpenRouter dialect. */
+const OPENROUTER_STATUS_OVERRIDES: Record<string, string> = {
+  queued: 'pending',
+  expired: 'failed',
+};
+
 function formatOpenRouterJob(job: VideoJobRecord, publicBaseUrl: string): JsonObject {
-  const status =
-    job.status === 'queued' ? 'pending' : job.status === 'expired' ? 'failed' : job.status;
+  const status = OPENROUTER_STATUS_OVERRIDES[job.status] ?? job.status;
   const out: JsonObject = {
     id: job.id,
     polling_url: `${publicBaseUrl}/v1/videos/${job.id}`,
@@ -84,6 +89,7 @@ export function formatVideoJobList(
   publicBaseUrl: string,
   hasMore: boolean
 ): Record<string, unknown> {
+  // Always OpenAI-shaped: VideoList items are documented as the OpenAI job shape.
   const data = jobs.map((job) => formatOpenAiVideo(job, publicBaseUrl));
   return {
     object: 'list',

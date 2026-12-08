@@ -6,8 +6,9 @@ post:
     Creates a video generation job and returns `202` with a job ID before the
     video is ready. A background poller tracks the job. Poll
     `GET /v1/videos/{id}` until `status` is terminal (`completed`, `failed`,
-    `cancelled`, or `expired`), then download the output from
-    `GET /v1/videos/{id}/content`.
+    or `cancelled`), then download the output from
+    `GET /v1/videos/{id}/content`. An expired job is `failed` with
+    `error.code` `expired`.
 
     Two request dialects share this endpoint:
 
@@ -86,9 +87,10 @@ get:
     - Inference — Videos
   summary: List video jobs for the calling API key
   description: |
-    Lists video jobs created with the calling API key, newest first. Each job
-    is returned in its own dialect. Use `after` or `before` with a job `id`
-    from a previous page to move through results.
+    Lists video jobs created with the calling API key, newest first. Every
+    entry uses the OpenAI Video object shape, whatever dialect the job was
+    created with. Use `after` or `before` with a job `id` from a previous page
+    to move through results.
   parameters:
     - name: limit
       in: query

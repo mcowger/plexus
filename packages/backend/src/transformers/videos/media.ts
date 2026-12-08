@@ -1,4 +1,7 @@
+import type { LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
+import { type IncomingMessage, request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 
 import { z } from 'zod';
@@ -15,10 +18,22 @@ import {
 const MAX_VIDEO_INPUT_BYTES = 50 * 1024 * 1024;
 const REMOTE_INPUT_TIMEOUT_MS = 30_000;
 
+/** Host resolver for remote inputs; an object so tests can substitute it. */
+export const videoInputDns = {
+  lookup: (hostname: string): Promise<LookupAddress[]> =>
+    lookup(hostname, { all: true, verbatim: true }),
+};
+
 export interface LoadedVideoInput {
   data: Buffer;
   mimeType: string;
   filename: string;
+}
+
+/** The public address a remote input is connected to. */
+export interface PinnedAddress {
+  address: string;
+  family: number;
 }
 
 const BASE64_DATA_URL = /^data:([^;,]+)(?:;[^;,]+)*;base64,(.*)$/s;
@@ -74,8 +89,8 @@ async function loadUrlInput(
   if (inline) return inline;
 
   const target = parseRemoteUrl(url);
-  await assertPublicHost(target.hostname);
-  return fetchCapped(target, signal);
+  const address = await resolvePublicAddress(target.hostname);
+  return fetchPinnedInput(target, address, signal);
 }
 
 function parseRemoteUrl(url: string): URL {
@@ -94,26 +109,33 @@ function parseRemoteUrl(url: string): URL {
   return target;
 }
 
-async function assertPublicHost(hostname: string): Promise<void> {
+/**
+ * Resolves the host once and returns the address the download connects to. Every resolved
+ * address must be public, and the connection is pinned to the returned one, so a DNS answer
+ * that changes between this check and the request cannot redirect it to an internal host.
+ */
+async function resolvePublicAddress(hostname: string): Promise<PinnedAddress> {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) {
     throw badInput('Video input URL must not point to a private or loopback host');
   }
   if (isIP(host)) {
-    if (isBlockedAddress(host))
+    if (isBlockedAddress(host)) {
       throw badInput('Video input URL must not point to a private or loopback host');
-    return;
+    }
+    return { address: host, family: isIP(host) };
   }
 
-  let addresses: Array<{ address: string }>;
+  let addresses: LookupAddress[];
   try {
-    addresses = await lookup(host, { all: true, verbatim: true });
+    addresses = await videoInputDns.lookup(host);
   } catch {
     throw badInput('Video input URL host could not be resolved');
   }
   if (addresses.some((entry) => isBlockedAddress(entry.address))) {
     throw badInput('Video input URL must not point to a private or loopback host');
   }
+  return addresses[0]!;
 }
 
 function isBlockedAddress(address: string): boolean {
@@ -130,8 +152,8 @@ function isBlockedAddress(address: string): boolean {
     const low = parseInt(mappedHex[2]!, 16);
     return isBlockedIpv4(`${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`);
   }
-  // IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::/96) addresses can embed a private IPv4.
-  // URL and DNS normalization rewrite the dotted form to hex (::7f00:1), so accept both.
+  // IPv4-compatible (::a.b.c.d) addresses can embed a private IPv4. URL and DNS normalization
+  // rewrite the dotted form to hex (::7f00:1), so accept both.
   const compatible = /^::(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
   if (compatible) return isBlockedIpv4(compatible[1]!);
   const compatibleHex = /^::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
@@ -143,15 +165,17 @@ function isBlockedAddress(address: string): boolean {
   return (
     lower === '::' ||
     lower === '::1' ||
-    lower.startsWith('64:ff9b:') ||
+    lower.startsWith('64:ff9b:') || // NAT64 64:ff9b::/96 can embed a private IPv4
+    /^2002:/.test(lower) || // 6to4
+    /^2001:0*:/.test(lower) || // Teredo
     /^f[cd]/.test(lower) || // fc00::/7 unique local
-    /^fe[89ab]/.test(lower) || // fe80::/10 link-local
+    /^fe[89a-f]/.test(lower) || // fe80::/10 link-local and fec0::/10 site-local
     lower.startsWith('ff') // multicast
   );
 }
 
 function isBlockedIpv4(address: string): boolean {
-  const [a, b] = address.split('.').map(Number) as [number, number];
+  const [a, b, c] = address.split('.').map(Number) as [number, number, number];
   return (
     a === 0 ||
     a === 10 ||
@@ -160,28 +184,50 @@ function isBlockedIpv4(address: string): boolean {
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
+    (a === 192 && b === 0 && c === 0) || // IETF protocol assignments
+    (a === 198 && (b === 18 || b === 19)) || // benchmarking
     a >= 224 // multicast and reserved
   );
 }
 
-async function fetchCapped(
+/**
+ * Downloads `url` over a connection to `address`, the address that passed the public check.
+ * The hostname is used only for the Host header and TLS server name, so DNS is never consulted
+ * again. Exported for tests; callers go through `loadVideoInput`.
+ */
+export async function fetchPinnedInput(
   url: URL,
+  address: PinnedAddress,
   signal?: AbortSignal
 ): Promise<{ data: Buffer; mimeType: string }> {
   signal?.throwIfAborted();
-  const timeout = AbortSignal.timeout(REMOTE_INPUT_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(REMOTE_INPUT_TIMEOUT_MS);
+  const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  const options = {
+    host: address.address,
+    port: url.port || undefined,
+    path: `${url.pathname}${url.search}`,
+    method: 'GET',
+    headers: { Accept: 'image/*, video/*, audio/*', Host: url.host },
+    servername: isIP(hostname) ? undefined : hostname,
+    signal: requestSignal,
+  };
   try {
-    const response = await fetch(url, {
-      redirect: 'error',
-      headers: { Accept: 'image/*, video/*, audio/*' },
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
+      const req =
+        url.protocol === 'https:' ? httpsRequest(options, resolve) : httpRequest(options, resolve);
+      req.on('error', reject);
+      req.end();
     });
-    if (!response.ok) throw badInput(`Video input URL returned HTTP ${response.status}`);
+    const status = response.statusCode ?? 0;
+    if (status < 200 || status >= 300) {
+      response.resume();
+      throw badInput(`Video input URL returned HTTP ${status}`);
+    }
     const data = await readCapped(response);
-    const mimeType =
-      response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() ||
-      'application/octet-stream';
-    return { data, mimeType };
+    const contentType = response.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase();
+    return { data, mimeType: contentType || 'application/octet-stream' };
   } catch (error) {
     if (error instanceof VideoRequestValidationError) throw error;
     signal?.throwIfAborted();
@@ -189,24 +235,19 @@ async function fetchCapped(
   }
 }
 
-async function readCapped(response: Response): Promise<Buffer> {
-  const declared = Number(response.headers.get('content-length'));
-  if (declared > MAX_VIDEO_INPUT_BYTES) throw inputTooLarge();
+async function readCapped(response: IncomingMessage): Promise<Buffer> {
+  const declared = Number(response.headers['content-length']);
+  if (declared > MAX_VIDEO_INPUT_BYTES) {
+    response.resume();
+    throw inputTooLarge();
+  }
 
-  const reader = response.body?.getReader();
-  if (!reader) return Buffer.alloc(0);
-
-  const chunks: Uint8Array[] = [];
+  const chunks: Buffer[] = [];
   let total = 0;
-  let chunk = await reader.read();
-  while (!chunk.done) {
-    total += chunk.value.byteLength;
-    if (total > MAX_VIDEO_INPUT_BYTES) {
-      await reader.cancel();
-      throw inputTooLarge();
-    }
-    chunks.push(chunk.value);
-    chunk = await reader.read();
+  for await (const chunk of response as AsyncIterable<Buffer>) {
+    total += chunk.length;
+    if (total > MAX_VIDEO_INPUT_BYTES) throw inputTooLarge();
+    chunks.push(chunk);
   }
   return Buffer.concat(chunks, total);
 }

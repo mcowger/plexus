@@ -42,21 +42,20 @@ properties:
     type: [integer, 'null']
     description: 'Content expiry, Unix seconds.'
   seconds:
-    type: string
+    type: [string, 'null']
     description: Clip length in seconds, as a string.
   size:
-    type: string
+    type: [string, 'null']
     description: 'Frame size `WIDTHxHEIGHT`.'
   prompt:
     type: [string, 'null']
   error:
     type: [object, 'null']
     required:
-      - code
       - message
     properties:
       code:
-        type: string
+        type: [string, 'null']
       message:
         type: string
   content_url:

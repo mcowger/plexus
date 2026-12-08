@@ -12,7 +12,7 @@ const sizePattern = /^\d+x\d+$/;
 
 export const openAiVideoSchema = z.strictObject({
   model: z.string().min(1),
-  prompt: z.string().min(1).optional(),
+  prompt: z.string().min(1),
   /** Sora sends a string; JSON clients may also send a number. */
   seconds: z.union([z.string().regex(/^[1-9]\d*$/), z.int().positive()]).optional(),
   size: z.string().regex(sizePattern).optional(),

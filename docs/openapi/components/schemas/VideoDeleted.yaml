@@ -1,0 +1,16 @@
+type: object
+description: Returned by `DELETE /v1/videos/{id}` after a completed job's content is deleted. Only the job ID is returned.
+required:
+  - id
+  - object
+  - deleted
+properties:
+  id:
+    type: string
+    description: 'Plexus job ID, `video_<uuid>`.'
+  object:
+    type: string
+    const: video.deleted
+  deleted:
+    type: boolean
+    const: true

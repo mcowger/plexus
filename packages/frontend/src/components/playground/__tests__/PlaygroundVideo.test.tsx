@@ -197,7 +197,8 @@ describe('PlaygroundVideo', () => {
     expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/content'))).toBe(false);
   });
 
-  it('cancels the running job upstream and warns when the target cannot cancel', async () => {
+  it('keeps polling after a cancel is rejected and re-enables Cancel with a warning', async () => {
+    let polls = 0;
     fetchSpy.mockImplementation(
       asFetch(async (_url: string, init?: RequestInit) => {
         if (init?.method === 'POST') return jsonResponse({ id: 'video_4', status: 'pending' }, 202);
@@ -207,6 +208,7 @@ describe('PlaygroundVideo', () => {
             409
           );
         }
+        polls += 1;
         return jsonResponse({ id: 'video_4', status: 'in_progress' });
       })
     );
@@ -217,10 +219,111 @@ describe('PlaygroundVideo', () => {
       buttonNamed('Cancel')!.click();
     });
     await until(() => container.textContent?.includes('keeps running upstream') ?? false);
+    const pollsAtWarning = polls;
+    await until(() => polls > pollsAtWarning);
 
     const deleteCall = fetchSpy.mock.calls.find(([, init]) => init?.method === 'DELETE');
     expect(String(deleteCall?.[0])).toBe('/v1/videos/video_4');
+    expect(buttonNamed('Cancel')?.disabled).toBe(false);
+    expect(container.textContent).not.toContain('Cancel requested');
+  });
+
+  it('cancels upstream, keeps polling until the job is terminal and shows Cancel requested meanwhile', async () => {
+    let released = false;
+    let pollsAfterDelete = 0;
+    let cancelling = false;
+    fetchSpy.mockImplementation(
+      asFetch(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return jsonResponse({ id: 'video_6', status: 'pending' }, 202);
+        if (init?.method === 'DELETE') {
+          cancelling = true;
+          return jsonResponse({ id: 'video_6', status: 'in_progress' }, 202);
+        }
+        if (cancelling) pollsAfterDelete += 1;
+        return jsonResponse(
+          cancelling && released
+            ? { id: 'video_6', status: 'cancelled' }
+            : { id: 'video_6', status: 'in_progress' }
+        );
+      })
+    );
+
+    await generate('a fox');
+    await until(() => buttonNamed('Cancel') !== undefined);
+    await act(async () => {
+      buttonNamed('Cancel')!.click();
+    });
+    await until(() => container.textContent?.includes('Cancel requested') ?? false);
+    await until(() => pollsAfterDelete >= 2);
+    expect(buttonNamed('Cancel')?.disabled).toBe(true);
+
+    released = true;
+    await until(() => container.textContent?.includes('Cancelled') ?? false);
+
     expect(buttonNamed('Cancel')).toBeUndefined();
+    expect(buttonNamed('Generate')?.disabled).toBe(false);
+  });
+
+  it('retries a transient poll failure with backoff and then completes', async () => {
+    let polls = 0;
+    fetchSpy.mockImplementation(
+      asFetch(async (url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return jsonResponse({ id: 'video_7', status: 'pending' }, 202);
+        if (url === '/v1/videos/video_7') {
+          polls += 1;
+          if (polls === 1) return jsonResponse({ error: { message: 'upstream blip' } }, 503);
+          return jsonResponse({ id: 'video_7', status: 'failed', error: { message: 'boom' } });
+        }
+        return jsonResponse({ error: { message: `unexpected ${url}` } }, 500);
+      })
+    );
+
+    await generate('a fox');
+    await until(() => container.textContent?.includes('boom') ?? false);
+
+    expect(polls).toBe(2);
+    expect(container.textContent).not.toContain('Lost track of job');
+    expect(container.textContent).not.toContain('upstream blip');
+  });
+
+  it('marks the card Lost track of job after repeated poll failures and stops polling', async () => {
+    let polls = 0;
+    fetchSpy.mockImplementation(
+      asFetch(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return jsonResponse({ id: 'video_8', status: 'pending' }, 202);
+        polls += 1;
+        return jsonResponse({ error: { message: 'gateway unavailable' } }, 503);
+      })
+    );
+
+    await generate('a fox');
+    await until(() => container.textContent?.includes('Lost track of job') ?? false);
+
+    expect(polls).toBe(5);
+    expect(container.textContent).toContain('gateway unavailable');
+    expect(buttonNamed('Cancel')).toBeUndefined();
+    expect(buttonNamed('Generate')?.disabled).toBe(false);
+  });
+
+  it('cancels the active job with a keepalive DELETE when the component unmounts', async () => {
+    fetchSpy.mockImplementation(
+      asFetch(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return jsonResponse({ id: 'video_5', status: 'pending' }, 202);
+        if (init?.method === 'DELETE') return jsonResponse({ id: 'video_5', status: 'cancelled' });
+        return jsonResponse({ id: 'video_5', status: 'in_progress' });
+      })
+    );
+
+    await generate('a fox');
+    await until(() => buttonNamed('Cancel') !== undefined);
+    act(() => root.unmount());
+
+    const deleteCall = fetchSpy.mock.calls.find(([, init]) => init?.method === 'DELETE');
+    expect(String(deleteCall?.[0])).toBe('/v1/videos/video_5');
+    expect((deleteCall?.[1] as RequestInit).keepalive).toBe(true);
+    expect((deleteCall?.[1]?.headers as Record<string, string>).Authorization).toBe(
+      'Bearer sk-secret'
+    );
   });
 
   it('shows the gateway error when the create request is rejected', async () => {

@@ -24,11 +24,13 @@ get:
               pollIntervalSeconds:
                 type: integer
                 minimum: 2
+                maximum: 600
                 default: 10
                 description: Seconds between background polls of non-terminal video jobs.
               maxJobMinutes:
                 type: integer
                 minimum: 5
+                maximum: 1440
                 default: 60
                 description: Minutes after creation before a non-terminal job is expired.
             required:
@@ -42,6 +44,8 @@ get:
                 maxJobMinutes: 60
     '401':
       description: Authentication required or invalid credentials.
+    '403':
+      description: Limited principals are rejected; this endpoint is admin-only.
   operationId: getV0ManagementConfigVideo
 patch:
   tags:
@@ -55,8 +59,8 @@ patch:
 
     ## Validation rules
 
-    - `pollIntervalSeconds` — Integer, minimum 2
-    - `maxJobMinutes` — Integer, minimum 5
+    - `pollIntervalSeconds` — Integer, 2 to 600
+    - `maxJobMinutes` — Integer, 5 to 1440
 
     **Admin only** — limited principals receive 403.
   security:
@@ -71,10 +75,12 @@ patch:
             pollIntervalSeconds:
               type: integer
               minimum: 2
+              maximum: 600
               description: Seconds between background polls of non-terminal video jobs.
             maxJobMinutes:
               type: integer
               minimum: 5
+              maximum: 1440
               description: Minutes after creation before a non-terminal job is expired.
         examples:
           faster_polling:
@@ -104,4 +110,6 @@ patch:
       description: Invalid request body or validation failed.
     '401':
       description: Authentication required or invalid credentials.
+    '403':
+      description: Limited principals are rejected; this endpoint is admin-only.
   operationId: patchV0ManagementConfigVideo

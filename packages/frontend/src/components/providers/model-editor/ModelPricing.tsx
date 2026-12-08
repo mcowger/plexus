@@ -11,6 +11,17 @@ interface Props {
   updateModelConfig: (modelId: string, updates: any) => void;
 }
 
+const audioOptionValue = (audio: boolean | undefined) => {
+  if (audio === undefined) return 'any';
+  if (audio) return 'yes';
+  return 'no';
+};
+
+const audioFromOption = (value: string) => {
+  if (value === 'any') return undefined;
+  return value === 'yes';
+};
+
 interface PerSecondRate {
   resolution?: string;
   audio?: boolean;
@@ -66,7 +77,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
             else if (newSource === 'per_second')
               newPricing = {
                 source: 'per_second',
-                amount: mCfg.pricing?.amount || 0,
+                amount: mCfg.pricing?.source === 'per_second' ? mCfg.pricing.amount || 0 : 0,
                 rates: mCfg.pricing?.rates || [],
               };
             updateModelConfig(modelId, { pricing: newPricing });
@@ -352,10 +363,10 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
                 <select
                   aria-label="Audio"
                   className={FIELD_CLS}
-                  value={rate.audio === undefined ? 'any' : rate.audio ? 'yes' : 'no'}
+                  value={audioOptionValue(rate.audio)}
                   onChange={(e) =>
                     updateRate(index, {
-                      audio: e.target.value === 'any' ? undefined : e.target.value === 'yes',
+                      audio: audioFromOption(e.target.value),
                     })
                   }
                 >
@@ -389,7 +400,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
             <button
               type="button"
               className="font-body text-primary flex w-fit items-center gap-1 text-[11px]"
-              onClick={() => setRates([...rates, { amount: 0 }])}
+              onClick={() => setRates([...rates, { amount: mCfg.pricing?.amount || 0 }])}
             >
               <Plus size={12} /> Add rate
             </button>

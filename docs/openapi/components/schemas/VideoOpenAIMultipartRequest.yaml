@@ -16,10 +16,13 @@ properties:
     type: string
   seconds:
     type: string
+    pattern: '^[1-9]\d*$'
   duration_seconds:
     type: string
+    pattern: '^[1-9]\d*$'
   duration:
     type: string
+    pattern: '^[1-9]\d*$'
   size:
     type: string
   ratio:
@@ -28,6 +31,22 @@ properties:
     type: string
   resolution:
     type: string
+  aspect_ratio:
+    type: string
+    description: Aspect ratio such as `16:9`. Used with `resolution` to derive `size`.
+  generate_audio:
+    type: string
+    enum:
+      - 'true'
+      - 'false'
+    description: Whether to generate audio, sent as the string `true` or `false`.
+  seed:
+    type: string
+    pattern: '^-?\d+$'
+    description: Integer seed.
+  user:
+    type: string
+    description: End-user identifier.
   mode:
     type: string
     enum:

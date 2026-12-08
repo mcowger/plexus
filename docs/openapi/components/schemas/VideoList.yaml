@@ -1,5 +1,5 @@
 type: object
-description: Page of video jobs for the calling API key, newest first.
+description: Page of video jobs for the calling API key, newest first. Every entry uses the OpenAI Video object shape, whatever dialect the job was created with.
 required:
   - object
   - data
@@ -10,9 +10,7 @@ properties:
   data:
     type: array
     items:
-      oneOf:
-        - $ref: VideoOpenRouterJob.yaml
-        - $ref: VideoOpenAIJob.yaml
+      $ref: VideoOpenAIJob.yaml
   has_more:
     type: boolean
   first_id:

@@ -1325,18 +1325,18 @@ JSON bodies are validated against both strict schemas, and unknown keys are reje
 
 Responses use the job's dialect:
 
-- OpenRouter: create returns `202` with `{ id, polling_url, status }`. Get adds `unsigned_urls`, `usage.cost`, `error`, and `expires_at` as they become available.
+- OpenRouter: create returns `202` with `{ id, polling_url, status }`. Get adds `unsigned_urls`, `usage.cost`, `error` (`{ code, message }`, `code` may be `null`), and `expires_at` (Unix seconds, integer) as they become available.
 - OpenAI: an OpenAI Video object (`object: "video"`) with `status`, `progress`, `seconds`, `size`, `error`, and Wokey extras (`content_url`, `price_usd`, `duration_seconds`, `ratio`, `video_resolution`).
 
 `polling_url`, `unsigned_urls`, and `content_url` are absolute Plexus URLs. Status `queued` is shown as `pending` in the OpenRouter dialect.
 
-Other endpoints: `GET /v1/videos` lists the calling key's jobs (`limit`, `after`, `before`). `GET /v1/videos/{id}` returns one job. `GET /v1/videos/{id}/content` streams the output and forwards `Range`. `DELETE /v1/videos/{id}` cancels a non-terminal job where the upstream supports it, or deletes completed output where supported. `GET /v1/videos/models` lists video aliases and their capabilities.
+Other endpoints: `GET /v1/videos` lists the calling key's jobs (`limit`, `after`, `before`) in the OpenAI Video object shape, whatever dialect each job was created with. `GET /v1/videos/{id}` returns one job. `GET /v1/videos/{id}/content` streams the output, forwards `Range`, and accepts `index` and `variant` (`video`). Non-completed jobs return `404`; content removed by `DELETE` returns `410`. `DELETE /v1/videos/{id}` cancels a running job when the upstream supports it (Wokey only; other running jobs return `409`), and deletes a completed job's output when the upstream supports deletion. A completed job whose content is already deleted returns `video.deleted` again. Failed, cancelled, and expired jobs return `409`. An upstream cancel or delete failure returns `502`. `GET /v1/videos/models` lists video aliases and their capabilities.
 
 ### Lifecycle
 
 1. **Submit.** Plexus selects a target through the same routing as images, including key access, provider `only`/`ignore`/`order`, quota, and cooldown checks. It makes exactly one upstream create request.
 2. **Poll in the background.** A single poller reads non-terminal jobs from the database and queries upstream. Client `GET` requests only read stored state. The poller respects the upstream `nextPollAt` hint. Transient errors back off. An upstream 404 marks the job `failed`.
-3. **Expire.** A job older than `maxJobMinutes` is marked `expired`. In the OpenAI dialect this appears as `failed` with error code `expired`.
+3. **Expire.** A job older than `maxJobMinutes` is marked expired internally. Clients never see `expired` as a status: the job is returned as `failed` with `error.code` set to `expired` in both dialects.
 4. **Finalize.** On a terminal state, cost is computed from the `per_second` pricing (see [Per-Second Pricing](#per-second-pricing)). A provider-reported cost replaces the estimate. Usage and quota are recorded.
 5. **Content.** Output is streamed from upstream on each request. Plexus stores nothing. An upstream `410` returns `410`.
 
@@ -1344,10 +1344,10 @@ There is no failover after submit. A create error is returned to the client, and
 
 ### Video Settings
 
-| Setting               | Type    | Default | Range | Meaning                                                              |
-| --------------------- | ------- | ------- | ----- | -------------------------------------------------------------------- |
-| `pollIntervalSeconds` | integer | 10      | ≥ 2   | Seconds between background polls of non-terminal jobs                |
-| `maxJobMinutes`       | integer | 60      | ≥ 5   | Minutes after creation before a non-terminal job is marked `expired` |
+| Setting               | Type    | Default | Range     | Meaning                                                            |
+| --------------------- | ------- | ------- | --------- | ------------------------------------------------------------------ |
+| `pollIntervalSeconds` | integer | 10      | 2 to 600  | Seconds between background polls of non-terminal jobs              |
+| `maxJobMinutes`       | integer | 60      | 5 to 1440 | Minutes after creation before a non-terminal job is marked expired |
 
 ### Management API
 

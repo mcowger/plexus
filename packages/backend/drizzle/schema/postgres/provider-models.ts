@@ -20,6 +20,7 @@ export const modelTypeEnum = pgEnum('model_type', [
   'image',
   'responses',
   'decisions',
+  'video',
 ]);
 
 export const providerModels = pgTable(

@@ -32,7 +32,11 @@ type GeneratedVideo = {
   cost?: number;
   error?: string;
   src?: string;
+  cancelRequested?: boolean;
+  lostTrack?: boolean;
 };
+
+type ActiveJob = { id: string; authorization: string };
 
 const TERMINAL_STATUSES: Record<VideoJobStatus, boolean> = {
   pending: false,
@@ -53,6 +57,9 @@ const STATUS_LABELS: Record<VideoJobStatus, string> = {
 };
 
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
+
+/** Polls that fail in a row before tracking of a job is given up. */
+const MAX_CONSECUTIVE_POLL_FAILURES = 5;
 
 const DEFAULT_OPTION = { value: '', label: 'Default' };
 
@@ -103,6 +110,12 @@ const readJob = async (response: Response): Promise<VideoJobResponse> =>
 const errorMessage = (payload: VideoJobResponse, status: number) =>
   payload.error?.message || `Request failed (${status})`;
 
+const cardStatusLabel = (video: GeneratedVideo) => {
+  if (video.lostTrack) return 'Lost track of job';
+  if (video.cancelRequested && !TERMINAL_STATUSES[video.status]) return 'Cancel requested';
+  return STATUS_LABELS[video.status];
+};
+
 export const PlaygroundVideo = memo(
   ({
     selectedKey,
@@ -116,15 +129,27 @@ export const PlaygroundVideo = memo(
     const [resolution, setResolution] = useState('');
     const [audio, setAudio] = useState('');
     const [generating, setGenerating] = useState(false);
+    const [cancelRequested, setCancelRequested] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [videos, setVideos] = useState<GeneratedVideo[]>([]);
     const abortRef = useRef<AbortController | null>(null);
-    const activeJobRef = useRef<string | null>(null);
+    const activeJobRef = useRef<ActiveJob | null>(null);
     const objectUrlsRef = useRef<string[]>([]);
 
+    // The parent remounts this component when the key or model changes. A job still running at
+    // that point would be billed with no way to see or cancel it, so it is cancelled best-effort.
     useEffect(
       () => () => {
         abortRef.current?.abort();
+        abortRef.current = null;
+        const job = activeJobRef.current;
+        if (job) {
+          fetch(`/v1/videos/${encodeURIComponent(job.id)}`, {
+            method: 'DELETE',
+            headers: { Authorization: job.authorization },
+            keepalive: true,
+          }).catch(() => {});
+        }
         for (const url of objectUrlsRef.current) URL.revokeObjectURL(url);
       },
       []
@@ -157,6 +182,7 @@ export const PlaygroundVideo = memo(
       abortRef.current = controller;
       const clientRequestId = generateUUID();
       setGenerating(true);
+      setCancelRequested(false);
       setError(null);
       onRoutingPending(clientRequestId);
 
@@ -184,27 +210,41 @@ export const PlaygroundVideo = memo(
         }
 
         const id = created.id;
-        activeJobRef.current = id;
+        activeJobRef.current = { id, authorization: authHeaders.Authorization };
         let status = created.status ?? 'pending';
         setVideos((current) => [
           { id, prompt: trimmed, model: selectedModel, status, cost: created.usage?.cost },
           ...current,
         ]);
 
+        let consecutiveFailures = 0;
         while (!TERMINAL_STATUSES[status]) {
-          await wait(pollIntervalMs, controller.signal);
-          const poll = await fetch(`/v1/videos/${encodeURIComponent(id)}`, {
-            headers: authHeaders,
-            signal: controller.signal,
-          });
-          const job = await readJob(poll);
-          if (!poll.ok) throw new Error(errorMessage(job, poll.status));
-          status = job.status ?? status;
-          updateVideo(id, {
-            status,
-            cost: job.usage?.cost,
-            error: job.error?.message ?? undefined,
-          });
+          await wait(pollIntervalMs * 2 ** consecutiveFailures, controller.signal);
+          try {
+            const poll = await fetch(`/v1/videos/${encodeURIComponent(id)}`, {
+              headers: authHeaders,
+              signal: controller.signal,
+            });
+            const job = await readJob(poll);
+            if (!poll.ok) throw new Error(errorMessage(job, poll.status));
+            consecutiveFailures = 0;
+            status = job.status ?? status;
+            updateVideo(id, {
+              status,
+              cost: job.usage?.cost,
+              error: job.error?.message ?? undefined,
+            });
+          } catch (pollErr) {
+            if (controller.signal.aborted) throw pollErr;
+            consecutiveFailures += 1;
+            if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+              updateVideo(id, {
+                lostTrack: true,
+                error: pollErr instanceof Error ? pollErr.message : 'Polling the job failed',
+              });
+              return;
+            }
+          }
         }
 
         if (status === 'completed') await loadContent(id, controller.signal);
@@ -220,24 +260,40 @@ export const PlaygroundVideo = memo(
       }
     };
 
+    /**
+     * Asks the backend to cancel the job, but keeps polling: the upstream cancel may not be
+     * terminal yet, and the poller is what finalizes the job.
+     */
     const cancel = async () => {
-      const id = activeJobRef.current;
-      abortRef.current?.abort();
-      if (!id) return;
+      const job = activeJobRef.current;
+      if (!job) {
+        // The create request is still in flight, so there is no job to cancel yet.
+        abortRef.current?.abort();
+        return;
+      }
+
+      setCancelRequested(true);
+      updateVideo(job.id, { cancelRequested: true });
+      const withdrawCancel = () => {
+        setCancelRequested(false);
+        updateVideo(job.id, { cancelRequested: false });
+      };
       try {
-        const response = await fetch(`/v1/videos/${encodeURIComponent(id)}`, {
+        const response = await fetch(`/v1/videos/${encodeURIComponent(job.id)}`, {
           method: 'DELETE',
-          headers: authHeaders,
+          headers: { Authorization: job.authorization },
         });
-        const job = await readJob(response);
+        const body = await readJob(response);
         if (!response.ok) {
+          withdrawCancel();
           setError(
-            `${errorMessage(job, response.status)}. The job keeps running upstream and may still be billed.`
+            `${errorMessage(body, response.status)}. The job keeps running upstream and may still be billed.`
           );
           return;
         }
-        if (job.status) updateVideo(id, { status: job.status });
+        if (body.status) updateVideo(job.id, { status: body.status });
       } catch (err) {
+        withdrawCancel();
         setError(err instanceof Error ? err.message : 'Cancelling the video failed');
       }
     };
@@ -322,7 +378,12 @@ export const PlaygroundVideo = memo(
               Generate
             </Button>
             {generating && (
-              <Button size="sm" variant="secondary" onClick={() => void cancel()}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void cancel()}
+                disabled={cancelRequested}
+              >
                 Cancel
               </Button>
             )}
@@ -357,7 +418,7 @@ export const PlaygroundVideo = memo(
                 ) : (
                   <div className="bg-bg-card-2 text-text-muted flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-lg text-xs">
                     <Film className="h-6 w-6" />
-                    <span>{STATUS_LABELS[video.status]}</span>
+                    <span>{cardStatusLabel(video)}</span>
                     {video.error && <span className="text-danger px-3">{video.error}</span>}
                   </div>
                 )}
@@ -367,7 +428,7 @@ export const PlaygroundVideo = memo(
                       {video.prompt}
                     </div>
                     <div className="text-text-muted truncate font-mono text-[10px]">
-                      {video.model} · {STATUS_LABELS[video.status]}
+                      {video.model} · {cardStatusLabel(video)}
                       {video.cost !== undefined && ` · $${video.cost.toFixed(4)}`}
                     </div>
                   </div>

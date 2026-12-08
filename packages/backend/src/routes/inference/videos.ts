@@ -13,7 +13,7 @@ import type { QuotaEnforcer } from '../../services/quota/quota-enforcer';
 import { attachQuotaContext, checkQuotaMiddleware } from '../../services/quota/quota-middleware';
 import { finalizeVideoJob } from '../../services/videos/video-job-finalize';
 import type { VideoJobStorageService } from '../../services/videos/video-job-storage';
-import { fetchVideoUpstream } from '../../services/videos/video-upstream';
+import { cancelVideoUpstreamJob, fetchVideoUpstream } from '../../services/videos/video-upstream';
 import {
   formatVideoDeleted,
   formatVideoJob,
@@ -137,6 +137,60 @@ function parseLimit(raw: unknown): number {
 /** Headers copied from the upstream content response onto the client reply. */
 const CONTENT_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges'];
 
+/**
+ * Debug-log view of a create request. Multipart uploads hold file buffers, so only file
+ * metadata is captured for them.
+ */
+function debugBodyOf(input: VideoIngressInput): unknown {
+  if (input.kind === 'json') return input.body;
+  return {
+    ...input.fields,
+    files: input.files.map((file) => ({
+      fieldname: file.fieldname,
+      filename: file.filename,
+      mimeType: file.mimeType,
+      bytes: file.data.byteLength,
+    })),
+  };
+}
+
+/**
+ * Stores a job whose upstream create already succeeded. The insert is retried once; if it still
+ * fails, the job is cancelled upstream on a best-effort basis and a 500 naming the upstream job
+ * id is thrown, so the client does not retry into a second paid generation.
+ */
+async function persistCreatedJob(videoJobs: VideoJobStorageService, job: VideoJobRecord) {
+  try {
+    await videoJobs.insert(job);
+    return;
+  } catch (firstError) {
+    logger.warn(`Video job ${job.id} insert failed; retrying once`, firstError);
+  }
+  try {
+    await videoJobs.insert(job);
+  } catch (retryError) {
+    logger.error(
+      `Video job ${job.id} was created upstream as ${job.upstreamJobId} but could not be stored`,
+      retryError
+    );
+    let cancelled = true;
+    try {
+      await cancelVideoUpstreamJob(jobTarget(job), upstreamRef(job));
+    } catch (cancelError) {
+      cancelled = false;
+      logger.error(`Upstream cancel of orphaned video ${job.upstreamJobId} failed`, cancelError);
+    }
+    const outcome = cancelled
+      ? 'it was cancelled upstream'
+      : 'it could not be cancelled and must be cancelled manually';
+    throw new VideoRequestValidationError(
+      `Video job was created upstream as ${job.upstreamJobId} but could not be saved; ${outcome}`,
+      500,
+      'api_error'
+    );
+  }
+}
+
 export async function registerVideosRoute(
   fastify: FastifyInstance,
   dispatcher: Dispatcher,
@@ -175,12 +229,6 @@ export async function registerVideosRoute(
     usageStorage.emitStartedAsync(usageRecord);
 
     try {
-      DebugManager.getInstance().startLog(
-        requestId,
-        request.body,
-        sanitizeHeaders(request.headers)
-      );
-
       let input: VideoIngressInput;
       if (request.headers['content-type']?.includes('multipart/form-data')) {
         const upload = await collectMultipartUpload(request);
@@ -194,6 +242,11 @@ export async function registerVideosRoute(
       }
 
       let unified = parseVideoCreateRequest(input);
+      DebugManager.getInstance().startLog(
+        requestId,
+        debugBodyOf(input),
+        sanitizeHeaders(request.headers)
+      );
       usageRecord.incomingModelAlias = unified.model;
       usageRecord.incomingApiType = unified.incomingApiType;
       usageStorage.emitUpdatedAsync({
@@ -273,22 +326,28 @@ export async function registerVideosRoute(
         pollFailures: 0,
         contentDeletedAt: null,
       };
-      await videoJobs.insert(job);
-      if (isTerminal) {
-        await finalizeVideoJob({ videoJobs, usageStorage, quotaEnforcer }, job, update);
-      } else {
-        await usageStorage.saveRequest(job.usageSnapshot as UsageRecord);
+      await persistCreatedJob(videoJobs, job);
+
+      // The job exists upstream and in storage from here on. Follow-up failures are logged and
+      // the poller reconciles the job, so the client still gets its 202.
+      let stored: VideoJobRecord | null | undefined;
+      try {
+        if (isTerminal) {
+          await finalizeVideoJob({ videoJobs, usageStorage, quotaEnforcer }, job, update);
+        } else {
+          await usageStorage.saveRequest(job.usageSnapshot as UsageRecord);
+        }
+        usageStorage.emitUpdatedAsync({
+          requestId,
+          provider: result.provider,
+          selectedModelName: result.targetModel,
+          canonicalModelName: result.canonicalModel,
+        });
+        stored = await videoJobs.get(jobId);
+      } catch (postError) {
+        logger.error(`Video job ${jobId} is stored; post-insert step failed`, postError);
       }
-
-      usageStorage.emitUpdatedAsync({
-        requestId,
-        provider: result.provider,
-        selectedModelName: result.targetModel,
-        canonicalModelName: result.canonicalModel,
-      });
       DebugManager.getInstance().flush(requestId);
-
-      const stored = await videoJobs.get(jobId);
       return reply.code(202).send(formatVideoJob(stored ?? job, getRequestBaseUrl(request)));
     } catch (e: unknown) {
       if (signal.aborted) {
@@ -369,6 +428,8 @@ export async function registerVideosRoute(
    */
   fastify.delete<JobParams>('/v1/videos/:id', async (request, reply) => {
     const { apiKey } = authOf(request);
+    const abort = new AbortController();
+    const disconnect = wireEarlyDisconnectDetection(request, abort, request.id);
     try {
       const job = await loadOwnedJob(videoJobs, request.params.id, apiKey);
       const transformer = VideoGenerationTransformerFactory.getTransformer(job.targetApiType);
@@ -383,9 +444,13 @@ export async function registerVideosRoute(
         }
         const cancel = await fetchVideoUpstream(
           jobTarget(job),
-          transformer.buildCancelRequest(ref)
+          transformer.buildCancelRequest(ref),
+          { signal: abort.signal }
         );
-        if (!cancel.ok) throw upstreamFailure('cancel', job.id, cancel.status);
+        if (!cancel.ok) {
+          await cancel.body?.cancel().catch(() => {});
+          throw upstreamFailure('cancel', job.id, cancel.status);
+        }
         const cancelUpdate = transformer.parseStatusResponse(await cancel.json());
         if (isTerminalVideoStatus(cancelUpdate.status)) {
           await finalizeVideoJob({ videoJobs, usageStorage, quotaEnforcer }, job, cancelUpdate);
@@ -394,21 +459,33 @@ export async function registerVideosRoute(
         return formatVideoJob(current ?? job, getRequestBaseUrl(request));
       }
 
-      if (job.status !== 'completed' || job.contentDeletedAt !== null) {
+      if (job.status === 'completed' && job.contentDeletedAt !== null) {
         return formatVideoDeleted(job);
+      }
+      if (job.status !== 'completed') {
+        throw new VideoRequestValidationError(
+          `Video ${job.id} is ${job.status}; nothing to delete`,
+          409
+        );
       }
 
       if (transformer.buildDeleteRequest) {
         const remove = await fetchVideoUpstream(
           jobTarget(job),
-          transformer.buildDeleteRequest(ref)
+          transformer.buildDeleteRequest(ref),
+          { signal: abort.signal }
         );
-        if (!remove.ok) throw upstreamFailure('delete', job.id, remove.status);
+        if (!remove.ok) {
+          await remove.body?.cancel().catch(() => {});
+          throw upstreamFailure('delete', job.id, remove.status);
+        }
       }
       await videoJobs.update(job.id, { contentDeletedAt: Date.now() });
       return formatVideoDeleted(job);
     } catch (e: unknown) {
       return sendError(reply, e);
+    } finally {
+      disconnect.cleanup();
     }
   });
 
@@ -420,6 +497,9 @@ export async function registerVideosRoute(
     '/v1/videos/:id/content',
     async (request, reply) => {
       const { apiKey } = authOf(request);
+      const abort = new AbortController();
+      const disconnect = wireEarlyDisconnectDetection(request, abort, request.id);
+      reply.raw.once('close', disconnect.cleanup);
       try {
         const job = await loadOwnedJob(videoJobs, request.params.id, apiKey);
         if (job.status !== 'completed') {
@@ -444,16 +524,20 @@ export async function registerVideosRoute(
         const upstream = await fetchVideoUpstream(
           jobTarget(job),
           transformer.buildContentRequest(upstreamRef(job), index),
-          { headers: typeof range === 'string' ? { range } : undefined }
+          {
+            headers: typeof range === 'string' ? { range } : undefined,
+            signal: abort.signal,
+          }
         );
 
-        if (upstream.status === 404 || upstream.status === 410) {
-          throw new VideoRequestValidationError(
-            `Content for ${job.id} is unavailable upstream`,
-            upstream.status
-          );
-        }
         if (!upstream.ok || !upstream.body) {
+          await upstream.body?.cancel().catch(() => {});
+          if (upstream.status === 404 || upstream.status === 410) {
+            throw new VideoRequestValidationError(
+              `Content for ${job.id} is unavailable upstream`,
+              upstream.status
+            );
+          }
           throw new VideoRequestValidationError(
             `Upstream content request failed with status ${upstream.status}`,
             502,

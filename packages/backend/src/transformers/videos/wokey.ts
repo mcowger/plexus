@@ -12,6 +12,7 @@ import {
   VideoRequestValidationError,
   type VideoUpstreamRequest,
 } from '../../types/video';
+import { logger } from '../../utils/logger';
 import {
   identityJobStatus,
   loadVideoInput,
@@ -22,6 +23,16 @@ import {
 } from './media';
 
 const TARGET = 'Wokey video';
+
+/** Wokey takes at most 50 media inputs totalling 100 MB per request. */
+const MAX_WOKEY_INPUTS = 50;
+const MAX_WOKEY_INPUT_TOTAL_BYTES = 100 * 1024 * 1024;
+
+function inputBudgetExceeded(): VideoRequestValidationError {
+  return new VideoRequestValidationError(
+    `Wokey video inputs exceed the ${MAX_WOKEY_INPUT_TOTAL_BYTES} byte total limit`
+  );
+}
 
 const jobSchema = z.object({
   id: z.string().min(1),
@@ -47,10 +58,10 @@ function toJobUpdate(job: JobResponse): UnifiedVideoJobUpdate {
 function parseCost(value: number | string | null | undefined): number | undefined {
   if (value === null || value === undefined) return undefined;
   const cost = Number(value);
-  if (!Number.isFinite(cost)) {
-    throw new VideoRequestValidationError(`${TARGET} returned an invalid price_usd: ${value}`, 502);
-  }
-  return cost;
+  if (Number.isFinite(cost)) return cost;
+  // price_usd is informational; a malformed value must not discard a completed job.
+  logger.warn(`${TARGET} returned an invalid price_usd, ignoring it: ${value}`);
+  return undefined;
 }
 
 /** Epoch numbers below 1e12 are seconds; larger ones are milliseconds. */
@@ -61,10 +72,8 @@ function parseNextPollAt(value: number | string | null | undefined): number | un
   if (typeof value === 'number') return value < EPOCH_MS_THRESHOLD ? value * 1000 : value;
   const parsed = Date.parse(value);
   if (Number.isNaN(parsed)) {
-    throw new VideoRequestValidationError(
-      `${TARGET} returned an invalid next_poll_at: ${value}`,
-      502
-    );
+    logger.warn(`${TARGET} returned an invalid next_poll_at, ignoring it: ${value}`);
+    return undefined;
   }
   return parsed;
 }
@@ -147,6 +156,17 @@ export class WokeyVideoTransformer implements VideoGenerationTransformer {
     }
 
     const { mode, inputs } = resolveWokeyInputs(request);
+    if (inputs.length > MAX_WOKEY_INPUTS) {
+      throw new VideoRequestValidationError(
+        `Wokey video targets accept at most ${MAX_WOKEY_INPUTS} inputs`
+      );
+    }
+    // Uploaded bytes are already in memory; count them before any URL input is downloaded.
+    let totalBytes = 0;
+    for (const input of inputs) {
+      if (input.source.type === 'bytes') totalBytes += input.source.data.length;
+    }
+    if (totalBytes > MAX_WOKEY_INPUT_TOTAL_BYTES) throw inputBudgetExceeded();
     const fields: Record<string, string | number> = {
       model: request.model,
       prompt: request.prompt!,
@@ -165,6 +185,10 @@ export class WokeyVideoTransformer implements VideoGenerationTransformer {
     for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
     for (const input of inputs) {
       const loaded = await loadVideoInput(input, ctx.signal);
+      if (input.source.type === 'url') {
+        totalBytes += loaded.data.length;
+        if (totalBytes > MAX_WOKEY_INPUT_TOTAL_BYTES) throw inputBudgetExceeded();
+      }
       form.append(
         mediaFieldName(input.kind, input.role, mode),
         new Blob([loaded.data as Buffer<ArrayBuffer>], { type: loaded.mimeType }),

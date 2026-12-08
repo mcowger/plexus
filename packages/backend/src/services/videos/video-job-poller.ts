@@ -3,6 +3,7 @@ import {
   isTerminalVideoStatus,
   type UnifiedVideoJobUpdate,
   type VideoJobRecord,
+  VideoRequestValidationError,
 } from '../../types/video';
 import { logger } from '../../utils/logger';
 import { VideoGenerationTransformerFactory } from '../dispatch/video-transformer-factory';
@@ -10,7 +11,7 @@ import type { UsageStorageService } from '../observability/usage-storage';
 import type { QuotaEnforcer } from '../quota/quota-enforcer';
 import { finalizeVideoJob } from './video-job-finalize';
 import type { VideoJobStorageService } from './video-job-storage';
-import { fetchVideoUpstream } from './video-upstream';
+import { cancelVideoUpstreamJob, fetchVideoUpstream } from './video-upstream';
 
 const TICK_MS = 2_000;
 const BATCH_SIZE = 20;
@@ -29,7 +30,6 @@ export class VideoJobPoller {
   private timer: Timer | null = null;
   private ticking: Promise<void> | null = null;
   private stopping = false;
-  private readonly inFlight = new Map<string, Promise<void>>();
   private stopSignal = new AbortController();
 
   constructor(private readonly deps: VideoJobPollerDeps) {}
@@ -40,13 +40,9 @@ export class VideoJobPoller {
     this.stopSignal = new AbortController();
     this.timer = setInterval(() => {
       if (this.ticking) return;
-      this.ticking = this.tick()
-        .catch((err) => {
-          logger.error('Video job poll tick failed:', err);
-        })
-        .finally(() => {
-          this.ticking = null;
-        });
+      this.ticking = this.tick().finally(() => {
+        this.ticking = null;
+      });
     }, TICK_MS);
   }
 
@@ -58,26 +54,25 @@ export class VideoJobPoller {
       this.timer = null;
     }
     await this.ticking;
-    await Promise.allSettled([...this.inFlight.values()]);
   }
 
-  /** One poll pass over due jobs; resolves once the polls it started have settled. */
+  /**
+   * One pass over the due jobs, polled `MAX_CONCURRENT` at a time. Ticks never overlap (the
+   * interval skips while one runs), so a job is never polled twice concurrently.
+   */
   async tick(): Promise<void> {
     const due = await this.deps.videoJobs.listDue(Date.now(), BATCH_SIZE);
-    const started: Promise<void>[] = [];
-    for (const job of due) {
-      if (this.stopping) break;
-      if (this.inFlight.has(job.id)) continue;
-      if (this.inFlight.size >= MAX_CONCURRENT) break;
-      const poll = this.pollJob(job)
-        .catch((err) => {
-          logger.error(`Video job ${job.id} poll failed:`, err);
-        })
-        .finally(() => this.inFlight.delete(job.id));
-      this.inFlight.set(job.id, poll);
-      started.push(poll);
+    for (let i = 0; i < due.length && !this.stopping; i += MAX_CONCURRENT) {
+      await Promise.all(due.slice(i, i + MAX_CONCURRENT).map((job) => this.pollSafely(job)));
     }
-    await Promise.all(started);
+  }
+
+  private async pollSafely(job: VideoJobRecord): Promise<void> {
+    try {
+      await this.pollJob(job);
+    } catch (err) {
+      logger.error(`Video job ${job.id} poll failed:`, err);
+    }
   }
 
   private async pollJob(job: VideoJobRecord): Promise<void> {
@@ -86,29 +81,14 @@ export class VideoJobPoller {
     const intervalMs = pollIntervalSeconds * 1000;
 
     if (now - job.createdAt > maxJobMinutes * 60_000) {
-      await finalizeVideoJob(this.deps, job, {
-        status: 'expired',
-        error: {
-          code: 'expired',
-          message: `Video job exceeded ${maxJobMinutes} minutes`,
-        },
-      });
+      await this.expire(job, maxJobMinutes);
       return;
     }
 
     let pending: Promise<Response>;
     try {
-      const transformer = VideoGenerationTransformerFactory.getTransformer(job.targetApiType);
-      // Sync throws mean the provider or its video URL is gone; network failures reject below.
-      pending = fetchVideoUpstream(
-        { provider: job.provider, model: job.targetModel, targetApiType: job.targetApiType },
-        transformer.buildStatusRequest({
-          upstreamJobId: job.upstreamJobId,
-          upstreamPollUrl: job.upstreamPollUrl,
-          outputCount: job.outputCount,
-        }),
-        { signal: AbortSignal.any([AbortSignal.timeout(POLL_TIMEOUT_MS), this.stopSignal.signal]) }
-      );
+      // Synchronous throws mean the provider is no longer usable; rejections come from the request.
+      pending = this.sendStatusRequest(job);
     } catch (e) {
       await finalizeVideoJob(this.deps, job, {
         status: 'failed',
@@ -121,19 +101,31 @@ export class VideoJobPoller {
     try {
       response = await pending;
     } catch (e) {
+      // A rejected poll URL (untrusted absolute URL) can never succeed, so retrying is pointless.
+      if (e instanceof VideoRequestValidationError) {
+        await finalizeVideoJob(this.deps, job, {
+          status: 'failed',
+          error: { code: e.routingContext.code, message: e.message },
+        });
+        return;
+      }
       await this.backoff(job, now, intervalMs, e);
       return;
     }
 
-    if (response.status === 404) {
-      await finalizeVideoJob(this.deps, job, {
-        status: 'failed',
-        error: { code: 'not_found', message: `Upstream job ${job.upstreamJobId} not found` },
-      });
-      return;
-    }
     if (!response.ok) {
-      await this.backoff(job, now, intervalMs, `upstream status ${response.status}`);
+      await response.body?.cancel().catch(() => {});
+      if (response.status === 404) {
+        await finalizeVideoJob(this.deps, job, {
+          status: 'failed',
+          error: {
+            code: 'not_found',
+            message: `Upstream job ${job.upstreamJobId} not found`,
+          },
+        });
+      } else {
+        await this.backoff(job, now, intervalMs, `upstream status ${response.status}`);
+      }
       return;
     }
 
@@ -161,6 +153,76 @@ export class VideoJobPoller {
       pollFailures: 0,
       nextPollAt: Math.max(now + intervalMs, update.nextPollAt ?? 0),
     });
+  }
+
+  private sendStatusRequest(job: VideoJobRecord): Promise<Response> {
+    const transformer = VideoGenerationTransformerFactory.getTransformer(job.targetApiType);
+    return fetchVideoUpstream(
+      {
+        provider: job.provider,
+        model: job.targetModel,
+        targetApiType: job.targetApiType,
+      },
+      transformer.buildStatusRequest({
+        upstreamJobId: job.upstreamJobId,
+        upstreamPollUrl: job.upstreamPollUrl,
+        outputCount: job.outputCount,
+      }),
+      {
+        signal: AbortSignal.any([AbortSignal.timeout(POLL_TIMEOUT_MS), this.stopSignal.signal]),
+      }
+    );
+  }
+
+  /**
+   * The local deadline passed. Checks upstream once more so a job that finished during backoff
+   * is finalized with its real outcome; otherwise cancels upstream (best effort) and expires it.
+   */
+  private async expire(job: VideoJobRecord, maxJobMinutes: number): Promise<void> {
+    const last = await this.fetchStatus(job);
+    if (last && isTerminalVideoStatus(last.status)) {
+      await finalizeVideoJob(this.deps, job, last);
+      return;
+    }
+    try {
+      await cancelVideoUpstreamJob(
+        {
+          provider: job.provider,
+          model: job.targetModel,
+          targetApiType: job.targetApiType,
+        },
+        {
+          upstreamJobId: job.upstreamJobId,
+          upstreamPollUrl: job.upstreamPollUrl,
+          outputCount: job.outputCount,
+        }
+      );
+    } catch (e) {
+      logger.warn(`Video job ${job.id} upstream cancel on expiry failed: ${errorMessage(e)}`);
+    }
+    await finalizeVideoJob(this.deps, job, {
+      status: 'expired',
+      error: {
+        code: 'expired',
+        message: `Video job exceeded ${maxJobMinutes} minutes`,
+      },
+    });
+  }
+
+  /** One status read for the expiry check; undefined when upstream cannot be read. */
+  private async fetchStatus(job: VideoJobRecord): Promise<UnifiedVideoJobUpdate | undefined> {
+    try {
+      const response = await this.sendStatusRequest(job);
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        return undefined;
+      }
+      const transformer = VideoGenerationTransformerFactory.getTransformer(job.targetApiType);
+      return transformer.parseStatusResponse(await response.json());
+    } catch (e) {
+      logger.warn(`Video job ${job.id} final status check failed: ${errorMessage(e)}`);
+      return undefined;
+    }
   }
 
   private async backoff(

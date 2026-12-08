@@ -166,6 +166,16 @@ const SectionHeader = ({ title, extra }: { title: string; extra?: ReactNode }) =
   </div>
 );
 
+const modeForModel = (
+  model: string,
+  imageModels: Set<string>,
+  videoModels: Set<string>
+): PlaygroundMode => {
+  if (imageModels.has(model)) return 'image';
+  if (videoModels.has(model)) return 'video';
+  return 'chat';
+};
+
 export const Playground = () => {
   const [preferences] = useState(loadPlaygroundPreferences);
   const [keys, setKeys] = useState<KeyConfig[]>([]);
@@ -195,9 +205,7 @@ export const Playground = () => {
   // model list must not reset a manual mode choice, so the model sets are deliberately not deps.
   useEffect(() => {
     if (loading) return;
-    setMode(
-      imageModels.has(selectedModel) ? 'image' : videoModels.has(selectedModel) ? 'video' : 'chat'
-    );
+    setMode(modeForModel(selectedModel, imageModels, videoModels));
   }, [loading, selectedModel]);
 
   const keyAllowsSelectedModel =
@@ -205,11 +213,11 @@ export const Playground = () => {
   const keyExcludesSelectedModel = selectedKey?.excludedModels?.includes(selectedModel) ?? false;
 
   const toolsLabel = toolMode === 'sample-tools' ? 'tools on · ' : '';
-  const headerSummary = !selectedModel
-    ? 'No model selected'
-    : mode === 'chat'
-      ? `${playgroundApiLabel(selectedApi)} · ${toolsLabel}${selectedModel}`
-      : `${mode === 'image' ? 'images' : 'videos'} · ${selectedModel}`;
+  let headerSummary: string;
+  if (!selectedModel) headerSummary = 'No model selected';
+  else if (mode === 'chat')
+    headerSummary = `${playgroundApiLabel(selectedApi)} · ${toolsLabel}${selectedModel}`;
+  else headerSummary = `${mode === 'image' ? 'images' : 'videos'} · ${selectedModel}`;
 
   const loadData = async () => {
     setError(null);
@@ -370,6 +378,41 @@ export const Playground = () => {
       </div>
     );
   }
+
+  const renderPanel = (key: KeyConfig, model: string) => {
+    switch (mode) {
+      case 'image':
+        return (
+          <PlaygroundImage
+            key={`${key.key}:${model}`}
+            selectedKey={key}
+            selectedModel={model}
+            onRoutingPending={handleRoutingPending}
+          />
+        );
+      case 'video':
+        return (
+          <PlaygroundVideo
+            key={`${key.key}:${model}`}
+            selectedKey={key}
+            selectedModel={model}
+            onRoutingPending={handleRoutingPending}
+          />
+        );
+      case 'chat':
+        return (
+          <PlaygroundChat
+            key={`${key.key}:${model}:${selectedApi}:${toolMode}`}
+            selectedKey={key}
+            selectedModel={model}
+            selectedApi={selectedApi}
+            toolMode={toolMode}
+            onRoutingPending={handleRoutingPending}
+            onToolCalls={handleToolCalls}
+          />
+        );
+    }
+  };
 
   return (
     <div className="flex min-h-full flex-col">
@@ -585,31 +628,7 @@ export const Playground = () => {
             />
             {selectedKey && selectedModel ? (
               <div className="h-[clamp(18rem,calc(100dvh-22rem),42.5rem)] overflow-hidden p-3 sm:p-4">
-                {mode === 'image' ? (
-                  <PlaygroundImage
-                    key={`${selectedKey.key}:${selectedModel}`}
-                    selectedKey={selectedKey}
-                    selectedModel={selectedModel}
-                    onRoutingPending={handleRoutingPending}
-                  />
-                ) : mode === 'video' ? (
-                  <PlaygroundVideo
-                    key={`${selectedKey.key}:${selectedModel}`}
-                    selectedKey={selectedKey}
-                    selectedModel={selectedModel}
-                    onRoutingPending={handleRoutingPending}
-                  />
-                ) : (
-                  <PlaygroundChat
-                    key={`${selectedKey.key}:${selectedModel}:${selectedApi}:${toolMode}`}
-                    selectedKey={selectedKey}
-                    selectedModel={selectedModel}
-                    selectedApi={selectedApi}
-                    toolMode={toolMode}
-                    onRoutingPending={handleRoutingPending}
-                    onToolCalls={handleToolCalls}
-                  />
-                )}
+                {renderPanel(selectedKey, selectedModel)}
               </div>
             ) : (
               <div className="text-text-secondary flex min-h-[28rem] flex-col items-center justify-center gap-2 p-6 text-center text-sm xl:min-h-[42.5rem]">

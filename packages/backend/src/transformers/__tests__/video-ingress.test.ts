@@ -57,6 +57,10 @@ describe('dialect detection', () => {
     expect(request).toMatchObject({ model: 'sora-2', duration: 4, size: '1280x720' });
   });
 
+  it('rejects an OpenAI-dialect JSON body without prompt', () => {
+    expectInvalid(() => json({ model: 'sora-2', seconds: '4' }), /prompt/);
+  });
+
   it('parses a Wokey JSON body as the openai dialect', () => {
     const request = json({
       model: 'wokey/seedance',

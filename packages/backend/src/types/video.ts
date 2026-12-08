@@ -185,20 +185,18 @@ export class VideoRequestValidationError extends Error {
     this.name = 'VideoRequestValidationError';
     this.routingContext = {
       statusCode,
-      code:
-        code ??
-        (statusCode === 400
-          ? 'invalid_request_error'
-          : statusCode === 404
-            ? 'not_found_error'
-            : statusCode === 409
-              ? 'conflict_error'
-              : statusCode === 501
-                ? 'unsupported_video_feature'
-                : 'upstream_invalid_response'),
+      code: code ?? DEFAULT_ERROR_CODES[statusCode] ?? 'upstream_invalid_response',
     };
   }
 }
+
+/** Default error code when a caller passes none, keyed by HTTP status. */
+const DEFAULT_ERROR_CODES: Partial<Record<number, string>> = {
+  400: 'invalid_request_error',
+  404: 'not_found_error',
+  409: 'conflict_error',
+  501: 'unsupported_video_feature',
+};
 
 /** Durable job row (`video_jobs`). Timestamps are epoch milliseconds. */
 export interface VideoJobRecord {
@@ -265,8 +263,8 @@ export interface VideoCostUnits {
 /**
  * Absolute upstream URLs (e.g. OpenRouter's regional `polling_url`) only get
  * credentials when they stay on the provider's https origin family: same host
- * as the configured base URL, or a subdomain of its parent domain
- * (`eu.openrouter.ai` for base `openrouter.ai`).
+ * as the configured base URL, or a subdomain of that exact host
+ * (`eu.openrouter.ai` for base `openrouter.ai`). Parent domains are never trusted.
  */
 export function isTrustedVideoUpstreamUrl(candidate: string, baseUrl: string): boolean {
   let target: URL;
@@ -280,7 +278,5 @@ export function isTrustedVideoUpstreamUrl(candidate: string, baseUrl: string): b
   if (target.protocol !== base.protocol) return false;
   if (target.port !== base.port) return false;
   if (target.hostname === base.hostname) return true;
-  const labels = base.hostname.split('.');
-  const parent = labels.length > 2 ? labels.slice(1).join('.') : base.hostname;
-  return target.hostname.endsWith(`.${parent}`);
+  return target.hostname.endsWith(`.${base.hostname}`);
 }

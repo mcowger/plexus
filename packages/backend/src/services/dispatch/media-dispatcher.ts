@@ -1583,6 +1583,7 @@ export class MediaDispatcher {
 
       attemptedProviders.push(`${route.provider}/${route.model}`);
       let attemptTimeout: AttemptTimeout | undefined;
+      let sent = false;
       try {
         signal?.throwIfAborted();
         host.emitRoutingUpdate(request.requestId, route);
@@ -1613,6 +1614,7 @@ export class MediaDispatcher {
           );
         }
 
+        sent = true;
         const response = await sendVideoUpstreamRequest(target, upstream, attemptTimeout.signal);
         if (request.requestId) {
           DebugManager.getInstance().addResponseMeta(
@@ -1637,7 +1639,6 @@ export class MediaDispatcher {
         }
 
         const create = transformer.parseCreateResponse(await response.json());
-        await host.recordAttemptMetric(route, request.requestId, true);
         host.appendSuccessAttempt(retryHistory, route, targetApiType);
         return {
           create,
@@ -1651,7 +1652,7 @@ export class MediaDispatcher {
           retryHistory: JSON.stringify(retryHistory),
         };
       } catch (caught) {
-        if (signal?.aborted) throw host.buildCancelledError(signal);
+        if (!sent && signal?.aborted) throw host.buildCancelledError(signal);
         const error = attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
         // handleProviderError already marked HTTP failures; only transport and timeout errors remain.
         if (

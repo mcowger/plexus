@@ -1,9 +1,12 @@
-import { describe, expect, test } from 'bun:test';
+import type { Mock } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+
+import type { Server } from 'bun';
 
 import { VideoGenerationTransformerFactory } from '../../services/dispatch/video-transformer-factory';
 import type { UnifiedVideoRequest } from '../../types/video';
 import { VideoRequestValidationError } from '../../types/video';
-import { loadVideoInput } from '../videos/media';
+import { fetchPinnedInput, loadVideoInput, videoInputDns } from '../videos/media';
 import { OpenAIVideoTransformer, resolutionFromSize } from '../videos/openai';
 import { OpenRouterVideoTransformer } from '../videos/openrouter';
 import { WokeyVideoTransformer } from '../videos/wokey';
@@ -16,6 +19,15 @@ const base: UnifiedVideoRequest = {
 };
 
 const ctx = { idempotencyKey: 'video_test-0001' };
+
+const wokeyRequest: UnifiedVideoRequest = {
+  ...base,
+  duration: 5,
+  aspect_ratio: '16:9',
+  resolution: '720p',
+  dialect: 'openai',
+  incomingApiType: 'videos:openai',
+};
 
 describe('OpenRouterVideoTransformer', () => {
   const transformer = new OpenRouterVideoTransformer();
@@ -77,6 +89,13 @@ describe('OpenRouterVideoTransformer', () => {
     ).toBe('queued');
   });
 
+  test('accepts a create response without polling_url', () => {
+    expect(transformer.parseCreateResponse({ id: 'gen-2', status: 'pending' })).toMatchObject({
+      upstreamJobId: 'gen-2',
+      upstreamPollUrl: undefined,
+    });
+  });
+
   test('rejects Wokey-only mode with a 400', async () => {
     await expect(
       transformer.buildCreateRequest({ ...base, mode: 'image_to_video' })
@@ -128,14 +147,6 @@ describe('OpenRouterVideoTransformer uploads', () => {
 
 describe('WokeyVideoTransformer', () => {
   const transformer = new WokeyVideoTransformer();
-  const wokeyRequest: UnifiedVideoRequest = {
-    ...base,
-    duration: 5,
-    aspect_ratio: '16:9',
-    resolution: '720p',
-    dialect: 'openai',
-    incomingApiType: 'videos:openai',
-  };
 
   test('sends text-only jobs as JSON with the Idempotency-Key header', async () => {
     const request = await transformer.buildCreateRequest(wokeyRequest, ctx);
@@ -259,6 +270,47 @@ describe('WokeyVideoTransformer', () => {
   });
 });
 
+describe('WokeyVideoTransformer limits and tolerant parsing', () => {
+  const transformer = new WokeyVideoTransformer();
+  const MB = 1024 * 1024;
+
+  test('rejects more than 50 inputs before downloading any of them', async () => {
+    const lookup = spyOn(videoInputDns, 'lookup');
+    const inputs = Array.from({ length: 51 }, () => ({
+      role: 'reference' as const,
+      kind: 'image' as const,
+      source: { type: 'url' as const, url: 'https://example.com/a.png' },
+    }));
+    await expect(transformer.buildCreateRequest({ ...wokeyRequest, inputs }, ctx)).rejects.toThrow(
+      'at most 50 inputs'
+    );
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  test('rejects inline inputs whose combined size exceeds 100 MB', async () => {
+    const data = Buffer.alloc(40 * MB);
+    const inputs = Array.from({ length: 3 }, () => ({
+      role: 'reference' as const,
+      kind: 'image' as const,
+      source: { type: 'bytes' as const, data, mimeType: 'image/png' },
+    }));
+    await expect(transformer.buildCreateRequest({ ...wokeyRequest, inputs }, ctx)).rejects.toThrow(
+      'byte total limit'
+    );
+  });
+
+  test('ignores malformed price_usd and next_poll_at instead of discarding a completed job', () => {
+    expect(
+      transformer.parseStatusResponse({
+        id: 'job_1',
+        status: 'completed',
+        price_usd: 'free',
+        next_poll_at: 'soon',
+      })
+    ).toMatchObject({ status: 'completed' });
+  });
+});
+
 describe('OpenAIVideoTransformer', () => {
   const transformer = new OpenAIVideoTransformer();
 
@@ -309,12 +361,31 @@ describe('OpenAIVideoTransformer', () => {
       VideoRequestValidationError
     );
   });
+
+  test('drops a non-numeric upstream seconds value instead of storing NaN', () => {
+    expect(
+      transformer.parseStatusResponse({ id: 'video_1', status: 'completed', seconds: '8s' })
+        .durationSeconds
+    ).toBeUndefined();
+    expect(
+      transformer.parseStatusResponse({ id: 'video_1', status: 'completed', seconds: '8' })
+        .durationSeconds
+    ).toBe(8);
+  });
 });
 
 describe('resolutionFromSize', () => {
-  test('maps a WxH size to the resolution tier of its short side', () => {
+  test('maps a WxH size to the smallest tier whose short side covers it', () => {
     expect(resolutionFromSize('1920x1080')).toBe('1080p');
     expect(resolutionFromSize('720x1280')).toBe('720p');
+    expect(resolutionFromSize('1024x1792')).toBe('1080p');
+    expect(resolutionFromSize('1792x1024')).toBe('1080p');
+    expect(resolutionFromSize('2560x1440')).toBe('1440p');
+    expect(resolutionFromSize('4096x2160')).toBe('2160p');
+  });
+
+  test('returns undefined when the short side exceeds the largest tier', () => {
+    expect(resolutionFromSize('8192x4320')).toBeUndefined();
   });
 });
 
@@ -324,12 +395,92 @@ describe('loadVideoInput SSRF guard', () => {
     'http://10.1.2.3/x.mp4',
     'http://[fd00::1]/x.mp4',
     'http://[::ffff:10.0.0.1]/x.mp4',
+    'http://[::ffff:127.0.0.1]/x.mp4',
     'http://169.254.169.254/latest/meta-data',
     'http://[64:ff9b::a00:1]/x.mp4',
     'http://[::127.0.0.1]/x.mp4',
+    'http://[2002:7f00:1::]/x.mp4',
+    'http://[2001:0::1]/x.mp4',
+    'http://[fec0::1]/x.mp4',
+    'http://198.18.0.7/x.mp4',
+    'http://192.0.0.8/x.mp4',
+    'http://100.64.0.1/x.mp4',
+    'http://localhost/x.mp4',
   ])('refuses private address %s before any network call', async (url) => {
     await expect(
       loadVideoInput({ role: 'reference', kind: 'video', source: { type: 'url', url } })
+    ).rejects.toThrow('private or loopback');
+  });
+});
+
+describe('loadVideoInput remote fetch pinning', () => {
+  let server: Server<undefined>;
+  let lookup: Mock<typeof videoInputDns.lookup>;
+
+  beforeAll(() => {
+    server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch(req) {
+        if (new URL(req.url).pathname === '/redirect') {
+          return new Response(null, { status: 302, headers: { location: '/clip.mp4' } });
+        }
+        return new Response('mp4-bytes', { headers: { 'content-type': 'video/mp4' } });
+      },
+    });
+  });
+
+  afterAll(() => {
+    server.stop(true);
+  });
+
+  beforeEach(() => {
+    lookup = spyOn(videoInputDns, 'lookup');
+  });
+
+  test('connects to the vetted address without consulting DNS again', async () => {
+    const loaded = await fetchPinnedInput(
+      new URL(`http://rebound.invalid:${server.port}/clip.mp4`),
+      {
+        address: '127.0.0.1',
+        family: 4,
+      }
+    );
+    expect(loaded.mimeType).toBe('video/mp4');
+    expect(loaded.data.toString()).toBe('mp4-bytes');
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  test('refuses a redirect instead of following it', async () => {
+    await expect(
+      fetchPinnedInput(new URL(`http://rebound.invalid:${server.port}/redirect`), {
+        address: '127.0.0.1',
+        family: 4,
+      })
+    ).rejects.toThrow('HTTP 302');
+  });
+
+  test('refuses a host whose DNS answer is private, even when another answer is public', async () => {
+    lookup.mockResolvedValue([
+      { address: '8.8.8.8', family: 4 },
+      { address: '10.0.0.5', family: 4 },
+    ]);
+    await expect(
+      loadVideoInput({
+        role: 'reference',
+        kind: 'video',
+        source: { type: 'url', url: `http://rebind.invalid:${server.port}/clip.mp4` },
+      })
+    ).rejects.toThrow('private or loopback');
+  });
+
+  test('refuses a local server addressed by IP literal', async () => {
+    await expect(
+      loadVideoInput({
+        role: 'reference',
+        kind: 'video',
+        source: { type: 'url', url: `http://127.0.0.1:${server.port}/clip.mp4` },
+      })
     ).rejects.toThrow('private or loopback');
   });
 });

@@ -33,6 +33,13 @@ const jobSchema = z.object({
 
 type JobResponse = z.infer<typeof jobSchema>;
 
+/** Upstream `seconds` is a string; keep only a finite value so NaN never reaches pricing. */
+function parseSeconds(seconds: string | null | undefined): number | undefined {
+  if (!seconds) return undefined;
+  const value = Number(seconds);
+  return Number.isFinite(value) ? value : undefined;
+}
+
 function toJobUpdate(job: JobResponse): UnifiedVideoJobUpdate {
   const status = identityJobStatus(job.status, TARGET);
   return {
@@ -40,7 +47,7 @@ function toJobUpdate(job: JobResponse): UnifiedVideoJobUpdate {
     progress: job.progress ?? undefined,
     outputCount: status === 'completed' ? 1 : undefined,
     error: toUnifiedError(job.error),
-    durationSeconds: job.seconds ? Number(job.seconds) : undefined,
+    durationSeconds: parseSeconds(job.seconds),
     size: job.size ?? undefined,
     expiresAt: job.expires_at ? job.expires_at * 1000 : undefined,
   };
@@ -77,19 +84,20 @@ function sizeFromResolution(resolution?: string, aspectRatio?: string): string |
     : `${shortSide}x${Math.round((shortSide * ratioHeight) / ratioWidth / 2) * 2}`;
 }
 
-const RESOLUTION_BY_SHORT_SIDE: Record<number, string> = {
-  480: '480p',
-  720: '720p',
-  1080: '1080p',
-  1440: '1440p',
-  2160: '2160p',
-};
+const RESOLUTION_TIERS: ReadonlyArray<readonly [number, string]> = [
+  [480, '480p'],
+  [720, '720p'],
+  [1080, '1080p'],
+  [1440, '1440p'],
+  [2160, '2160p'],
+];
 
-/** Resolution tier for an OpenAI `WxH` size, so per-second rates apply to size-only requests. */
+/** Smallest standard tier whose short side covers the size's short side (1024x1792 -> 1080p). */
 export function resolutionFromSize(size: string): string | undefined {
   const match = /^(\d+)x(\d+)$/i.exec(size);
   if (!match) return undefined;
-  return RESOLUTION_BY_SHORT_SIDE[Math.min(Number(match[1]), Number(match[2]))];
+  const shortSide = Math.min(Number(match[1]), Number(match[2]));
+  return RESOLUTION_TIERS.find(([tier]) => tier >= shortSide)?.[1];
 }
 
 export class OpenAIVideoTransformer implements VideoGenerationTransformer {

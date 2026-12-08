@@ -10,7 +10,8 @@ get:
     repeated reads add no upstream load.
 
     OpenRouter dialect `status`: `pending` (upstream queued), `in_progress`,
-    `completed`, `failed`, `cancelled`, `expired`.
+    `completed`, `failed`, `cancelled`. `expired` is never returned as a
+    status: an old job is `failed` with `error.code` set to `expired`.
 
     OpenAI dialect `status`: `queued`, `in_progress`, `completed`, `failed`,
     `cancelled`. A job older than `video.maxJobMinutes` is `failed` with
@@ -34,33 +35,46 @@ delete:
     - Inference — Videos
   summary: Cancel a running job or delete a completed job's content
   description: |
-    - **Non-terminal job:** cancels it if the upstream provider supports
-      cancellation.
-    - **Completed job:** deletes the upstream output if the upstream supports
-      deletion. Plexus then marks the content deleted, and
-      `GET /v1/videos/{id}/content` returns `410`.
+    Cancels or deletes a job, depending on its state:
 
-    The OpenRouter upstream has no cancel or delete call, so cancelling a
-    running OpenRouter job returns `409`. The OpenAI-compatible upstream
-    supports deleting completed jobs only, so cancelling a running job returns
-    `409`.
+    - **Running job** (`pending`, `queued`, or `in_progress`): Plexus asks the
+      upstream to cancel it and returns the job. Its `status` is terminal only
+      when the upstream confirms the cancellation; otherwise the background
+      poller finalizes it later. Only `wokey-videos` targets support cancel.
+      Cancelling a running `openrouter-videos` or `openai-videos` job returns
+      `409`.
+    - **Completed job with content:** deletes the upstream output when the
+      upstream supports deletion, then marks the content deleted. Returns the
+      `video.deleted` object. `GET /v1/videos/{id}/content` then returns `410`.
+    - **Completed job whose content is already deleted:** idempotent. Returns
+      the `video.deleted` object again.
+    - **Failed, cancelled, or expired job:** nothing to delete. Returns `409`.
+
+    If the upstream cancel or delete call fails, the request returns `502` and
+    the job is left unchanged.
   responses:
     '200':
-      description: Job after the cancel or delete.
+      description: The job after a cancel, or the `video.deleted` object after a content delete.
       content:
         application/json:
           schema:
             oneOf:
               - $ref: ../components/schemas/VideoOpenRouterJob.yaml
               - $ref: ../components/schemas/VideoOpenAIJob.yaml
+              - $ref: ../components/schemas/VideoDeleted.yaml
     '401':
       $ref: ../components/responses/AuthError.yaml
     '404':
       $ref: ../components/responses/NotFoundOpenAI.yaml
     '409':
-      description: The job state or the upstream provider does not allow this operation.
+      description: >
+        The job cannot be cancelled or deleted in its current state, or the
+        upstream provider does not support cancelling it. Failed, cancelled,
+        and expired jobs have nothing to delete.
       content:
         application/json:
           schema:
             $ref: ../components/schemas/OpenAIError.yaml
+    '502':
+      $ref: ../components/responses/ProviderError.yaml
   operationId: deleteV1VideosById

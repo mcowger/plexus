@@ -23,8 +23,7 @@ properties:
       - completed
       - failed
       - cancelled
-      - expired
-    description: 'Upstream queued state is shown as `pending`.'
+    description: 'Upstream queued state is shown as `pending`. An expired job is `failed` with `error.code` `expired`.'
   unsigned_urls:
     type: array
     items:
@@ -39,11 +38,13 @@ properties:
         description: 'Cost in USD. Provider-reported when available, otherwise the `per_second` estimate.'
   error:
     type: [object, 'null']
+    required:
+      - message
     properties:
       code:
-        type: string
+        type: [string, 'null']
       message:
         type: string
   expires_at:
-    type: [string, 'null']
-    description: Upstream content expiry, when reported.
+    type: [integer, 'null']
+    description: Upstream content expiry, Unix seconds, when reported.

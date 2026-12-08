@@ -173,13 +173,36 @@ describe('VideoJobPoller', () => {
     });
     await storage.insert(record);
 
+    fetchSpy.mockImplementation(
+      asFetch(async () => Response.json({ id: 'upstream', status: 'in_progress', progress: 50 }))
+    );
+
     await poller.tick();
 
     const stored = await storage.get(record.id);
     expect(stored?.status).toBe('expired');
     expect(stored?.error?.code).toBe('expired');
     expect(stored?.cost).toBeCloseTo(1);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('finalizes a job that completed upstream before its deadline with the real outcome', async () => {
+    const record = job({
+      createdAt: NOW - 61 * 60_000,
+      durationSeconds: 10,
+      pricing: { source: 'per_second', amount: 0.1 },
+    });
+    await storage.insert(record);
+    fetchSpy.mockImplementation(
+      asFetch(async () => Response.json({ id: 'upstream', status: 'completed', progress: 100 }))
+    );
+
+    await poller.tick();
+
+    const stored = await storage.get(record.id);
+    expect(stored?.status).toBe('completed');
+    expect(stored?.error).toBeNull();
+    expect(stored?.cost).toBeCloseTo(1);
   });
 
   it('fails the job when its provider is no longer configured', async () => {
@@ -225,7 +248,11 @@ describe('VideoJobPoller', () => {
       await storage.insert(record);
       fetchSpy.mockImplementation(
         asFetch(async () =>
-          Response.json({ id: 'upstream', status: 'in_progress', next_poll_at: hint ?? null })
+          Response.json({
+            id: 'upstream',
+            status: 'in_progress',
+            next_poll_at: hint ?? null,
+          })
         )
       );
 
@@ -257,7 +284,11 @@ describe('VideoJobPoller', () => {
     fetchSpy.mockImplementation(
       asFetch(async () => {
         await storage.update(record.id, { status: 'cancelled' });
-        return Response.json({ id: 'upstream', status: 'completed', progress: 100 });
+        return Response.json({
+          id: 'upstream',
+          status: 'completed',
+          progress: 100,
+        });
       })
     );
 
@@ -329,7 +360,10 @@ describe('VideoJobPoller', () => {
 
     const ticking = poller.tick();
     await started.promise;
-    await storage.claimTerminal(record.id, { status: 'cancelled', nextPollAt: null });
+    await storage.claimTerminal(record.id, {
+      status: 'cancelled',
+      nextPollAt: null,
+    });
     upstream.resolve(Response.json({ id: 'upstream', status: 'in_progress', progress: 40 }));
     await ticking;
 

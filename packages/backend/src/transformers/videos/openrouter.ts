@@ -22,7 +22,7 @@ const TARGET = 'OpenRouter video';
 const jobSchema = z.object({
   id: z.string().min(1),
   status: z.enum(['pending', 'in_progress', 'completed', 'failed', 'cancelled', 'expired']),
-  polling_url: z.string().min(1),
+  polling_url: z.string().min(1).nullish(),
   unsigned_urls: z.array(z.string()).nullish(),
   expires_at: z.number().nullish(),
   error: upstreamErrorSchema,
@@ -92,7 +92,7 @@ export class OpenRouterVideoTransformer implements VideoGenerationTransformer {
     const job = parseUpstream(jobSchema, json, TARGET);
     return {
       upstreamJobId: job.id,
-      upstreamPollUrl: job.polling_url,
+      upstreamPollUrl: job.polling_url ?? undefined,
       update: toJobUpdate(job),
     };
   }
