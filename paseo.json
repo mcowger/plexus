@@ -5,15 +5,15 @@
   },
   "scripts": {
     "dev": {
-      "type": "task",
+      "type": "service",
       "command": "bun run dev --no-open"
     },
     "dev:full": {
-      "type": "task",
+      "type": "service",
       "command": "bun run dev:full --no-open"
     },
     "dev:pglite": {
-      "type": "task",
+      "type": "service",
       "command": "bun run dev:pglite --no-open"
     },
     "prep-dev": {
