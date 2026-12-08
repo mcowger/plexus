@@ -67,6 +67,7 @@ import { CooldownManager } from './services/runtime/cooldown-manager';
 import { gracefulShutdown, parseDrainTimeoutMs } from './services/runtime/graceful-shutdown';
 import { VideoJobPoller } from './services/videos/video-job-poller';
 import { VideoJobStorageService } from './services/videos/video-job-storage';
+import { serveAssetBytes } from './static-asset';
 import { isEncryptionEnabled } from './utils/encryption';
 import { closeFetchSessions } from './utils/fetch-sessions';
 import { logger } from './utils/logger';
@@ -435,39 +436,53 @@ const embeddedByName = new Map<string, EmbeddedFile>(
 
 logger.debug(`Serving frontend from: ${frontendDistDir}`);
 
-const serveAsset = async (reply: FastifyReply, filePath: string, ext: string) => {
+const serveAsset = async (
+  request: FastifyRequest,
+  reply: FastifyReply,
+  filePath: string,
+  ext: string
+) => {
   const mimeType = mimeTypes[ext] ?? 'application/octet-stream';
-  return reply
-    .header('Cache-Control', 'no-store')
-    .type(mimeType)
-    .send(Buffer.from(await Bun.file(filePath).arrayBuffer()));
+  const file = Bun.file(filePath);
+  const body = Buffer.from(await file.arrayBuffer());
+  return serveAssetBytes(request, reply, body, ext, {
+    cacheKey: filePath,
+    mimeType,
+    // index.html must never be cached, so a new deploy is seen immediately;
+    // versioned-by-hash assets revalidate with an ETag instead.
+    cacheControl: ext === '.html' ? 'no-store' : 'no-cache',
+    fingerprint: `${file.size}:${file.lastModified ?? 0}`,
+  });
 };
 
-fastify.get('/ui/', async (request, reply) => serveAsset(reply, indexHtmlStr, '.html'));
-fastify.get('/ui/index.html', async (request, reply) => serveAsset(reply, indexHtmlStr, '.html'));
+fastify.get('/ui/', async (request, reply) => serveAsset(request, reply, indexHtmlStr, '.html'));
+fastify.get('/ui/index.html', async (request, reply) =>
+  serveAsset(request, reply, indexHtmlStr, '.html')
+);
 fastify.get('/ui/:filename', async (request, reply) => {
   const { filename } = request.params as { filename: string };
   const ext = path.extname(filename);
   // SPA routes like /ui/logs should resolve to the frontend shell.
   if (!ext) {
-    return serveAsset(reply, indexHtmlStr, '.html');
+    return serveAsset(request, reply, indexHtmlStr, '.html');
   }
   // Known asset with an explicit embedded path
   const knownPath = frontendAssetPaths[filename];
-  if (knownPath) return serveAsset(reply, knownPath, ext);
+  if (knownPath) return serveAsset(request, reply, knownPath, ext);
   // Asset embedded via CLI args (favicons, images, SVGs, etc.)
   const embedded = embeddedByName.get(filename);
   if (embedded) {
-    const mimeType = mimeTypes[ext] ?? 'application/octet-stream';
-    return reply
-      .header('Cache-Control', 'no-store')
-      .type(mimeType)
-      .send(Buffer.from(await embedded.arrayBuffer()));
+    return serveAssetBytes(request, reply, Buffer.from(await embedded.arrayBuffer()), ext, {
+      cacheKey: filename,
+      mimeType: mimeTypes[ext] ?? 'application/octet-stream',
+      cacheControl: 'no-cache',
+      fingerprint: `embedded:${embedded.size}`,
+    });
   }
   // Dev mode: serve from the dist directory on disk
   const fsPath = path.join(frontendDistDir, filename);
   const fsFile = Bun.file(fsPath);
-  if (await fsFile.exists()) return serveAsset(reply, fsPath, ext);
+  if (await fsFile.exists()) return serveAsset(request, reply, fsPath, ext);
   return reply.code(404).send('Not Found');
 });
 
@@ -486,7 +501,7 @@ fastify.setNotFoundHandler(async (request, reply) => {
   if (request.url.startsWith('/v1') || request.url.startsWith('/v0')) {
     reply.code(404).send({ error: 'Not Found' });
   } else if (request.url.startsWith('/ui/') || request.url === '/ui') {
-    return serveAsset(reply, indexHtmlStr, '.html');
+    return serveAsset(request, reply, indexHtmlStr, '.html');
   } else {
     reply.code(404).send({ error: 'Not Found' });
   }
