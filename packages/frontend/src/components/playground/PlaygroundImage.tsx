@@ -20,7 +20,7 @@ type GeneratedImage = {
   src: string;
   prompt: string;
   model: string;
-  mediaType: string;
+  mediaType?: string;
 };
 
 type ImageGenerationResponse = {
@@ -80,6 +80,41 @@ function countOptionsOf(
     options.push({ value: String(count), label: String(count) });
   }
   return options.length > 0 ? options : undefined;
+}
+
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+};
+
+const URL_MEDIA_TYPES: Record<string, string> = {
+  '.avif': 'image/avif',
+  '.gif': 'image/gif',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+};
+
+function mediaTypeFromUrl(url: string): string | undefined {
+  const match = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(url);
+  return match ? URL_MEDIA_TYPES[`.${match[1]!.toLowerCase()}`] : undefined;
+}
+
+function extensionForMediaType(mediaType: string | undefined): string {
+  if (!mediaType) return 'png';
+  const mapped = IMAGE_EXTENSIONS[mediaType];
+  if (mapped) return mapped;
+  const subtype = mediaType
+    .split(';', 1)[0]
+    ?.trim()
+    .toLowerCase()
+    .split('/')[1]
+    ?.replace(/\+xml$/, '');
+  return subtype && /^[a-z0-9]+$/.test(subtype) ? subtype : 'png';
 }
 
 const FieldLabel = ({ htmlFor, children }: { htmlFor: string; children: string }) => (
@@ -158,7 +193,10 @@ export const PlaygroundImage = memo(
           body: JSON.stringify({
             model: selectedModel,
             prompt: trimmed,
-            // response_format is omitted: gpt-image models reject it; results fall back to url.
+            // Ask for inline bytes: some upstreams return auth-gated URLs an
+            // <img> cannot load. The backend inlines those server-side and
+            // never forwards response_format to gpt-image targets.
+            response_format: 'b64_json',
             ...(Number(count) > 1 && { n: Number(count) }),
             // An explicit size wins: the backend rejects size combined with a
             // mismatched aspect ratio or resolution tier.
@@ -184,10 +222,20 @@ export const PlaygroundImage = memo(
           const mediaType =
             item.media_type ??
             (outputFormat ? OUTPUT_FORMAT_MEDIA_TYPES[outputFormat] : undefined) ??
-            'image/png';
-          const src = item.b64_json ? `data:${mediaType};base64,${item.b64_json}` : item.url;
+            (item.url ? mediaTypeFromUrl(item.url) : undefined);
+          const src = item.b64_json
+            ? `data:${mediaType ?? 'image/png'};base64,${item.b64_json}`
+            : item.url;
           return src
-            ? [{ id: generateUUID(), src, prompt: trimmed, model: selectedModel, mediaType }]
+            ? [
+                {
+                  id: generateUUID(),
+                  src,
+                  prompt: trimmed,
+                  model: selectedModel,
+                  mediaType,
+                },
+              ]
             : [];
         });
         if (generated.length === 0) throw new Error('The response contained no images.');
@@ -393,7 +441,7 @@ export const PlaygroundImage = memo(
                   </div>
                   <a
                     href={image.src}
-                    download={`plexus-image-${images.length - index}.${image.mediaType.split('/')[1]?.replace('+xml', '') ?? 'png'}`}
+                    download={`plexus-image-${images.length - index}.${extensionForMediaType(image.mediaType)}`}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Download image"
