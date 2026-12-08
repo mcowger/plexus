@@ -30,7 +30,7 @@ import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import readline from 'readline';
 
-import { deriveDevPort } from './dev-port-allocator';
+import { getPort } from './dev-config';
 
 // ---------------------------------------------------------------------------
 // Config from environment
@@ -84,7 +84,7 @@ const SAVED_BACKUP_FILE = join(DEV_DATA_PATH, 'backup.tar.gz');
 // Restores and clears only ever target this worktree's local dev server.
 // PLEXUS_URL / PLEXUS_ADMIN_KEY are deliberately ignored: they commonly point
 // at a real (e.g. staging) instance for plexus-cli, which must never be wiped.
-const LOCAL_PORT = process.env.PLEXUS_PORT ?? deriveDevPort(process.cwd(), 'dev');
+const LOCAL_PORT = process.env.PLEXUS_PORT ?? getPort();
 const LOCAL_URL = `http://localhost:${LOCAL_PORT}`;
 const LOCAL_KEY = process.env.ADMIN_KEY ?? 'password';
 const EXCLUDE_OAUTH = (process.env.PLEXUS_EXCLUDE_OAUTH ?? 'true').toLowerCase() !== 'false';
@@ -385,7 +385,8 @@ async function main() {
       // Save locally for future use (no restore)
       await saveBackup(backupData);
       console.log('\n✓ Done. Saved backup to local file.');
-      console.log('  Run "bun run prep-dev" to restore it to your dev DB.');
+      console.log('  The dev server loads it on its next start; run "bun run prep-dev"');
+      console.log('  to load it into a running dev server now.');
       return;
     }
   } else {

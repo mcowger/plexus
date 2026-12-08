@@ -20,6 +20,7 @@
 
 import { basename, join } from 'path';
 
+import { getPort } from './dev-config';
 import { deriveDevPort } from './dev-port-allocator';
 import type { components } from './openapi-types';
 
@@ -32,7 +33,7 @@ export { deriveDevPort };
 const ADMIN_KEY = process.env.ADMIN_KEY ?? 'password';
 
 export function resolveApiRoot(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
-  return `http://localhost:${env.PLEXUS_PORT ?? deriveDevPort(cwd, 'dev')}`;
+  return `http://localhost:${env.PLEXUS_PORT ?? getPort(env, cwd)}`;
 }
 
 const API_ROOT = resolveApiRoot();

@@ -19,12 +19,18 @@ import {
   getRepositoryName,
   isFrpcAvailable,
 } from './frpc';
+import { getPaseoScriptStatus } from './lib/paseo';
 
 const dirName = basename(process.cwd());
 
-// --- Port (same worktree-derived port as dev.ts and Paseo's portScript) ---
-export function getPort(): string {
-  return process.env.PORT ?? deriveDevPort(process.cwd(), 'dev');
+// --- Port: explicit PORT, else the port of a running Paseo `dev` service (an
+// older daemon may not have re-run servicePorts.portScript), else the
+// worktree-derived port that dev.ts and Paseo's portScript use.
+export function getPort(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
+  if (env.PORT) return env.PORT;
+  const paseoDev = getPaseoScriptStatus('dev', cwd);
+  if (paseoDev?.lifecycle === 'running' && paseoDev.port) return String(paseoDev.port);
+  return deriveDevPort(cwd, 'dev');
 }
 
 // --- DB path (same logic as dev.ts) ---

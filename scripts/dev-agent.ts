@@ -13,11 +13,12 @@
  *   bun run dev:stop             # stop this worktree's dev server
  */
 
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 
+import { getPort } from './dev-config';
 import { deriveDevPort } from './dev-port-allocator';
 import { buildFrpcEndpoint, type FrpcEndpoint, getRepositoryName, isFrpcAvailable } from './frpc';
 import {
@@ -35,7 +36,8 @@ const rawArgs = process.argv.slice(2);
 const isStop = rawArgs[0] === 'stop';
 const detach = rawArgs.includes('--detach') || rawArgs.includes('--no-wait');
 
-const PORT = process.env.PORT ?? deriveDevPort(process.cwd(), 'dev');
+// Reassigned when Paseo reports the port it actually gave the `dev` service.
+let port = getPort();
 const ADMIN_KEY = process.env.ADMIN_KEY ?? 'password';
 const CONSECUTIVE_OK = 3;
 const READY_TIMEOUT_MS = 180_000;
@@ -59,7 +61,7 @@ function getFrpcEndpoint(): FrpcEndpoint | undefined {
 
 async function isHealthy(): Promise<boolean> {
   try {
-    const res = await fetch(`http://localhost:${PORT}/health`);
+    const res = await fetch(`http://localhost:${port}/health`);
     return res.ok;
   } catch {
     return false;
@@ -84,9 +86,9 @@ async function waitForHealthy(): Promise<boolean> {
 function printReady(prefix: string, paseoTerminalId?: string) {
   const frpcEndpoint = getFrpcEndpoint();
   console.log(`\n${prefix}`);
-  console.log(`PORT=${PORT}`);
+  console.log(`PORT=${port}`);
   console.log(`ADMIN_KEY=${ADMIN_KEY}`);
-  console.log(`URL=http://localhost:${PORT}/ui/login?token=${encodeURIComponent(ADMIN_KEY)}`);
+  console.log(`URL=http://localhost:${port}/ui/login?token=${encodeURIComponent(ADMIN_KEY)}`);
   console.log(
     paseoTerminalId ? `LOG_COMMAND=paseo terminal capture -S ${paseoTerminalId}` : `LOG=${LOG_FILE}`
   );
@@ -106,10 +108,22 @@ async function followLogs(): Promise<never> {
   return Promise.withResolvers<never>().promise;
 }
 
+// A pid file outlives its process when dev.ts is SIGKILLed or the machine
+// reboots, and the pid may since belong to an unrelated process. Only signal a
+// process whose command line is still a Plexus dev server.
+function isDevServerProcess(pid: number): boolean {
+  const res = spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' });
+  return res.status === 0 && /scripts\/dev\.ts|bun run dev\b/.test(res.stdout);
+}
+
 function killFromPidFile(pidFile: string, group: boolean): boolean {
   if (!existsSync(pidFile)) return false;
   try {
     const pid = parseInt(readFileSync(pidFile, 'utf8').trim(), 10);
+    if (!Number.isInteger(pid) || !isDevServerProcess(pid)) {
+      console.log(`Cleaned stale pid file ${pidFile}.`);
+      return false;
+    }
     try {
       process.kill(group ? -pid : pid, 'SIGTERM');
     } catch {
@@ -146,7 +160,7 @@ if (isStop) {
 if (await isHealthy()) {
   const paseoDev = getPaseoScriptStatus(DEV_SCRIPT);
   const paseoTerminalId = paseoDev?.lifecycle === 'running' ? paseoDev.terminalId : undefined;
-  printReady(`Dev server already running on port ${PORT} — reusing it.`, paseoTerminalId);
+  printReady(`Dev server already running on port ${port} — reusing it.`, paseoTerminalId);
   if (detach) process.exit(0);
   if (paseoTerminalId) {
     const child = attachPaseoTerminal(paseoTerminalId);
@@ -160,14 +174,20 @@ if (isPaseoScriptAvailable(DEV_SCRIPT)) {
   console.log(`Starting Paseo service "${DEV_SCRIPT}"...`);
   const scriptPayload = startPaseoScript(DEV_SCRIPT);
   if (scriptPayload) {
-    if (scriptPayload.port && String(scriptPayload.port) !== PORT) {
+    if (scriptPayload.port) port = String(scriptPayload.port);
+    const expectedPort = deriveDevPort(process.cwd(), 'dev');
+    if (!process.env.PORT && port !== expectedPort) {
       console.warn(
-        `Warning: Paseo assigned port ${scriptPayload.port}, expected ${PORT}. Restart the Paseo daemon so it re-runs worktree.servicePorts.portScript.`
+        `Warning: Paseo assigned port ${port}, expected ${expectedPort}. Restart the Paseo daemon so it re-runs worktree.servicePorts.portScript.`
       );
     }
-    console.log(`Waiting for dev server to become healthy on port ${PORT}...`);
+    console.log(`Waiting for dev server to become healthy on port ${port}...`);
     if (!(await waitForHealthy())) {
       console.error(`Dev server did not respond to /health within ${READY_TIMEOUT_MS / 1000}s.`);
+      if (scriptPayload.terminalId) {
+        console.error(`Inspect: paseo terminal capture -S ${scriptPayload.terminalId}`);
+      }
+      console.error('The Paseo service is still running; stop it with: bun run dev:stop');
       process.exit(1);
     }
     printReady('Dev server ready (Paseo managed).', scriptPayload.terminalId);
@@ -185,7 +205,7 @@ if (isPaseoScriptAvailable(DEV_SCRIPT)) {
 const logFd = openSync(LOG_FILE, 'a');
 const childProcess = spawn('bun', ['run', 'dev', '--no-open'], {
   cwd: process.cwd(),
-  env: { ...process.env, PORT, ADMIN_KEY },
+  env: { ...process.env, PORT: port, ADMIN_KEY },
   detached: true,
   stdio: ['ignore', logFd, logFd],
 });
