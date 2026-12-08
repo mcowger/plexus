@@ -218,6 +218,9 @@ export const AliasTableRow: React.FC<AliasTableRowProps> = ({
                               if (alias.type === 'embeddings') testApiTypes = ['embeddings'];
                               else if (alias.type === 'image') testApiTypes = ['images'];
                               else if (alias.type === 'decisions') testApiTypes = ['decisions'];
+                              else if (alias.type === 'speech') testApiTypes = ['speech'];
+                              else if (alias.type === 'transcriptions')
+                                testApiTypes = ['transcriptions'];
 
                               onTestTarget(alias.id, testKey, t.provider, t.model, testApiTypes);
                             }
