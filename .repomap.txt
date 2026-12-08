@@ -266,7 +266,7 @@ packages/backend/src/routes/inference/models-ui.ts:25 [function] renderModelsUiP
 packages/backend/src/routes/inference/models.ts:116 [function] resolveAliasInlineTarget
 packages/backend/src/routes/inference/models.ts:140 [function] registerModelsRoute
 packages/backend/src/routes/inference/models.ts:55 [interface] AliasInlineTarget
-packages/backend/src/routes/inference/models.ts:567 [function] registerMuseCodeModelsRoute
+packages/backend/src/routes/inference/models.ts:571 [function] registerMuseCodeModelsRoute
 packages/backend/src/routes/inference/models.ts:75 [function] toSupportedEfforts
 packages/backend/src/routes/inference/models.ts:89 [function] quirksTargetForBuiltinApi
 packages/backend/src/routes/inference/responses.ts:45 [function] isResponsesResponse
