@@ -6,6 +6,7 @@ import {
 import { CheckCircle, Clock, Edit2, Link2, Loader2, Play, Trash2, XCircle } from 'lucide-react';
 import React from 'react';
 
+import { getAliasTestApiTypes } from '../../lib/aliasTest';
 import { Alias, Cooldown, Provider } from '../../lib/api';
 import { getAliasProviderLabels, getAliasTargetCount } from '../../lib/modelList';
 import { dedupeStrings } from '../../lib/modelOptions';
@@ -213,12 +214,8 @@ export const AliasTableRow: React.FC<AliasTableRowProps> = ({
                         <div
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (!isDisabled && t.provider && t.model) {
-                              let testApiTypes: string[] = ['chat'];
-                              if (alias.type === 'embeddings') testApiTypes = ['embeddings'];
-                              else if (alias.type === 'image') testApiTypes = ['images'];
-                              else if (alias.type === 'decisions') testApiTypes = ['decisions'];
-
+                            const testApiTypes = getAliasTestApiTypes(alias.type);
+                            if (!isDisabled && testApiTypes && t.provider && t.model) {
                               onTestTarget(alias.id, testKey, t.provider, t.model, testApiTypes);
                             }
                           }}
@@ -235,7 +232,7 @@ export const AliasTableRow: React.FC<AliasTableRowProps> = ({
                           ) : (
                             <Play
                               size={14}
-                              className={`text-primary ${isDisabled ? 'invisible' : 'opacity-60'}`}
+                              className={`text-primary ${isDisabled || !getAliasTestApiTypes(alias.type) ? 'invisible' : 'opacity-60'}`}
                             />
                           )}
                         </div>
