@@ -1119,6 +1119,7 @@ describe('GET /v1/models - Caching', () => {
     // Initial request
     const response1 = await fastify.inject({ method: 'GET', url: '/v1/models' });
     expect(response1.statusCode).toBe(200);
+    expect(response1.headers['cache-control']).toBe('no-cache');
     const etag = response1.headers.etag;
     const lastModified = response1.headers['last-modified'];
     expect(etag).toBeDefined();
@@ -1133,6 +1134,7 @@ describe('GET /v1/models - Caching', () => {
       },
     });
     expect(response2.statusCode).toBe(304);
+    expect(response2.headers['cache-control']).toBe('no-cache');
 
     // Third request with If-Modified-Since
     const response3 = await fastify.inject({
@@ -1473,6 +1475,7 @@ describe('GET /v1/openrouter/models - Caching', () => {
     // Initial request
     const response1 = await fastify.inject({ method: 'GET', url: '/v1/openrouter/models' });
     expect(response1.statusCode).toBe(200);
+    expect(response1.headers['cache-control']).toBe('no-cache');
     const etag = response1.headers.etag;
     const lastModified = response1.headers['last-modified'];
     expect(etag).toBeDefined();
@@ -1487,6 +1490,7 @@ describe('GET /v1/openrouter/models - Caching', () => {
       },
     });
     expect(response2.statusCode).toBe(304);
+    expect(response2.headers['cache-control']).toBe('no-cache');
 
     // Third request with If-Modified-Since
     const response3 = await fastify.inject({
@@ -1526,6 +1530,7 @@ describe('GET /v1/models?ui', () => {
     const response = await fastify.inject({ method: 'GET', url: '/v1/models?ui' });
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toContain('text/html');
+    expect(response.headers['cache-control']).toBe('no-cache');
 
     const html = response.body;
     // Uses the vanilla-jsoneditor npm library (not a hand-rolled viewer).

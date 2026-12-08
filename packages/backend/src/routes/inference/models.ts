@@ -362,6 +362,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
       // The viewer is intentionally unauthenticated like /v1/models itself:
       // a self-contained page reusing only Plexus theme tokens (no admin UI).
       return reply
+        .header('Cache-Control', 'no-cache')
         .type('text/html; charset=utf-8')
         .send(renderModelsUiPage(payloadString, models.length));
     }
@@ -375,7 +376,9 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
       v1ModelsLastHash = hash;
       v1ModelsLastModified = new Date().toUTCString();
     }
-
+    // no-cache forces revalidation (ETag/304 below still applies) and stops
+    // browsers heuristically serving a stale list when only Last-Modified is sent.
+    reply.header('Cache-Control', 'no-cache');
     reply.header('ETag', `"${hash}"`);
     reply.header('Last-Modified', v1ModelsLastModified);
 
@@ -526,6 +529,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
       openrouterModelsLastModified = new Date().toUTCString();
     }
 
+    reply.header('Cache-Control', 'no-cache');
     reply.header('ETag', `"${hash}"`);
     reply.header('Last-Modified', openrouterModelsLastModified);
 
