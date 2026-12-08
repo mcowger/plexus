@@ -346,6 +346,34 @@ describe('VideoJobPoller', () => {
     expect(signals[0]?.aborted).toBe(true);
   });
 
+  it('keeps polling other jobs while one upstream request is slow', async () => {
+    const records = Array.from({ length: 9 }, () => job());
+    for (const record of records) await storage.insert(record);
+    const slowId = records[0]!.upstreamJobId;
+    const slow = Promise.withResolvers<Response>();
+    const allPolled = Promise.withResolvers<void>();
+    const polled: string[] = [];
+    fetchSpy.mockImplementation(
+      asFetch((url) => {
+        const id = String(url).split('/').pop() ?? '';
+        polled.push(id);
+        if (polled.length === records.length) allPolled.resolve();
+        if (id === slowId) return slow.promise;
+        return Promise.resolve(Response.json({ id, status: 'completed', progress: 100 }));
+      })
+    );
+
+    const ticking = poller.tick();
+    // With one chunked batch the first four would wait on the slow request; a worker pool
+    // lets the other three slots drain the remaining eight jobs, so every job gets polled
+    // while the slow request is still pending.
+    await allPolled.promise;
+    expect(polled).toHaveLength(records.length);
+
+    slow.resolve(Response.json({ id: slowId, status: 'completed', progress: 100 }));
+    await ticking;
+  });
+
   it('does not let a poll in flight overwrite a job cancelled meanwhile', async () => {
     const record = job();
     await storage.insert(record);

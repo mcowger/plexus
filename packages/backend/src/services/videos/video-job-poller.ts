@@ -57,14 +57,19 @@ export class VideoJobPoller {
   }
 
   /**
-   * One pass over the due jobs, polled `MAX_CONCURRENT` at a time. Ticks never overlap (the
-   * interval skips while one runs), so a job is never polled twice concurrently.
+   * One pass over the due jobs with up to `MAX_CONCURRENT` workers pulling from a shared queue,
+   * so a slow upstream occupies one slot instead of stalling a whole chunk. Ticks never overlap
+   * (the interval skips while one runs), so a job is never polled twice concurrently.
    */
   async tick(): Promise<void> {
     const due = await this.deps.videoJobs.listDue(Date.now(), BATCH_SIZE);
-    for (let i = 0; i < due.length && !this.stopping; i += MAX_CONCURRENT) {
-      await Promise.all(due.slice(i, i + MAX_CONCURRENT).map((job) => this.pollSafely(job)));
-    }
+    let next = 0;
+    const worker = async () => {
+      while (!this.stopping && next < due.length) {
+        await this.pollSafely(due[next++]!);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT, due.length) }, worker));
   }
 
   private async pollSafely(job: VideoJobRecord): Promise<void> {
