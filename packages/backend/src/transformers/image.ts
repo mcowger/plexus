@@ -6,6 +6,7 @@ import {
   UnifiedImageGenerationResponse,
   UnifiedImageReference,
 } from '../types/unified';
+import { orientationFromAspectRatio } from './aspect-ratio';
 
 const IMAGE_RESOLUTIONS = new Set<ImageResolution>(['512', '1K', '2K', '4K']);
 const IMAGE_ASPECT_RATIOS = new Set([
@@ -435,7 +436,7 @@ export async function formatOpenRouterImageResponse(
 }
 
 export function resolveOpenAISize(request: UnifiedImageGenerationRequest): string | undefined {
-  if (request.size) {
+  if (request.size && request.size !== 'auto') {
     if (TIER_SIZE_PATTERN.test(request.size)) {
       return OPENAI_TIER_SIZES[request.size as ImageResolution];
     }
@@ -452,7 +453,8 @@ export function resolveOpenAISize(request: UnifiedImageGenerationRequest): strin
     return size;
   }
   if (request.resolution) return OPENAI_TIER_SIZES[request.resolution];
-  return undefined;
+  // `size: 'auto'` with no other hint passes through; unset stays unset.
+  return request.size;
 }
 
 /**
@@ -461,13 +463,16 @@ export function resolveOpenAISize(request: UnifiedImageGenerationRequest): strin
  * upstreams that accept a fixed size menu.
  */
 function sizeFromAspectRatio(aspectRatio: string): string | undefined {
-  const match = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(aspectRatio);
-  if (!match) return undefined;
-  const width = Number(match[1]);
-  const height = Number(match[2]);
-  if (!(width > 0) || !(height > 0)) return undefined;
-  if (width === height) return '1024x1024';
-  return width > height ? '1792x1024' : '1024x1792';
+  switch (orientationFromAspectRatio(aspectRatio)) {
+    case 'square':
+      return '1024x1024';
+    case 'landscape':
+      return '1792x1024';
+    case 'portrait':
+      return '1024x1792';
+    default:
+      return undefined;
+  }
 }
 
 function appendFormValue(formData: FormData, key: string, value: unknown): void {

@@ -192,6 +192,21 @@ describe('CodexImageTransformer', () => {
       expect(landscape.size).toBe('1536x1024');
     });
 
+    test('treats size auto as unset when an aspect ratio hint is present', async () => {
+      const result = await transformer.transformGenerationRequest({
+        ...BASE_REQUEST,
+        size: 'auto',
+        aspect_ratio: '16:9',
+      });
+      expect(result.size).toBe('1536x1024');
+
+      const alone = await transformer.transformGenerationRequest({
+        ...BASE_REQUEST,
+        size: 'auto',
+      });
+      expect(alone.size).toBe('auto');
+    });
+
     test('rejects a malformed aspect ratio', async () => {
       const error = await rejection(
         transformer.transformGenerationRequest({ ...BASE_REQUEST, aspect_ratio: 'wide' })

@@ -82,6 +82,27 @@ const AUDIO_OPTIONS = [
   { value: 'off', label: 'Off' },
 ];
 
+type SelectOption = { value: string; label: string };
+
+/**
+ * Catalog values win when known; a catalog entry without the list hides the
+ * control; no catalog falls back to the legacy fixed list.
+ */
+function catalogOptions<T extends string | number>(
+  values: T[] | undefined,
+  hasCatalog: boolean,
+  legacy: SelectOption[] | undefined,
+  label: (value: T) => string = String
+): SelectOption[] | undefined {
+  if (values?.length) {
+    return [
+      DEFAULT_OPTION,
+      ...values.map((value) => ({ value: String(value), label: label(value) })),
+    ];
+  }
+  return hasCatalog ? undefined : legacy;
+}
+
 const FieldLabel = ({ htmlFor, children }: { htmlFor: string; children: string }) => (
   <label
     htmlFor={htmlFor}
@@ -133,46 +154,25 @@ export const PlaygroundVideo = memo(
     const [size, setSize] = useState('');
     const [seed, setSeed] = useState('');
     // Catalog-supported values replace the legacy fixed lists when known.
-    const durationOptions = videoCapabilities?.supported_durations?.length
-      ? [
-          DEFAULT_OPTION,
-          ...videoCapabilities.supported_durations.map((value) => ({
-            value: String(value),
-            label: `${value}s`,
-          })),
-        ]
-      : videoCapabilities
-        ? undefined
-        : DURATION_OPTIONS;
-    const aspectRatioOptions = videoCapabilities?.supported_aspect_ratios?.length
-      ? [
-          DEFAULT_OPTION,
-          ...videoCapabilities.supported_aspect_ratios.map((value) => ({
-            value,
-            label: value,
-          })),
-        ]
-      : videoCapabilities
-        ? undefined
-        : ASPECT_RATIO_OPTIONS;
-    const resolutionOptions = videoCapabilities?.supported_resolutions?.length
-      ? [
-          DEFAULT_OPTION,
-          ...videoCapabilities.supported_resolutions.map((value) => ({
-            value,
-            label: value,
-          })),
-        ]
-      : videoCapabilities
-        ? undefined
-        : RESOLUTION_OPTIONS;
-    const sizeOptions = videoCapabilities?.supported_sizes?.length
-      ? [
-          DEFAULT_OPTION,
-          ...videoCapabilities.supported_sizes.map((value) => ({ value, label: value })),
-        ]
-      : undefined;
-    const showAudio = !videoCapabilities || typeof videoCapabilities.generate_audio === 'boolean';
+    const hasCatalog = videoCapabilities !== undefined;
+    const durationOptions = catalogOptions(
+      videoCapabilities?.supported_durations,
+      hasCatalog,
+      DURATION_OPTIONS,
+      (value) => `${value}s`
+    );
+    const aspectRatioOptions = catalogOptions(
+      videoCapabilities?.supported_aspect_ratios,
+      hasCatalog,
+      ASPECT_RATIO_OPTIONS
+    );
+    const resolutionOptions = catalogOptions(
+      videoCapabilities?.supported_resolutions,
+      hasCatalog,
+      RESOLUTION_OPTIONS
+    );
+    const sizeOptions = catalogOptions(videoCapabilities?.supported_sizes, hasCatalog, undefined);
+    const showAudio = !videoCapabilities || videoCapabilities.generate_audio === true;
     const supportsSeed = videoCapabilities?.seed === true;
     const [generating, setGenerating] = useState(false);
     const [cancelRequested, setCancelRequested] = useState(false);

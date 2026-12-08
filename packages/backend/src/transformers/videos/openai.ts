@@ -9,6 +9,7 @@ import {
   VideoRequestValidationError,
   type VideoUpstreamRequest,
 } from '../../types/video';
+import { parseAspectRatio } from '../aspect-ratio';
 import {
   identityJobStatus,
   inputToUrl,
@@ -72,12 +73,11 @@ function sizeFromResolution(resolution?: string, aspectRatio?: string): string |
       `OpenAI video targets cannot map resolution '${resolution}' to a size`
     );
   }
-  const ratio = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(aspectRatio ?? '16:9');
-  const ratioWidth = ratio ? Number(ratio[1]) : 0;
-  const ratioHeight = ratio ? Number(ratio[2]) : 0;
-  if (ratioWidth <= 0 || ratioHeight <= 0) {
+  const ratio = parseAspectRatio(aspectRatio ?? '16:9');
+  if (!ratio) {
     throw new VideoRequestValidationError(`Invalid aspect_ratio '${aspectRatio}'`);
   }
+  const { width: ratioWidth, height: ratioHeight } = ratio;
   // Dimensions must be even for video encoders.
   return ratioWidth >= ratioHeight
     ? `${Math.round((shortSide * ratioWidth) / ratioHeight / 2) * 2}x${shortSide}`

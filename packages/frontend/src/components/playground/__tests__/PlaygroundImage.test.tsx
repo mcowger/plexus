@@ -132,6 +132,8 @@ describe('PlaygroundImage', () => {
           imageCapabilities={{
             supported_parameters: {
               aspect_ratio: { type: 'enum', values: ['16:9', '1:1'] },
+              size: { type: 'enum', values: ['1024x1024'] },
+              output_format: { type: 'enum', values: ['jpeg', 'png'] },
               n: { type: 'range', min: 1, max: 2 },
               seed: { type: 'boolean' },
             },
@@ -143,7 +145,7 @@ describe('PlaygroundImage', () => {
     // Legacy fixed-list controls the catalog does not declare are not offered.
     expect(container.querySelector('#playground-image-style')).toBeNull();
     expect(container.querySelector('#playground-image-quality')).toBeNull();
-    expect(container.querySelector('#playground-image-size')).toBeNull();
+    expect(container.querySelector('#playground-image-size')).not.toBeNull();
     const aspect = container.querySelector('#playground-image-aspect') as HTMLSelectElement;
     expect(aspect).not.toBeNull();
     expect(Array.from(aspect.options).map((o) => o.value)).toEqual(['', '16:9', '1:1']);
@@ -153,6 +155,18 @@ describe('PlaygroundImage', () => {
     await act(async () => {
       aspect.value = '16:9';
       aspect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const sizeSelect = container.querySelector('#playground-image-size') as HTMLSelectElement;
+    await act(async () => {
+      sizeSelect.value = '1024x1024';
+      sizeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // Size takes precedence: aspect/resolution are disabled and not sent.
+    expect(aspect.disabled).toBe(true);
+    const format = container.querySelector('#playground-image-format') as HTMLSelectElement;
+    await act(async () => {
+      format.value = 'jpeg';
+      format.dispatchEvent(new Event('change', { bubbles: true }));
     });
     const seedInput = container.querySelector('#playground-image-seed') as HTMLInputElement;
     await act(async () => {
@@ -173,8 +187,10 @@ describe('PlaygroundImage', () => {
     expect(JSON.parse(init.body as string)).toEqual({
       model: 'img-alias',
       prompt: 'a red fox',
-      aspect_ratio: '16:9',
+      size: '1024x1024',
+      output_format: 'jpeg',
       seed: 42,
     });
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,QUJD');
   });
 });

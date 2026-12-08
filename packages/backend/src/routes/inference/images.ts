@@ -363,11 +363,9 @@ export async function registerImagesRoute(
       // Edits share the generation IR: every upload becomes an input
       // reference; the optional mask rides alongside it.
       const editSeed = formFields.seed ? parseInt(formFields.seed, 10) : undefined;
-      let unifiedRequest: UnifiedImageGenerationRequest = {
+      const editFields = {
         model: formFields.model,
         prompt: formFields.prompt,
-        input_references: refs,
-        ...(maskBuffer ? { mask: imageReferenceFromBuffer(maskBuffer, maskMimeType) } : {}),
         n: formFields.n ? parseInt(formFields.n) : undefined,
         size: formFields.size,
         resolution: formFields.resolution,
@@ -377,7 +375,15 @@ export async function registerImagesRoute(
         style: formFields.style,
         output_format: formFields.output_format,
         background: formFields.background,
-        ...(editSeed !== undefined && Number.isInteger(editSeed) ? { seed: editSeed } : {}),
+        seed: editSeed,
+      };
+      // Same field validation as the generation routes, so bad multipart
+      // values fail here as 400s instead of reaching the upstream.
+      validateOpenRouterRequest(editFields);
+      let unifiedRequest: UnifiedImageGenerationRequest = {
+        ...editFields,
+        input_references: refs,
+        ...(maskBuffer ? { mask: imageReferenceFromBuffer(maskBuffer, maskMimeType) } : {}),
         user: formFields.user,
         requestId,
         incomingApiType: 'images',

@@ -111,6 +111,23 @@ describe('ImageTransformer', () => {
       expect(landscape.size).toBe('1792x1024');
     });
 
+    it('treats size auto as unset when aspect or resolution hints are present', async () => {
+      const withAspect = await transformer.transformGenerationRequest({
+        model: 'gpt-image-1.5',
+        prompt: 'Test',
+        size: 'auto',
+        aspect_ratio: '16:9',
+      });
+      expect(withAspect.size).toBe('1792x1024');
+
+      const alone = await transformer.transformGenerationRequest({
+        model: 'gpt-image-1.5',
+        prompt: 'Test',
+        size: 'auto',
+      });
+      expect(alone.size).toBe('auto');
+    });
+
     it('rejects a malformed aspect ratio', async () => {
       const promise = transformer.transformGenerationRequest({
         model: 'gpt-image-1.5',

@@ -20,11 +20,19 @@ type GeneratedImage = {
   src: string;
   prompt: string;
   model: string;
+  mediaType: string;
 };
 
 type ImageGenerationResponse = {
-  data?: Array<{ b64_json?: string; url?: string }>;
+  data?: Array<{ b64_json?: string; url?: string; media_type?: string }>;
   error?: { message?: string };
+};
+
+const OUTPUT_FORMAT_MEDIA_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
 };
 
 const DEFAULT_OPTION = { value: '', label: 'Default' };
@@ -152,9 +160,14 @@ export const PlaygroundImage = memo(
             prompt: trimmed,
             // response_format is omitted: gpt-image models reject it; results fall back to url.
             ...(Number(count) > 1 && { n: Number(count) }),
-            ...(sizeOptions && size && { size }),
-            ...(aspectRatioOptions && aspectRatio && { aspect_ratio: aspectRatio }),
-            ...(resolutionOptions && resolution && { resolution }),
+            // An explicit size wins: the backend rejects size combined with a
+            // mismatched aspect ratio or resolution tier.
+            ...(sizeOptions && size
+              ? { size }
+              : {
+                  ...(aspectRatioOptions && aspectRatio && { aspect_ratio: aspectRatio }),
+                  ...(resolutionOptions && resolution && { resolution }),
+                }),
             ...(qualityOptions && quality && { quality }),
             ...(!hasCatalog && style && { style }),
             ...(outputFormatOptions && outputFormat && { output_format: outputFormat }),
@@ -168,8 +181,14 @@ export const PlaygroundImage = memo(
         }
 
         const generated = (payload.data ?? []).flatMap((item) => {
-          const src = item.b64_json ? `data:image/png;base64,${item.b64_json}` : item.url;
-          return src ? [{ id: generateUUID(), src, prompt: trimmed, model: selectedModel }] : [];
+          const mediaType =
+            item.media_type ??
+            (outputFormat ? OUTPUT_FORMAT_MEDIA_TYPES[outputFormat] : undefined) ??
+            'image/png';
+          const src = item.b64_json ? `data:${mediaType};base64,${item.b64_json}` : item.url;
+          return src
+            ? [{ id: generateUUID(), src, prompt: trimmed, model: selectedModel, mediaType }]
+            : [];
         });
         if (generated.length === 0) throw new Error('The response contained no images.');
         setImages((current) => [...generated, ...current]);
@@ -238,6 +257,7 @@ export const PlaygroundImage = memo(
                   value={aspectRatio}
                   onChange={setAspectRatio}
                   options={aspectRatioOptions}
+                  disabled={!!size}
                   className="h-8 py-1 text-xs"
                 />
               </div>
@@ -250,6 +270,7 @@ export const PlaygroundImage = memo(
                   value={resolution}
                   onChange={setResolution}
                   options={resolutionOptions}
+                  disabled={!!size}
                   className="h-8 py-1 text-xs"
                 />
               </div>
@@ -372,7 +393,7 @@ export const PlaygroundImage = memo(
                   </div>
                   <a
                     href={image.src}
-                    download={`plexus-image-${images.length - index}.png`}
+                    download={`plexus-image-${images.length - index}.${image.mediaType.split('/')[1]?.replace('+xml', '') ?? 'png'}`}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Download image"
