@@ -23,9 +23,15 @@ import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
 import { api, KeyConfig } from '../lib/api';
+import type { NormalizedImageMetadata, NormalizedVideoMetadata } from '../types/aliases';
+
+type ModelCapabilities = {
+  image?: NormalizedImageMetadata;
+  video?: NormalizedVideoMetadata;
+};
 
 type ModelListResponse = {
-  data?: Array<{ id?: string; type?: string }>;
+  data?: Array<{ id?: string; type?: string } & ModelCapabilities>;
 };
 
 type PlaygroundMode = 'chat' | 'image' | 'video';
@@ -190,6 +196,9 @@ export const Playground = () => {
   const [models, setModels] = useState<string[]>([]);
   const [imageModels, setImageModels] = useState<Set<string>>(() => new Set());
   const [videoModels, setVideoModels] = useState<Set<string>>(() => new Set());
+  const [modelCapabilities, setModelCapabilities] = useState<Map<string, ModelCapabilities>>(
+    () => new Map()
+  );
   const [selectedModel, setSelectedModel] = useState(() => preferences.selectedModel ?? '');
   const [selectedApi, setSelectedApi] = useState<PlaygroundApi>(
     () => preferences.selectedApi ?? 'openai-completions'
@@ -267,6 +276,15 @@ export const Playground = () => {
         );
       setImageModels(modelsOfType('image'));
       setVideoModels(modelsOfType('video'));
+      setModelCapabilities(
+        new Map(
+          (modelResponse.data ?? []).flatMap((model) =>
+            model.id && (model.image || model.video)
+              ? [[model.id, { image: model.image, video: model.video }]]
+              : []
+          )
+        )
+      );
       setSelectedKeyName((current) =>
         current && sortedKeys.some((key) => key.key === current)
           ? current
@@ -404,6 +422,7 @@ export const Playground = () => {
           <PlaygroundImage
             key={`${key.key}:${model}`}
             selectedKey={key}
+            imageCapabilities={modelCapabilities.get(model)?.image}
             selectedModel={model}
             onRoutingPending={handleRoutingPending}
           />
@@ -414,6 +433,7 @@ export const Playground = () => {
             key={`${key.key}:${model}`}
             selectedKey={key}
             selectedModel={model}
+            videoCapabilities={modelCapabilities.get(model)?.video}
             onRoutingPending={handleRoutingPending}
           />
         );

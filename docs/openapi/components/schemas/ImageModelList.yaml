@@ -1,0 +1,42 @@
+type: object
+description: Image model aliases the calling key can use as `model` in `POST /v1/images`.
+required:
+  - object
+  - data
+properties:
+  object:
+    type: string
+    const: list
+  data:
+    type: array
+    items:
+      type: object
+      required:
+        - id
+        - object
+        - type
+      properties:
+        id:
+          type: string
+          description: Alias ID to send as `model`.
+        object:
+          type: string
+          const: model
+        type:
+          type: string
+          const: image
+        name:
+          type: string
+          description: Display name from the alias metadata, when known.
+        supported_parameters:
+          type: object
+          additionalProperties: true
+          description: >-
+            Capability descriptor per unified request field (such as
+            `aspect_ratio`, `resolution`, `size`, `quality`, `output_format`,
+            `background`, `n`, `seed`, `input_references`). Each value is an
+            enum (`values`), range (`min`/`max`), or boolean descriptor. An
+            absent key means the model does not support that parameter.
+        supports_streaming:
+          type: boolean
+          description: Whether the model supports streaming image responses.

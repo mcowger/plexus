@@ -72,7 +72,7 @@ function sizeFromResolution(resolution?: string, aspectRatio?: string): string |
       `OpenAI video targets cannot map resolution '${resolution}' to a size`
     );
   }
-  const ratio = /^(\d+):(\d+)$/.exec(aspectRatio ?? '16:9');
+  const ratio = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(aspectRatio ?? '16:9');
   const ratioWidth = ratio ? Number(ratio[1]) : 0;
   const ratioHeight = ratio ? Number(ratio[2]) : 0;
   if (ratioWidth <= 0 || ratioHeight <= 0) {

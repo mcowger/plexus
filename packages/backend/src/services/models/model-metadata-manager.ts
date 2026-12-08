@@ -45,6 +45,18 @@ const DEFAULT_METADATA_SOURCES: MetadataCatalogSources = {
 
 // ─── Normalized model metadata (OpenRouter-style) ──────────────────────────
 // All three sources are normalized into this shape.
+/** OpenRouter image capability descriptor for one unified request field. */
+export type ImageParameterDescriptor =
+  | { type: 'enum'; values: string[] }
+  | { type: 'range'; min: number; max: number }
+  | { type: 'boolean' };
+
+/** Image generation capabilities (OpenRouter `/images/models` catalog). */
+export interface NormalizedImageMetadata {
+  /** Capability descriptor per unified request field; an absent key means unsupported. */
+  supported_parameters?: Record<string, ImageParameterDescriptor>;
+  supports_streaming?: boolean;
+}
 
 export interface NormalizedModelMetadata {
   /** Source-native ID (for reference) */
@@ -83,6 +95,8 @@ export interface NormalizedModelMetadata {
     context_length?: number;
     max_completion_tokens?: number;
   };
+  /** Image generation capabilities (OpenRouter `/images/models` catalog). */
+  image?: NormalizedImageMetadata;
   /** Video generation capabilities (OpenRouter `/videos/models` catalog). */
   video?: {
     supported_durations?: number[];
@@ -91,6 +105,7 @@ export interface NormalizedModelMetadata {
     supported_sizes?: string[];
     supported_frame_images?: string[];
     generate_audio?: boolean | null;
+    seed?: boolean | null;
   };
 }
 
@@ -145,7 +160,8 @@ interface OpenRouterRawModel {
         }>
       | undefined;
   };
-  supported_parameters?: string[];
+  /** Chat/embeddings catalogs: parameter names. Images catalog: capability descriptors. */
+  supported_parameters?: string[] | Record<string, unknown>;
   top_provider?: {
     context_length?: number;
     max_completion_tokens?: number;
@@ -156,13 +172,15 @@ interface OpenRouterRawModel {
   supported_sizes?: string[];
   supported_frame_images?: string[];
   generate_audio?: boolean | null;
+  seed?: boolean | null;
+  supports_streaming?: boolean;
 }
 
 interface OpenRouterResponse {
   data: OpenRouterRawModel[];
 }
 
-type OpenRouterCatalogKind = 'models' | 'embeddings' | 'videos';
+type OpenRouterCatalogKind = 'models' | 'embeddings' | 'videos' | 'images';
 
 interface ModelsDevModel {
   id: string;
@@ -247,6 +265,16 @@ function inferOpenRouterArchitecture(
   kind: OpenRouterCatalogKind
 ): OpenRouterRawModel['architecture'] {
   if (raw.architecture) return raw.architecture;
+  if (kind === 'images') {
+    const descriptors = normalizeImageParameterDescriptors(raw.supported_parameters);
+    const inputModalities = ['text'];
+    if (descriptors?.input_references) inputModalities.push('image');
+    return {
+      modality: `${inputModalities.join('+')}->image`,
+      input_modalities: inputModalities,
+      output_modalities: ['image'],
+    };
+  }
   if (kind !== 'videos') return undefined;
 
   const inputModalities = ['text'];
@@ -261,11 +289,67 @@ function inferOpenRouterArchitecture(
   };
 }
 
+/** Keeps only well-formed OpenRouter image capability descriptors (enum/range/boolean). */
+function normalizeImageParameterDescriptors(
+  raw: OpenRouterRawModel['supported_parameters']
+): Record<string, ImageParameterDescriptor> | undefined {
+  if (!raw || Array.isArray(raw) || typeof raw !== 'object') return undefined;
+
+  const descriptors: Record<string, ImageParameterDescriptor> = {};
+  for (const [field, descriptor] of Object.entries(raw)) {
+    if (!descriptor || typeof descriptor !== 'object' || !('type' in descriptor)) continue;
+
+    if (descriptor.type === 'enum' && 'values' in descriptor && Array.isArray(descriptor.values)) {
+      const values = descriptor.values.filter(
+        (value): value is string => typeof value === 'string' && value.length > 0
+      );
+      if (values.length > 0) descriptors[field] = { type: 'enum', values };
+    } else if (
+      descriptor.type === 'range' &&
+      'min' in descriptor &&
+      'max' in descriptor &&
+      typeof descriptor.min === 'number' &&
+      Number.isFinite(descriptor.min) &&
+      typeof descriptor.max === 'number' &&
+      Number.isFinite(descriptor.max)
+    ) {
+      descriptors[field] = { type: 'range', min: descriptor.min, max: descriptor.max };
+    } else if (descriptor.type === 'boolean') {
+      descriptors[field] = { type: 'boolean' };
+    }
+  }
+  return Object.keys(descriptors).length > 0 ? descriptors : undefined;
+}
+
+/** Media catalogs enrich a base `/models` entry instead of replacing it. */
+function mergeOpenRouterMedia(
+  base: NormalizedModelMetadata,
+  media: NormalizedModelMetadata
+): NormalizedModelMetadata {
+  return {
+    ...base,
+    // Media catalogs only fill gaps: a dual-surface model (chat + image)
+    // keeps its base architecture and chat parameter list.
+    ...(base.description === undefined &&
+      media.description !== undefined && { description: media.description }),
+    ...(base.architecture === undefined &&
+      media.architecture !== undefined && { architecture: media.architecture }),
+    ...(base.supported_parameters === undefined &&
+      media.supported_parameters !== undefined && {
+        supported_parameters: media.supported_parameters,
+      }),
+    ...(media.image !== undefined && { image: media.image }),
+    ...(media.video !== undefined && { video: media.video }),
+  };
+}
+
 function normalizeOpenRouterModel(
   raw: OpenRouterRawModel,
   kind: OpenRouterCatalogKind = 'models'
 ): NormalizedModelMetadata {
   const architecture = inferOpenRouterArchitecture(raw, kind);
+  const imageParameters =
+    kind === 'images' ? normalizeImageParameterDescriptors(raw.supported_parameters) : undefined;
 
   return {
     id: raw.id,
@@ -296,11 +380,21 @@ function normalizeOpenRouterModel(
               })),
         }
       : undefined,
-    supported_parameters: raw.supported_parameters,
+    supported_parameters: Array.isArray(raw.supported_parameters)
+      ? raw.supported_parameters
+      : imageParameters
+        ? Object.keys(imageParameters)
+        : undefined,
     top_provider: normalizeTopProvider(
       raw.top_provider?.context_length,
       raw.top_provider?.max_completion_tokens
     ),
+    ...(kind === 'images' && {
+      image: {
+        supported_parameters: imageParameters,
+        supports_streaming: raw.supports_streaming,
+      },
+    }),
     ...(kind === 'videos' && {
       video: {
         supported_durations: raw.supported_durations,
@@ -309,6 +403,7 @@ function normalizeOpenRouterModel(
         supported_sizes: raw.supported_sizes,
         supported_frame_images: raw.supported_frame_images,
         generate_audio: raw.generate_audio,
+        seed: raw.seed,
       },
     }),
   };
@@ -570,7 +665,12 @@ export class ModelMetadataManager {
         }
         for (const model of raw.data) {
           if (model.id) {
-            nextMap.set(model.id, normalizeOpenRouterModel(model, kind));
+            const normalized = normalizeOpenRouterModel(model, kind);
+            const existing = nextMap.get(model.id);
+            nextMap.set(
+              model.id,
+              existing ? mergeOpenRouterMedia(existing, normalized) : normalized
+            );
           }
         }
       };
@@ -721,9 +821,13 @@ export class ModelMetadataManager {
     const videos = new URL(url);
     videos.pathname = url.pathname.replace(/\/models$/, '/videos/models');
 
+    const images = new URL(url);
+    images.pathname = url.pathname.replace(/\/models$/, '/images/models');
+
     return [
       { source: embeddings.toString(), kind: 'embeddings' },
       { source: videos.toString(), kind: 'videos' },
+      { source: images.toString(), kind: 'images' },
     ];
   }
 
@@ -912,6 +1016,14 @@ export function mergeOverrides(
     }),
     ...(base?.top_provider !== undefined && { top_provider: { ...base.top_provider } }),
     ...(base?.video !== undefined && { video: { ...base.video } }),
+    ...(base?.image !== undefined && {
+      image: {
+        ...base.image,
+        ...(base.image.supported_parameters !== undefined && {
+          supported_parameters: { ...base.image.supported_parameters },
+        }),
+      },
+    }),
   };
 
   if (overrides.name !== undefined) merged.name = overrides.name;
@@ -943,7 +1055,9 @@ export function mergeOverrides(
     merged.pricing === undefined &&
     merged.architecture === undefined &&
     merged.supported_parameters === undefined &&
-    merged.top_provider === undefined
+    merged.top_provider === undefined &&
+    merged.image === undefined &&
+    merged.video === undefined
   ) {
     return undefined;
   }
@@ -1162,8 +1276,23 @@ export function resolveModelMetadata(
     ? manager.findExactMetadata(identity.provider, identity.model)
     : undefined;
   if (exact) {
-    const metadata = mergeOverrides(exact.metadata, configured?.overrides);
-    if (metadata) withDefaultShortName(metadata, metadata.id || identity.model);
+    let metadata = mergeOverrides(exact.metadata, configured?.overrides);
+    if (metadata) {
+      // models.dev/catwalk hits win exact lookup but carry no generation
+      // capabilities; borrow them from the OpenRouter media catalogs. Copy
+      // first: without overrides `metadata` is the cached catalog entry.
+      if (identity.provider && (!metadata.image || !metadata.video)) {
+        const media = manager.getMetadata('openrouter', `${identity.provider}/${identity.model}`);
+        if (media && ((!metadata.image && media.image) || (!metadata.video && media.video))) {
+          metadata = {
+            ...metadata,
+            ...(!metadata.image && media.image ? { image: media.image } : {}),
+            ...(!metadata.video && media.video ? { video: media.video } : {}),
+          };
+        }
+      }
+      withDefaultShortName(metadata, metadata.id || identity.model);
+    }
     return metadata
       ? { ...exact, metadata: applyConfiguredModelType(metadata, modelConfig.type) }
       : undefined;

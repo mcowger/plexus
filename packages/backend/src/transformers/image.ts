@@ -32,7 +32,6 @@ const IMAGE_ASPECT_RATIOS = new Set([
   '21:9',
   'auto',
 ]);
-const IMAGE_QUALITIES = new Set(['auto', 'low', 'medium', 'high']);
 const IMAGE_OUTPUT_FORMATS = new Set(['png', 'jpeg', 'webp', 'svg']);
 const IMAGE_BACKGROUNDS = new Set(['auto', 'transparent', 'opaque']);
 const MAX_IMAGE_REFERENCES = 16;
@@ -263,7 +262,7 @@ function validateSizeAndAspectRatio(
   resolution: ImageResolution | undefined,
   aspectRatio: string | undefined
 ): void {
-  if (size && resolution && resolutionTierForSize(size) !== resolution) {
+  if (size && size !== 'auto' && resolution && resolutionTierForSize(size) !== resolution) {
     throw new ImageRequestValidationError(
       `size '${size}' conflicts with resolution '${resolution}'`
     );
@@ -283,7 +282,7 @@ function validateSizeAndAspectRatio(
   }
 }
 
-function validateOpenRouterRequest(input: any): void {
+export function validateOpenRouterRequest(input: any): void {
   requireNonEmptyString(input.model, 'model');
   requireNonEmptyString(input.prompt, 'prompt');
 
@@ -299,17 +298,21 @@ function validateOpenRouterRequest(input: any): void {
   if (
     input.size !== undefined &&
     (typeof input.size !== 'string' ||
-      (!PIXEL_SIZE_PATTERN.test(input.size) && !TIER_SIZE_PATTERN.test(input.size)))
+      (input.size !== 'auto' &&
+        !PIXEL_SIZE_PATTERN.test(input.size) &&
+        !TIER_SIZE_PATTERN.test(input.size)))
   ) {
     throw new ImageRequestValidationError(
-      'size must be a resolution tier or pixel dimensions such as 1024x1024'
+      'size must be auto, a resolution tier, or pixel dimensions such as 1024x1024'
     );
   }
   if (
     input.quality !== undefined &&
-    (typeof input.quality !== 'string' || !IMAGE_QUALITIES.has(input.quality))
+    (typeof input.quality !== 'string' || input.quality.length === 0)
   ) {
-    throw new ImageRequestValidationError('quality must be one of auto, low, medium, or high');
+    // Quality values are per-model (auto/low/medium/high, standard/hd, …);
+    // the upstream catalog, not ingress, decides which a model accepts.
+    throw new ImageRequestValidationError('quality must be a non-empty string');
   }
   if (
     input.output_format !== undefined &&
@@ -439,7 +442,8 @@ export function resolveOpenAISize(request: UnifiedImageGenerationRequest): strin
     return request.size;
   }
   if (request.aspect_ratio && request.aspect_ratio !== 'auto') {
-    const size = OPENAI_ASPECT_RATIO_SIZES[request.aspect_ratio];
+    const size =
+      OPENAI_ASPECT_RATIO_SIZES[request.aspect_ratio] ?? sizeFromAspectRatio(request.aspect_ratio);
     if (!size) {
       throw new ImageRequestValidationError(
         `OpenAI-compatible image targets cannot map aspect_ratio '${request.aspect_ratio}'`
@@ -449,6 +453,21 @@ export function resolveOpenAISize(request: UnifiedImageGenerationRequest): strin
   }
   if (request.resolution) return OPENAI_TIER_SIZES[request.resolution];
   return undefined;
+}
+
+/**
+ * Snap an unlisted `W:H` ratio to the nearest legacy OpenAI frame by
+ * orientation. Inventing exact pixel sizes would only move the failure to
+ * upstreams that accept a fixed size menu.
+ */
+function sizeFromAspectRatio(aspectRatio: string): string | undefined {
+  const match = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(aspectRatio);
+  if (!match) return undefined;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!(width > 0) || !(height > 0)) return undefined;
+  if (width === height) return '1024x1024';
+  return width > height ? '1792x1024' : '1024x1792';
 }
 
 function appendFormValue(formData: FormData, key: string, value: unknown): void {

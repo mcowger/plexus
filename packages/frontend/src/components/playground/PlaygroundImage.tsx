@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 
 import type { KeyConfig } from '../../lib/api';
 import { generateUUID } from '../../lib/clipboard';
+import type { NormalizedImageMetadata } from '../../types/aliases';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 
@@ -10,6 +11,8 @@ type PlaygroundImageProps = {
   selectedKey: KeyConfig;
   selectedModel: string;
   onRoutingPending: (clientRequestId: string) => void;
+  /** OpenRouter catalog capabilities for the selected model; drives which controls appear. */
+  imageCapabilities?: NormalizedImageMetadata;
 };
 
 type GeneratedImage = {
@@ -46,6 +49,31 @@ const COUNT_OPTIONS = [1, 2, 3, 4].map((count) => ({
   label: String(count),
 }));
 
+type SelectOption = { value: string; label: string };
+
+function enumOptionsOf(
+  capabilities: NormalizedImageMetadata | undefined,
+  field: string
+): SelectOption[] | undefined {
+  const descriptor = capabilities?.supported_parameters?.[field];
+  if (descriptor?.type !== 'enum' || descriptor.values.length === 0) return undefined;
+  return [DEFAULT_OPTION, ...descriptor.values.map((value) => ({ value, label: value }))];
+}
+
+function countOptionsOf(
+  capabilities: NormalizedImageMetadata | undefined
+): SelectOption[] | undefined {
+  const descriptor = capabilities?.supported_parameters?.n;
+  if (descriptor?.type !== 'range') return undefined;
+  const options: SelectOption[] = [];
+  // The bound is catalog-controlled; cap it so a bogus `max` cannot freeze the tab.
+  const upper = Math.min(descriptor.max, 10);
+  for (let count = Math.max(1, descriptor.min); count <= upper; count += 1) {
+    options.push({ value: String(count), label: String(count) });
+  }
+  return options.length > 0 ? options : undefined;
+}
+
 const FieldLabel = ({ htmlFor, children }: { htmlFor: string; children: string }) => (
   <label
     htmlFor={htmlFor}
@@ -56,12 +84,30 @@ const FieldLabel = ({ htmlFor, children }: { htmlFor: string; children: string }
 );
 
 export const PlaygroundImage = memo(
-  ({ selectedKey, selectedModel, onRoutingPending }: PlaygroundImageProps) => {
+  ({ selectedKey, selectedModel, onRoutingPending, imageCapabilities }: PlaygroundImageProps) => {
     const [prompt, setPrompt] = useState('');
-    const [count, setCount] = useState('1');
+    const catalogCountOptions = countOptionsOf(imageCapabilities);
+    const [count, setCount] = useState(() => catalogCountOptions?.[0]?.value ?? '1');
     const [size, setSize] = useState('');
+    const [aspectRatio, setAspectRatio] = useState('');
+    const [resolution, setResolution] = useState('');
     const [quality, setQuality] = useState('');
     const [style, setStyle] = useState('');
+    const [outputFormat, setOutputFormat] = useState('');
+    const [background, setBackground] = useState('');
+    const [seed, setSeed] = useState('');
+    // A catalog entry replaces the legacy fixed lists: controls appear only
+    // for parameters the selected model actually supports.
+    const hasCatalog = imageCapabilities?.supported_parameters !== undefined;
+    const sizeOptions =
+      enumOptionsOf(imageCapabilities, 'size') ?? (hasCatalog ? undefined : SIZE_OPTIONS);
+    const qualityOptions =
+      enumOptionsOf(imageCapabilities, 'quality') ?? (hasCatalog ? undefined : QUALITY_OPTIONS);
+    const aspectRatioOptions = enumOptionsOf(imageCapabilities, 'aspect_ratio');
+    const resolutionOptions = enumOptionsOf(imageCapabilities, 'resolution');
+    const outputFormatOptions = enumOptionsOf(imageCapabilities, 'output_format');
+    const backgroundOptions = enumOptionsOf(imageCapabilities, 'background');
+    const supportsSeed = imageCapabilities?.supported_parameters?.seed !== undefined;
     const [generating, setGenerating] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [images, setImages] = useState<GeneratedImage[]>([]);
@@ -106,9 +152,14 @@ export const PlaygroundImage = memo(
             prompt: trimmed,
             // response_format is omitted: gpt-image models reject it; results fall back to url.
             ...(Number(count) > 1 && { n: Number(count) }),
-            ...(size && { size }),
-            ...(quality && { quality }),
-            ...(style && { style }),
+            ...(sizeOptions && size && { size }),
+            ...(aspectRatioOptions && aspectRatio && { aspect_ratio: aspectRatio }),
+            ...(resolutionOptions && resolution && { resolution }),
+            ...(qualityOptions && quality && { quality }),
+            ...(!hasCatalog && style && { style }),
+            ...(outputFormatOptions && outputFormat && { output_format: outputFormat }),
+            ...(backgroundOptions && background && { background }),
+            ...(supportsSeed && /^-?\d+$/.test(seed.trim()) && { seed: parseInt(seed, 10) }),
           }),
         });
         const payload = (await response.json().catch(() => ({}))) as ImageGenerationResponse;
@@ -161,40 +212,109 @@ export const PlaygroundImage = memo(
                 id="playground-image-count"
                 value={count}
                 onChange={setCount}
-                options={COUNT_OPTIONS}
+                options={
+                  catalogCountOptions ?? (hasCatalog ? [{ value: '1', label: '1' }] : COUNT_OPTIONS)
+                }
                 className="h-8 py-1 text-xs"
               />
             </div>
-            <div className="space-y-1">
-              <FieldLabel htmlFor="playground-image-size">Size</FieldLabel>
-              <Select
-                id="playground-image-size"
-                value={size}
-                onChange={setSize}
-                options={SIZE_OPTIONS}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <FieldLabel htmlFor="playground-image-quality">Quality</FieldLabel>
-              <Select
-                id="playground-image-quality"
-                value={quality}
-                onChange={setQuality}
-                options={QUALITY_OPTIONS}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <FieldLabel htmlFor="playground-image-style">Style</FieldLabel>
-              <Select
-                id="playground-image-style"
-                value={style}
-                onChange={setStyle}
-                options={STYLE_OPTIONS}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
+            {sizeOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-size">Size</FieldLabel>
+                <Select
+                  id="playground-image-size"
+                  value={size}
+                  onChange={setSize}
+                  options={sizeOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {aspectRatioOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-aspect">Aspect Ratio</FieldLabel>
+                <Select
+                  id="playground-image-aspect"
+                  value={aspectRatio}
+                  onChange={setAspectRatio}
+                  options={aspectRatioOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {resolutionOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-resolution">Resolution</FieldLabel>
+                <Select
+                  id="playground-image-resolution"
+                  value={resolution}
+                  onChange={setResolution}
+                  options={resolutionOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {qualityOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-quality">Quality</FieldLabel>
+                <Select
+                  id="playground-image-quality"
+                  value={quality}
+                  onChange={setQuality}
+                  options={qualityOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {!hasCatalog && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-style">Style</FieldLabel>
+                <Select
+                  id="playground-image-style"
+                  value={style}
+                  onChange={setStyle}
+                  options={STYLE_OPTIONS}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {outputFormatOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-format">Format</FieldLabel>
+                <Select
+                  id="playground-image-format"
+                  value={outputFormat}
+                  onChange={setOutputFormat}
+                  options={outputFormatOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {backgroundOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-background">Background</FieldLabel>
+                <Select
+                  id="playground-image-background"
+                  value={background}
+                  onChange={setBackground}
+                  options={backgroundOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {supportsSeed && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-image-seed">Seed</FieldLabel>
+                <input
+                  id="playground-image-seed"
+                  value={seed}
+                  onChange={(event) => setSeed(event.target.value)}
+                  inputMode="numeric"
+                  placeholder="Optional"
+                  className="border-border bg-bg-card-2 text-text placeholder:text-text-muted focus-visible:ring-primary h-8 w-full rounded-lg border p-2 text-xs outline-none focus-visible:ring-1"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

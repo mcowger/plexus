@@ -52,12 +52,18 @@ function resolveCodexSize(request: UnifiedImageGenerationRequest): string | unde
   }
   if (request.aspect_ratio && request.aspect_ratio !== 'auto') {
     const size = CODEX_ASPECT_RATIO_SIZES[request.aspect_ratio];
-    if (!size) {
+    if (size) return size;
+    const match = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/.exec(request.aspect_ratio);
+    const width = match ? Number(match[1]) : 0;
+    const height = match ? Number(match[2]) : 0;
+    if (!(width > 0) || !(height > 0)) {
       throw new ImageRequestValidationError(
         `Codex image targets cannot map aspect_ratio '${request.aspect_ratio}'`
       );
     }
-    return size;
+    // Unlisted ratios collapse to the nearest Codex frame by orientation.
+    if (width === height) return '1024x1024';
+    return width > height ? '1536x1024' : '1024x1536';
   }
   if (request.resolution) return OPENAI_TIER_SIZES[request.resolution];
   return undefined;

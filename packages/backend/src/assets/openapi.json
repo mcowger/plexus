@@ -1031,6 +1031,31 @@
         "operationId": "postV1ImagesEdits"
       }
     },
+    "/v1/images/models": {
+      "get": {
+        "tags": [
+          "Inference — Images"
+        ],
+        "summary": "List image model aliases",
+        "description": "Lists model aliases with `type: image`. Capability fields\n(`supported_parameters` descriptors, streaming) come from the alias\nmetadata and are present only when it lists them. Use an alias ID as\n`model` in `POST /v1/images/generations`.\n",
+        "responses": {
+          "200": {
+            "description": "Image model aliases.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageModelList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthError"
+          }
+        },
+        "operationId": "getV1ImagesModels"
+      }
+    },
     "/v1/videos": {
       "post": {
         "tags": [
@@ -13961,6 +13986,58 @@
           }
         }
       },
+      "ImageModelList": {
+        "type": "object",
+        "description": "Image model aliases the calling key can use as `model` in `POST /v1/images`.",
+        "required": [
+          "object",
+          "data"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "const": "list"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "object",
+                "type"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Alias ID to send as `model`."
+                },
+                "object": {
+                  "type": "string",
+                  "const": "model"
+                },
+                "type": {
+                  "type": "string",
+                  "const": "image"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Display name from the alias metadata, when known."
+                },
+                "supported_parameters": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "description": "Capability descriptor per unified request field (such as `aspect_ratio`, `resolution`, `size`, `quality`, `output_format`, `background`, `n`, `seed`, `input_references`). Each value is an enum (`values`), range (`min`/`max`), or boolean descriptor. An absent key means the model does not support that parameter."
+                },
+                "supports_streaming": {
+                  "type": "boolean",
+                  "description": "Whether the model supports streaming image responses."
+                }
+              }
+            }
+          }
+        }
+      },
       "VideoOpenAIJob": {
         "type": "object",
         "description": "OpenAI Video object (`object: video`). The Wokey fields are included on every OpenAI-dialect job and are `null` when the upstream does not report them. `content_url` is an absolute Plexus URL.\n",
@@ -14650,6 +14727,13 @@
                     "null"
                   ],
                   "description": "Whether the model generates audio by default. `null` when unknown."
+                },
+                "seed": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the model accepts a `seed` for reproducible output. `null` when unknown."
                 }
               }
             }
@@ -14796,6 +14880,16 @@
                 }
               }
             }
+          },
+          "image": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Image generation capabilities for image aliases, from the OpenRouter `/images/models` catalog: `supported_parameters` maps each unified request field to an enum, range, or boolean capability descriptor."
+          },
+          "video": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Video generation capabilities for video aliases, from the OpenRouter `/videos/models` catalog: `supported_durations`, `supported_resolutions`, `supported_aspect_ratios`, `supported_sizes`, `supported_frame_images`, `generate_audio`, and `seed`."
           },
           "reasoning_options": {
             "type": "array",
@@ -14945,6 +15039,16 @@
             "type": "object",
             "additionalProperties": true,
             "description": "Details of the primary upstream provider."
+          },
+          "image": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Image generation capabilities (OpenRouter `/images/models` catalog): `supported_parameters` maps each unified request field to an enum, range, or boolean capability descriptor; `supports_streaming` flags streaming support."
+          },
+          "video": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Video generation capabilities (OpenRouter `/videos/models` catalog): `supported_durations`, `supported_resolutions`, `supported_aspect_ratios`, `supported_sizes`, `supported_frame_images`, `generate_audio`, and `seed`."
           }
         }
       },

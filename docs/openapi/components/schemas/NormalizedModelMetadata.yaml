@@ -36,3 +36,19 @@ properties:
     type: object
     additionalProperties: true
     description: Details of the primary upstream provider.
+  image:
+    type: object
+    additionalProperties: true
+    description: >-
+      Image generation capabilities (OpenRouter `/images/models` catalog):
+      `supported_parameters` maps each unified request field to an enum,
+      range, or boolean capability descriptor; `supports_streaming` flags
+      streaming support.
+  video:
+    type: object
+    additionalProperties: true
+    description: >-
+      Video generation capabilities (OpenRouter `/videos/models` catalog):
+      `supported_durations`, `supported_resolutions`,
+      `supported_aspect_ratios`, `supported_sizes`,
+      `supported_frame_images`, `generate_audio`, and `seed`.

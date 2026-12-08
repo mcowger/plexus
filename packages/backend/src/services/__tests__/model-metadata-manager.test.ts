@@ -239,6 +239,87 @@ describe('ModelMetadataManager – OpenRouter source', () => {
       generate_audio: true,
     });
   });
+
+  test('loadAll merges OpenRouter images catalog descriptors onto base entries', async () => {
+    ModelMetadataManager.resetForTesting();
+    const fetchMock = spyOn(globalThis, 'fetch').mockImplementation(
+      asFetch(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.endsWith('/api/v1/images/models')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'bytedance-seed/seedream-4.5',
+                  name: 'Seedream 4.5',
+                  supported_parameters: {
+                    resolution: { type: 'enum', values: ['1K', '2K'] },
+                    aspect_ratio: { type: 'enum', values: ['16:9', '1:1'] },
+                    n: { type: 'range', min: 1, max: 4 },
+                    seed: { type: 'boolean' },
+                    bogus: { type: 'unrecognized' },
+                  },
+                  supports_streaming: false,
+                },
+                {
+                  id: 'black-forest-labs/flux-2',
+                  name: 'Flux 2',
+                  supported_parameters: {
+                    input_references: { type: 'range', min: 0, max: 10 },
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.endsWith('/api/v1/models')) {
+          return new Response(
+            JSON.stringify({
+              data: [
+                {
+                  id: 'bytedance-seed/seedream-4.5',
+                  name: 'Seedream 4.5',
+                  context_length: 131072,
+                  pricing: { prompt: '0.000001', completion: '0.000002' },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response('{}', { status: 404, statusText: 'Not Found' });
+      })
+    );
+
+    const manager = ModelMetadataManager.getInstance();
+    await manager.loadAll({
+      openrouter: 'https://openrouter.ai/api/v1/models',
+      modelsDev: '/dev/null-nonexistent',
+      catwalk: '/dev/null-nonexistent',
+    });
+
+    const seedream = manager.getMetadata('openrouter', 'bytedance-seed/seedream-4.5');
+    expect(seedream?.image?.supported_parameters).toEqual({
+      resolution: { type: 'enum', values: ['1K', '2K'] },
+      aspect_ratio: { type: 'enum', values: ['16:9', '1:1'] },
+      n: { type: 'range', min: 1, max: 4 },
+      seed: { type: 'boolean' },
+    });
+    expect(seedream?.image?.supports_streaming).toBe(false);
+    // Base `/models` fields survive the media-catalog merge.
+    expect(seedream?.context_length).toBe(131072);
+    expect(seedream?.pricing?.prompt).toBe('0.000001');
+    expect(seedream?.supported_parameters).toContain('aspect_ratio');
+
+    const flux = manager.getMetadata('openrouter', 'black-forest-labs/flux-2');
+    expect(flux?.architecture).toEqual({
+      modality: 'text+image->image',
+      input_modalities: ['text', 'image'],
+      output_modalities: ['image'],
+    });
+    fetchMock.mockRestore();
+  });
 });
 
 // ─── models.dev ───────────────────────────────────

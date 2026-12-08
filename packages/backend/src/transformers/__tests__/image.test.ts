@@ -93,6 +93,32 @@ describe('ImageTransformer', () => {
       expect(result.style).toBe('natural');
       expect(result.user).toBe('user_456');
     });
+
+    it('snaps aspect ratios outside the legacy table to the nearest legacy frame', async () => {
+      const portrait = await transformer.transformGenerationRequest({
+        model: 'gpt-image-1.5',
+        prompt: 'Test',
+        aspect_ratio: '1:4',
+      });
+      expect(portrait.size).toBe('1024x1792');
+
+      const landscape = await transformer.transformGenerationRequest({
+        model: 'gpt-image-1.5',
+        prompt: 'Test',
+        aspect_ratio: '21:9',
+      });
+      // Table-mapped ratios keep their established sizes.
+      expect(landscape.size).toBe('1792x1024');
+    });
+
+    it('rejects a malformed aspect ratio', async () => {
+      const promise = transformer.transformGenerationRequest({
+        model: 'gpt-image-1.5',
+        prompt: 'Test',
+        aspect_ratio: 'wide',
+      });
+      await expect(promise).rejects.toThrow('cannot map aspect_ratio');
+    });
   });
 
   describe('transformGenerationResponse', () => {

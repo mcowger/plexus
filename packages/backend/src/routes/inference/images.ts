@@ -1,6 +1,8 @@
 import { FastifyInstance } from 'fastify';
 
+import { getConfig } from '../../config';
 import { Dispatcher } from '../../services/dispatch/dispatcher';
+import { resolveModelMetadata } from '../../services/models/model-metadata-manager';
 import { DebugManager } from '../../services/observability/debug-manager';
 import { UsageStorageService } from '../../services/observability/usage-storage';
 import { ImageTransformer } from '../../transformers';
@@ -8,6 +10,7 @@ import {
   formatOpenRouterImageResponse,
   imageReferenceFromBuffer,
   MAX_IMAGE_REFERENCES,
+  validateOpenRouterRequest,
 } from '../../transformers/image';
 import { UnifiedImageGenerationRequest } from '../../types/unified';
 import { UsageRecord } from '../../types/usage';
@@ -146,26 +149,25 @@ export async function registerImagesRoute(
 
       const transformer = new ImageTransformer();
 
-      let unifiedRequest: UnifiedImageGenerationRequest = isOpenRouterImageRoute
-        ? await transformer.parseOpenRouterGenerationRequest({
-            ...body,
-            requestId,
-            incomingApiType: 'images',
-            originalBody: body,
-          })
-        : {
-            model: body.model,
-            prompt: body.prompt,
-            n: body.n,
-            size: body.size,
-            response_format: body.response_format,
-            quality: body.quality,
-            style: body.style,
-            user: body.user,
-            requestId,
-            incomingApiType: 'images',
-            originalBody: body,
-          };
+      let unifiedRequest: UnifiedImageGenerationRequest;
+      if (isOpenRouterImageRoute) {
+        unifiedRequest = await transformer.parseOpenRouterGenerationRequest({
+          ...body,
+          requestId,
+          incomingApiType: 'images',
+          originalBody: body,
+        });
+      } else {
+        // Same field validation as the OpenRouter-shaped route; only its
+        // b64_json response_format default is route-specific.
+        validateOpenRouterRequest(body);
+        unifiedRequest = await transformer.parseGenerationRequest({
+          ...body,
+          requestId,
+          incomingApiType: 'images',
+          originalBody: body,
+        });
+      }
       unifiedRequest = attachKeyAccessPolicy(request, unifiedRequest);
 
       const unifiedResponse = await dispatcher.dispatchImageGenerations(
@@ -256,6 +258,24 @@ export async function registerImagesRoute(
   fastify.post('/v1/images', imageGenerationHandler);
   fastify.post('/v1/images/generations', imageGenerationHandler);
 
+  /** GET /v1/images/models: image-typed aliases from config, with catalog capabilities when known. */
+  fastify.get('/v1/images/models', async () => {
+    const config = getConfig();
+    const data = Object.entries(config.models ?? {})
+      .filter(([, model]) => model.type === 'image')
+      .map(([id, model]) => {
+        const metadata = resolveModelMetadata(id, model, config.providers)?.metadata;
+        return {
+          id,
+          object: 'model',
+          type: 'image',
+          ...(metadata?.name && { name: metadata.name }),
+          ...metadata?.image,
+        };
+      });
+    return { object: 'list', data };
+  });
+
   /**
    * POST /v1/images/edits
    * OpenAI Compatible Image Editing Endpoint.
@@ -342,6 +362,7 @@ export async function registerImagesRoute(
 
       // Edits share the generation IR: every upload becomes an input
       // reference; the optional mask rides alongside it.
+      const editSeed = formFields.seed ? parseInt(formFields.seed, 10) : undefined;
       let unifiedRequest: UnifiedImageGenerationRequest = {
         model: formFields.model,
         prompt: formFields.prompt,
@@ -349,8 +370,14 @@ export async function registerImagesRoute(
         ...(maskBuffer ? { mask: imageReferenceFromBuffer(maskBuffer, maskMimeType) } : {}),
         n: formFields.n ? parseInt(formFields.n) : undefined,
         size: formFields.size,
+        resolution: formFields.resolution,
+        aspect_ratio: formFields.aspect_ratio,
         response_format: formFields.response_format,
         quality: formFields.quality,
+        style: formFields.style,
+        output_format: formFields.output_format,
+        background: formFields.background,
+        ...(editSeed !== undefined && Number.isInteger(editSeed) ? { seed: editSeed } : {}),
         user: formFields.user,
         requestId,
         incomingApiType: 'images',
