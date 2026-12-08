@@ -1,0 +1,56 @@
+type: object
+description: Video model aliases the calling key can use as `model` in `POST /v1/videos`.
+required:
+  - object
+  - data
+properties:
+  object:
+    type: string
+    const: list
+  data:
+    type: array
+    items:
+      type: object
+      required:
+        - id
+        - object
+        - type
+      properties:
+        id:
+          type: string
+          description: Alias ID to send as `model`.
+        object:
+          type: string
+          const: model
+        type:
+          type: string
+          const: video
+        name:
+          type: string
+          description: Display name from the alias metadata, when known.
+        supported_durations:
+          type: array
+          items:
+            type: integer
+          description: Clip lengths in seconds, when the metadata lists them.
+        supported_resolutions:
+          type: array
+          items:
+            type: string
+        supported_aspect_ratios:
+          type: array
+          items:
+            type: string
+        supported_sizes:
+          type: array
+          items:
+            type: string
+          description: Pixel sizes as `WIDTHxHEIGHT`.
+        supported_frame_images:
+          type: array
+          items:
+            type: string
+          description: Frame positions accepted as image input, such as `first_frame` and `last_frame`.
+        generate_audio:
+          type: [boolean, 'null']
+          description: Whether the model generates audio by default. `null` when unknown.

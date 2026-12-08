@@ -14,14 +14,14 @@ type PlaygroundVideoProps = {
   pollIntervalMs?: number;
 };
 
-/** Job statuses in the OpenRouter dialect the playground submits in. */
-type VideoJobStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled' | 'expired';
+/** Job statuses in the OpenAI/Wokey dialect, which is what a body made of shared fields gets. */
+type VideoJobStatus = 'queued' | 'in_progress' | 'completed' | 'failed' | 'cancelled';
 
 type VideoJobResponse = {
   id?: string;
   status?: VideoJobStatus;
-  error?: { message?: string } | null;
-  usage?: { cost?: number };
+  error?: { message?: string | null } | null;
+  price_usd?: number | null;
 };
 
 type GeneratedVideo = {
@@ -39,21 +39,19 @@ type GeneratedVideo = {
 type ActiveJob = { id: string; authorization: string };
 
 const TERMINAL_STATUSES: Record<VideoJobStatus, boolean> = {
-  pending: false,
+  queued: false,
   in_progress: false,
   completed: true,
   failed: true,
   cancelled: true,
-  expired: true,
 };
 
 const STATUS_LABELS: Record<VideoJobStatus, string> = {
-  pending: 'Queued',
+  queued: 'Queued',
   in_progress: 'Generating',
   completed: 'Completed',
   failed: 'Failed',
   cancelled: 'Cancelled',
-  expired: 'Expired',
 };
 
 const DEFAULT_POLL_INTERVAL_MS = 5_000;
@@ -135,18 +133,33 @@ export const PlaygroundVideo = memo(
     const abortRef = useRef<AbortController | null>(null);
     const activeJobRef = useRef<ActiveJob | null>(null);
     const objectUrlsRef = useRef<string[]>([]);
+    const videosRef = useRef<GeneratedVideo[]>([]);
+    /** Set when Cancel is pressed before the create response has told us the job id. */
+    const cancelPendingRef = useRef(false);
+
+    const authorization = `Bearer ${selectedKey.secret}`;
+    const authorizationRef = useRef(authorization);
+    authorizationRef.current = authorization;
+
+    useEffect(() => {
+      videosRef.current = videos;
+    }, [videos]);
 
     // The parent remounts this component when the key or model changes. A job still running at
-    // that point would be billed with no way to see or cancel it, so it is cancelled best-effort.
+    // that point would be billed with no way to see or cancel it, so every unfinished job the
+    // card still tracks, or has lost track of, is cancelled best-effort.
     useEffect(
       () => () => {
         abortRef.current?.abort();
         abortRef.current = null;
-        const job = activeJobRef.current;
-        if (job) {
-          fetch(`/v1/videos/${encodeURIComponent(job.id)}`, {
+        const orphaned = videosRef.current
+          .filter((video) => video.lostTrack && !TERMINAL_STATUSES[video.status])
+          .map((video) => video.id);
+        const active = activeJobRef.current;
+        for (const id of active ? [active.id, ...orphaned] : orphaned) {
+          fetch(`/v1/videos/${encodeURIComponent(id)}`, {
             method: 'DELETE',
-            headers: { Authorization: job.authorization },
+            headers: { Authorization: active?.authorization ?? authorizationRef.current },
             keepalive: true,
           }).catch(() => {});
         }
@@ -155,7 +168,7 @@ export const PlaygroundVideo = memo(
       []
     );
 
-    const authHeaders = { Authorization: `Bearer ${selectedKey.secret}` };
+    const authHeaders = { Authorization: authorization };
 
     const updateVideo = (id: string, patch: Partial<GeneratedVideo>) =>
       setVideos((current) =>
@@ -174,19 +187,109 @@ export const PlaygroundVideo = memo(
       updateVideo(id, { src });
     };
 
+    /** Polls until the job is terminal, then loads the video. Gives up after repeated failures. */
+    const track = async (
+      id: string,
+      initialStatus: VideoJobStatus,
+      controller: AbortController
+    ) => {
+      let status = initialStatus;
+      let consecutiveFailures = 0;
+      while (!TERMINAL_STATUSES[status]) {
+        await wait(pollIntervalMs * 2 ** consecutiveFailures, controller.signal);
+        try {
+          const poll = await fetch(`/v1/videos/${encodeURIComponent(id)}`, {
+            headers: authHeaders,
+            signal: controller.signal,
+          });
+          const job = await readJob(poll);
+          if (!poll.ok) throw new Error(errorMessage(job, poll.status));
+          consecutiveFailures = 0;
+          status = job.status ?? status;
+          updateVideo(id, {
+            status,
+            cost: job.price_usd ?? undefined,
+            error: job.error?.message ?? undefined,
+          });
+        } catch (pollErr) {
+          if (controller.signal.aborted) throw pollErr;
+          consecutiveFailures += 1;
+          if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
+            updateVideo(id, {
+              lostTrack: true,
+              error: pollErr instanceof Error ? pollErr.message : 'Polling the job failed',
+            });
+            return;
+          }
+        }
+      }
+
+      if (status === 'completed') await loadContent(id, controller.signal);
+    };
+
+    /** Runs one tracking session and releases the controls when it ends. */
+    const runTracking = async (controller: AbortController, work: () => Promise<void>) => {
+      try {
+        await work();
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : 'Video generation failed');
+      } finally {
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          activeJobRef.current = null;
+          setGenerating(false);
+        }
+      }
+    };
+
+    /**
+     * Asks the backend to cancel the job, but keeps polling: the upstream cancel may not be
+     * terminal yet, and the poller is what finalizes the job.
+     */
+    const requestCancel = async (job: ActiveJob) => {
+      setCancelRequested(true);
+      updateVideo(job.id, { cancelRequested: true });
+      const withdrawCancel = () => {
+        setCancelRequested(false);
+        updateVideo(job.id, { cancelRequested: false });
+      };
+      try {
+        const response = await fetch(`/v1/videos/${encodeURIComponent(job.id)}`, {
+          method: 'DELETE',
+          headers: { Authorization: job.authorization },
+        });
+        const body = await readJob(response);
+        if (!response.ok) {
+          withdrawCancel();
+          setError(
+            `${errorMessage(body, response.status)}. The job keeps running upstream and may still be billed.`
+          );
+          return;
+        }
+        if (body.status) updateVideo(job.id, { status: body.status });
+        // The backend already reports a terminal state, so there is nothing left to poll for.
+        if (body.status && TERMINAL_STATUSES[body.status]) abortRef.current?.abort();
+      } catch (err) {
+        withdrawCancel();
+        setError(err instanceof Error ? err.message : 'Cancelling the video failed');
+      }
+    };
+
     const generate = async () => {
       const trimmed = prompt.trim();
       if (!trimmed || generating) return;
 
       const controller = new AbortController();
       abortRef.current = controller;
+      cancelPendingRef.current = false;
       const clientRequestId = generateUUID();
       setGenerating(true);
       setCancelRequested(false);
       setError(null);
       onRoutingPending(clientRequestId);
 
-      try {
+      await runTracking(controller, async () => {
         const response = await fetch('/v1/videos', {
           method: 'POST',
           signal: controller.signal,
@@ -210,90 +313,94 @@ export const PlaygroundVideo = memo(
         }
 
         const id = created.id;
-        activeJobRef.current = { id, authorization: authHeaders.Authorization };
-        let status = created.status ?? 'pending';
+        const job = { id, authorization };
+        activeJobRef.current = job;
+        const status = created.status ?? 'queued';
+        // A create can already be terminal (for example failed), in which case no poll runs.
         setVideos((current) => [
-          { id, prompt: trimmed, model: selectedModel, status, cost: created.usage?.cost },
+          {
+            id,
+            prompt: trimmed,
+            model: selectedModel,
+            status,
+            cost: created.price_usd ?? undefined,
+            error: created.error?.message ?? undefined,
+          },
           ...current,
         ]);
-
-        let consecutiveFailures = 0;
-        while (!TERMINAL_STATUSES[status]) {
-          await wait(pollIntervalMs * 2 ** consecutiveFailures, controller.signal);
-          try {
-            const poll = await fetch(`/v1/videos/${encodeURIComponent(id)}`, {
-              headers: authHeaders,
-              signal: controller.signal,
-            });
-            const job = await readJob(poll);
-            if (!poll.ok) throw new Error(errorMessage(job, poll.status));
-            consecutiveFailures = 0;
-            status = job.status ?? status;
-            updateVideo(id, {
-              status,
-              cost: job.usage?.cost,
-              error: job.error?.message ?? undefined,
-            });
-          } catch (pollErr) {
-            if (controller.signal.aborted) throw pollErr;
-            consecutiveFailures += 1;
-            if (consecutiveFailures >= MAX_CONSECUTIVE_POLL_FAILURES) {
-              updateVideo(id, {
-                lostTrack: true,
-                error: pollErr instanceof Error ? pollErr.message : 'Polling the job failed',
-              });
-              return;
-            }
-          }
+        if (cancelPendingRef.current) {
+          cancelPendingRef.current = false;
+          void requestCancel(job);
         }
-
-        if (status === 'completed') await loadContent(id, controller.signal);
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Video generation failed');
-      } finally {
-        if (abortRef.current === controller) {
-          abortRef.current = null;
-          activeJobRef.current = null;
-          setGenerating(false);
-        }
-      }
+        await track(id, status, controller);
+      });
     };
 
-    /**
-     * Asks the backend to cancel the job, but keeps polling: the upstream cancel may not be
-     * terminal yet, and the poller is what finalizes the job.
-     */
+    /** Cancel before the create response arrives waits for the job id, then cancels that job. */
     const cancel = async () => {
       const job = activeJobRef.current;
       if (!job) {
-        // The create request is still in flight, so there is no job to cancel yet.
-        abortRef.current?.abort();
+        cancelPendingRef.current = true;
+        setCancelRequested(true);
         return;
       }
+      await requestCancel(job);
+    };
 
-      setCancelRequested(true);
-      updateVideo(job.id, { cancelRequested: true });
-      const withdrawCancel = () => {
-        setCancelRequested(false);
-        updateVideo(job.id, { cancelRequested: false });
-      };
+    /** Resumes polling a job the card lost track of. */
+    const resume = async (id: string, status: VideoJobStatus) => {
+      if (generating) return;
+      const controller = new AbortController();
+      abortRef.current = controller;
+      activeJobRef.current = { id, authorization };
+      setGenerating(true);
+      setCancelRequested(false);
+      setError(null);
+      updateVideo(id, { lostTrack: false, error: undefined });
+      await runTracking(controller, () => track(id, status, controller));
+    };
+
+    /**
+     * Cancels a job the card lost track of. The job may have finished while tracking was lost,
+     * and DELETE on a finished job would remove the output, so its status is read first: a
+     * finished job is resumed to show its result instead of being cancelled.
+     */
+    const cancelLostJob = async (video: GeneratedVideo) => {
       try {
-        const response = await fetch(`/v1/videos/${encodeURIComponent(job.id)}`, {
+        const current = await fetch(`/v1/videos/${encodeURIComponent(video.id)}`, {
+          headers: authHeaders,
+        });
+        const currentJob = await readJob(current);
+        if (!current.ok) throw new Error(errorMessage(currentJob, current.status));
+        if (currentJob.status && TERMINAL_STATUSES[currentJob.status]) {
+          updateVideo(video.id, {
+            status: currentJob.status,
+            cost: currentJob.price_usd ?? undefined,
+            error: currentJob.error?.message ?? undefined,
+          });
+          await resume(video.id, currentJob.status);
+          return;
+        }
+        const response = await fetch(`/v1/videos/${encodeURIComponent(video.id)}`, {
           method: 'DELETE',
-          headers: { Authorization: job.authorization },
+          headers: authHeaders,
         });
         const body = await readJob(response);
         if (!response.ok) {
-          withdrawCancel();
           setError(
             `${errorMessage(body, response.status)}. The job keeps running upstream and may still be billed.`
           );
           return;
         }
-        if (body.status) updateVideo(job.id, { status: body.status });
+        const status = body.status ?? video.status;
+        const finished = TERMINAL_STATUSES[status];
+        updateVideo(video.id, {
+          status,
+          cancelRequested: true,
+          ...(finished && { lostTrack: false, error: undefined }),
+        });
+        if (!finished) await resume(video.id, status);
       } catch (err) {
-        withdrawCancel();
         setError(err instanceof Error ? err.message : 'Cancelling the video failed');
       }
     };
@@ -420,6 +527,25 @@ export const PlaygroundVideo = memo(
                     <Film className="h-6 w-6" />
                     <span>{cardStatusLabel(video)}</span>
                     {video.error && <span className="text-danger px-3">{video.error}</span>}
+                    {video.lostTrack && (
+                      <div className="flex gap-2 px-3 pt-1">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={generating}
+                          onClick={() => void resume(video.id, video.status)}
+                        >
+                          Resume tracking
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void cancelLostJob(video)}
+                        >
+                          Cancel job
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 )}
                 <div className="mt-2 flex items-start justify-between gap-2">

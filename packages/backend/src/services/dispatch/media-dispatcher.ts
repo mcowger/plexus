@@ -1639,6 +1639,7 @@ export class MediaDispatcher {
         }
 
         const create = transformer.parseCreateResponse(await response.json());
+        await host.recordAttemptMetric(route, request.requestId, true);
         host.appendSuccessAttempt(retryHistory, route, targetApiType);
         return {
           create,

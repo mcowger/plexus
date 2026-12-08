@@ -1321,7 +1321,7 @@ Each target accepts only what its upstream can represent and returns 400 for the
 - **OpenRouter** (`videos:openrouter`): OpenRouter's JSON shape. Supports `frame_images`, `input_references`, `duration`, `resolution`, `aspect_ratio`, `size`, `generate_audio`, `seed`, and `provider` routing (`only`, `ignore`, `order`, `options`). `provider.sort` and `callback_url` return 400. `task`, `previous_job_id`, `upscale_factor`, and `creativity` are out of scope and return 400.
 - **OpenAI** (`videos:openai`): the Sora fields (`seconds`, `size` as `WxH`, `input_reference`) and the Wokey fields (`duration_seconds`, `ratio`, `video_resolution`, `mode`). Accepts JSON or `multipart/form-data`. Multipart always selects this dialect.
 
-JSON bodies are validated against both strict schemas, and unknown keys are rejected. A body valid under the OpenRouter schema is OpenRouter. A body valid only under the OpenAI schema is OpenAI. A body valid under neither returns 400 listing both schemas' issues.
+JSON bodies are validated against both strict schemas, and unknown keys are rejected. A body with a field only OpenRouter has (`frame_images`, `input_references`, `provider`, `session_id`, `trace`) is OpenRouter. Any other body valid under the OpenAI schema is OpenAI, which includes a plain `{ model, prompt }` or `{ model, prompt, size }`. A body valid under neither returns 400 listing both schemas' issues.
 
 Responses use the job's dialect:
 

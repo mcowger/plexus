@@ -3,15 +3,17 @@ get:
     - Inference — Videos
   summary: List video model aliases
   description: |
-    Lists model aliases with `type: video`. Capabilities come from the alias
-    metadata. Use an alias ID as `model` in `POST /v1/videos`.
+    Lists model aliases with `type: video`. Capability fields (durations,
+    resolutions, aspect ratios, sizes, frame images, audio) come from the alias
+    metadata and are present only when it lists them. Use an alias ID as
+    `model` in `POST /v1/videos`.
   responses:
     '200':
       description: Video model aliases.
       content:
         application/json:
           schema:
-            $ref: ../components/schemas/ModelList.yaml
+            $ref: ../components/schemas/VideoModelList.yaml
     '401':
       $ref: ../components/responses/AuthError.yaml
   operationId: getV1VideosModels

@@ -1037,7 +1037,7 @@
           "Inference — Videos"
         ],
         "summary": "Submit an async video generation job",
-        "description": "Creates a video generation job and returns `202` with a job ID before the\nvideo is ready. A background poller tracks the job. Poll\n`GET /v1/videos/{id}` until `status` is terminal (`completed`, `failed`,\nor `cancelled`), then download the output from\n`GET /v1/videos/{id}/content`. An expired job is `failed` with\n`error.code` `expired`.\n\nTwo request dialects share this endpoint:\n\n- **OpenRouter** (`videos:openrouter`): the OpenRouter video request shape.\n  JSON only.\n- **OpenAI** (`videos:openai`): the OpenAI Sora fields and the Wokey\n  fields. JSON or `multipart/form-data`.\n\n`multipart/form-data` always selects the OpenAI dialect. For JSON, Plexus\nvalidates the body against both schemas. A body valid under the OpenRouter\nschema uses the OpenRouter dialect, so a body with only `model` and\n`prompt` is OpenRouter. A body valid only under the OpenAI schema uses the\nOpenAI dialect. A body valid under neither returns `400` listing the\nissues from both schemas. Unknown keys fail both schemas. There is no\nheader override.\n\nThe response and every later read of the job use the job's dialect.\n\nFailover: Plexus sends exactly one upstream create request. If that request\nfails, Plexus records a provider error (which can start a cooldown) and\nreturns the error. It does not try another provider.\n\nNot supported (`400`): `callback_url` (webhooks), `task`,\n`previous_job_id`, `upscale_factor`, and `creativity`. Edit, extend, and\nupscale operations are out of scope.\n",
+        "description": "Creates a video generation job and returns `202` with a job ID before the\nvideo is ready. A background poller tracks the job. Poll\n`GET /v1/videos/{id}` until `status` is terminal (`completed`, `failed`,\nor `cancelled`), then download the output from\n`GET /v1/videos/{id}/content`. An expired job is `failed` with\n`error.code` `expired`.\n\nTwo request dialects share this endpoint:\n\n- **OpenRouter** (`videos:openrouter`): the OpenRouter video request shape.\n  JSON only.\n- **OpenAI** (`videos:openai`): the OpenAI Sora fields and the Wokey\n  fields. JSON or `multipart/form-data`.\n\n`multipart/form-data` always selects the OpenAI dialect. For JSON, Plexus\nuses the OpenRouter dialect only when the body contains a field only that\ndialect has: `frame_images`, `input_references`, `provider`, `session_id`,\nor `trace`. Any other body that is valid under the OpenAI schema uses the\nOpenAI dialect, so a plain `{model, prompt}` or `{model, prompt, size}`\nbody (the OpenAI Sora shape) gets OpenAI-shaped responses. A body valid\nunder neither returns `400` listing the issues from both schemas. Unknown\nkeys fail both schemas. There is no header override.\n\nThe response and every later read of the job use the job's dialect.\n\nFailover: Plexus sends exactly one upstream create request. If that request\nfails, Plexus records a provider error (which can start a cooldown) and\nreturns the error. It does not try another provider.\n\nNot supported (`400`): `callback_url` (webhooks), `task`,\n`previous_job_id`, `upscale_factor`, and `creativity`. Edit, extend, and\nupscale operations are out of scope.\n",
         "requestBody": {
           "required": true,
           "content": {
@@ -1179,14 +1179,14 @@
           "Inference — Videos"
         ],
         "summary": "List video model aliases",
-        "description": "Lists model aliases with `type: video`. Capabilities come from the alias\nmetadata. Use an alias ID as `model` in `POST /v1/videos`.\n",
+        "description": "Lists model aliases with `type: video`. Capability fields (durations,\nresolutions, aspect ratios, sizes, frame images, audio) come from the alias\nmetadata and are present only when it lists them. Use an alias ID as\n`model` in `POST /v1/videos`.\n",
         "responses": {
           "200": {
             "description": "Video model aliases.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ModelList"
+                  "$ref": "#/components/schemas/VideoModelList"
                 }
               }
             }
@@ -1331,7 +1331,7 @@
           "Inference — Videos"
         ],
         "summary": "Download generated video content",
-        "description": "Streams the upstream output through Plexus. Plexus stores no video bytes.\nA `Range` header is forwarded upstream and the partial response is\nreturned as `206`. Only completed jobs have content; any other status\nreturns `404`. Content removed with `DELETE /v1/videos/{id}` returns `410`.\n",
+        "description": "Streams the upstream output through Plexus. Plexus stores no video bytes.\nA `Range` header is forwarded upstream and the partial response is\nreturned as `206`. Only completed jobs have content; any other status\nreturns `404`. A `404` or `410` from the upstream is passed through with the\nsame status, so a `404` can mean the job is not complete, `index` is out of\nrange, or the upstream no longer has the output; the error message says\nwhich. Content removed with `DELETE /v1/videos/{id}` returns `410`.\n",
         "responses": {
           "200": {
             "description": "Full video file.",
@@ -1362,7 +1362,7 @@
             "$ref": "#/components/responses/AuthError"
           },
           "404": {
-            "description": "The job is not `completed`, `index` is past its last output, or the upstream no longer has the content.\n",
+            "description": "The job is not `completed`, `index` is past its last output, or the upstream returned `404` for the content. The error message says which.\n",
             "content": {
               "application/json": {
                 "schema": {
@@ -1372,7 +1372,7 @@
             }
           },
           "410": {
-            "description": "The upstream content expired or was deleted.",
+            "description": "The content was deleted through Plexus, or the upstream returned `410` because it no longer retains the output.\n",
             "content": {
               "application/json": {
                 "schema": {
@@ -14573,6 +14573,112 @@
           }
         }
       },
+      "VideoModelList": {
+        "type": "object",
+        "description": "Video model aliases the calling key can use as `model` in `POST /v1/videos`.",
+        "required": [
+          "object",
+          "data"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "const": "list"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "object",
+                "type"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Alias ID to send as `model`."
+                },
+                "object": {
+                  "type": "string",
+                  "const": "model"
+                },
+                "type": {
+                  "type": "string",
+                  "const": "video"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Display name from the alias metadata, when known."
+                },
+                "supported_durations": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "Clip lengths in seconds, when the metadata lists them."
+                },
+                "supported_resolutions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "supported_aspect_ratios": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "supported_sizes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Pixel sizes as `WIDTHxHEIGHT`."
+                },
+                "supported_frame_images": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Frame positions accepted as image input, such as `first_frame` and `last_frame`."
+                },
+                "generate_audio": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the model generates audio by default. `null` when unknown."
+                }
+              }
+            }
+          }
+        }
+      },
+      "VideoDeleted": {
+        "type": "object",
+        "description": "Returned by `DELETE /v1/videos/{id}` after a completed job's content is deleted. Only the job ID is returned.",
+        "required": [
+          "id",
+          "object",
+          "deleted"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Plexus job ID, `video_<uuid>`."
+          },
+          "object": {
+            "type": "string",
+            "const": "video.deleted"
+          },
+          "deleted": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
       "ModelListEntry": {
         "type": "object",
         "description": "Model alias entry. If the alias has a `metadata` block, includes enriched OpenRouter-style fields.\n",
@@ -14798,29 +14904,6 @@
               "$ref": "#/components/schemas/ModelListEntry"
             },
             "description": "Array of model entries."
-          }
-        }
-      },
-      "VideoDeleted": {
-        "type": "object",
-        "description": "Returned by `DELETE /v1/videos/{id}` after a completed job's content is deleted. Only the job ID is returned.",
-        "required": [
-          "id",
-          "object",
-          "deleted"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Plexus job ID, `video_<uuid>`."
-          },
-          "object": {
-            "type": "string",
-            "const": "video.deleted"
-          },
-          "deleted": {
-            "type": "boolean",
-            "const": true
           }
         }
       },

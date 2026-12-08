@@ -18,12 +18,13 @@ post:
       fields. JSON or `multipart/form-data`.
 
     `multipart/form-data` always selects the OpenAI dialect. For JSON, Plexus
-    validates the body against both schemas. A body valid under the OpenRouter
-    schema uses the OpenRouter dialect, so a body with only `model` and
-    `prompt` is OpenRouter. A body valid only under the OpenAI schema uses the
-    OpenAI dialect. A body valid under neither returns `400` listing the
-    issues from both schemas. Unknown keys fail both schemas. There is no
-    header override.
+    uses the OpenRouter dialect only when the body contains a field only that
+    dialect has: `frame_images`, `input_references`, `provider`, `session_id`,
+    or `trace`. Any other body that is valid under the OpenAI schema uses the
+    OpenAI dialect, so a plain `{model, prompt}` or `{model, prompt, size}`
+    body (the OpenAI Sora shape) gets OpenAI-shaped responses. A body valid
+    under neither returns `400` listing the issues from both schemas. Unknown
+    keys fail both schemas. There is no header override.
 
     The response and every later read of the job use the job's dialect.
 

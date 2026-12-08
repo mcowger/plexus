@@ -79,8 +79,23 @@ describe('dialect detection', () => {
     });
   });
 
-  it('treats a bare model and prompt as OpenRouter', () => {
-    expect(json({ model: 'm', prompt: 'p' }).dialect).toBe('openrouter');
+  it('treats a body made only of shared fields as the OpenAI/Sora dialect', () => {
+    expect(json({ model: 'm', prompt: 'p' }).dialect).toBe('openai');
+    expect(json({ model: 'm', prompt: 'p', size: '1280x720' }).dialect).toBe('openai');
+    expect(json({ model: 'm', prompt: 'p', duration: 5, resolution: '720p' })).toMatchObject({
+      dialect: 'openai',
+      incomingApiType: 'videos:openai',
+    });
+  });
+
+  it.each([
+    ['frame_images', { frame_images: [] }],
+    ['input_references', { input_references: [] }],
+    ['provider', { provider: { only: ['a'] } }],
+    ['session_id', { session_id: 's' }],
+    ['trace', { trace: { trace_id: 't' } }],
+  ])('treats a body with the OpenRouter-only field %s as OpenRouter', (_field, extra) => {
+    expect(json({ model: 'm', prompt: 'p', ...extra }).dialect).toBe('openrouter');
   });
 
   it('parses multipart as the openai dialect with typed fields', () => {

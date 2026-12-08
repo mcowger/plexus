@@ -25,6 +25,15 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Fields only the OpenRouter dialect has. Everything else is shared or OpenAI/Wokey-only. */
+const OPENROUTER_ONLY_FIELDS = [
+  'frame_images',
+  'input_references',
+  'provider',
+  'session_id',
+  'trace',
+] as const;
+
 function rejectCallbackUrl(keys: Record<string, unknown>): void {
   if (Object.hasOwn(keys, 'callback_url')) {
     throw new VideoRequestValidationError('callback_url is not supported');
@@ -51,14 +60,21 @@ function parseJsonBody(body: unknown): UnifiedVideoRequest {
   }
   rejectCallbackUrl(body);
 
+  // A body made only of fields both dialects accept (`{model, prompt, size}`) is a Sora-style
+  // request, so OpenRouter is chosen only when the body carries an OpenRouter-only field.
+  // The other dialect's schema is still tried second so a mismatch lists both sets of issues.
+  const looksOpenRouter = OPENROUTER_ONLY_FIELDS.some((field) => Object.hasOwn(body, field));
   const openRouter = openRouterVideoSchema.safeParse(body);
-  if (openRouter.success) {
+  const openAi = openAiVideoSchema.safeParse(body);
+
+  if (looksOpenRouter && openRouter.success) {
     return finish(openRouterFields(openRouter.data), 'openrouter', body);
   }
-
-  const openAi = openAiVideoSchema.safeParse(body);
   if (openAi.success) {
     return finish(openAiFields(openAi.data, []), 'openai', body);
+  }
+  if (openRouter.success) {
+    return finish(openRouterFields(openRouter.data), 'openrouter', body);
   }
 
   throw new VideoRequestValidationError(
