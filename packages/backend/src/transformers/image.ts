@@ -37,8 +37,8 @@ const IMAGE_OUTPUT_FORMATS = new Set(['png', 'jpeg', 'webp', 'svg']);
 const IMAGE_BACKGROUNDS = new Set(['auto', 'transparent', 'opaque']);
 const MAX_IMAGE_REFERENCES = 16;
 export { MAX_IMAGE_REFERENCES };
-const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024;
-const REMOTE_IMAGE_TIMEOUT_MS = 15_000;
+export const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024;
+export const REMOTE_IMAGE_TIMEOUT_MS = 15_000;
 const PIXEL_SIZE_PATTERN = /^\d+x\d+$/;
 export const TIER_SIZE_PATTERN = /^(?:512|1K|2K|4K)$/;
 
@@ -92,17 +92,43 @@ export function parseImageDataUrl(url: string): { mimeType: string; data: Buffer
   return { mimeType: match[1]!, data };
 }
 
-function isUnsafeRemoteImageHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.local') || host === '::1') return true;
-  if (host.startsWith('10.') || host.startsWith('192.168.') || host.startsWith('127.')) return true;
-  if (host.startsWith('169.254.')) return true;
-
+function isUnsafeIpv4(host: string): boolean {
   const ipv4 = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(host);
   if (!ipv4) return false;
   const first = Number(ipv4[1]);
   const second = Number(ipv4[2]);
-  return first === 0 || (first === 172 && second >= 16 && second <= 31);
+  return (
+    first === 0 ||
+    first === 10 ||
+    first === 127 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168) ||
+    (first === 169 && second === 254)
+  );
+}
+
+export function isUnsafeRemoteImageHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host.endsWith('.local') || host === '::1' || host === '::')
+    return true;
+  if (isUnsafeIpv4(host)) return true;
+  if (!host.includes(':')) return false;
+  // IPv4-mapped IPv6, dotted or in URL-normalized hex form (::ffff:7f00:1).
+  const mappedDotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(host);
+  if (mappedDotted) return isUnsafeIpv4(mappedDotted[1]!);
+  const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+  if (mappedHex) {
+    const hi = parseInt(mappedHex[1]!, 16);
+    const lo = parseInt(mappedHex[2]!, 16);
+    return isUnsafeIpv4(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`);
+  }
+  const firstHextet = parseInt(host.split(':')[0] || '0', 16);
+  if (Number.isNaN(firstHextet)) return false;
+  // fc00::/7 unique-local, fe80::/10 link-local.
+  return (
+    (firstHextet >= 0xfc00 && firstHextet <= 0xfdff) ||
+    (firstHextet >= 0xfe80 && firstHextet <= 0xfebf)
+  );
 }
 
 export async function resolveImageReference(
@@ -482,7 +508,11 @@ async function buildOpenAIReferenceRequest(
   appendFormValue(formData, 'prompt', request.prompt);
   appendFormValue(formData, 'n', request.n);
   appendFormValue(formData, 'size', resolveOpenAISize(request));
-  appendFormValue(formData, 'response_format', request.response_format);
+  appendFormValue(
+    formData,
+    'response_format',
+    request.response_format === 'url' ? 'url' : undefined
+  );
   appendFormValue(formData, 'quality', request.quality === 'auto' ? undefined : request.quality);
   appendFormValue(formData, 'user', request.user);
   appendFormValue(formData, 'output_format', request.output_format);
@@ -609,7 +639,11 @@ function buildOpenAIGenerationRequest(request: UnifiedImageGenerationRequest): R
   const size = resolveOpenAISize(request);
   if (size !== undefined) payload.size = size;
   if (request.n !== undefined) payload.n = request.n;
-  if (request.response_format !== undefined) payload.response_format = request.response_format;
+  // b64_json is a Plexus boundary concern, not a wire field: gpt-image targets
+  // reject response_format entirely (and always return b64), while others
+  // default to url — the dispatcher inlines those URLs when the client asked
+  // for b64_json. Forwarding an explicit 'url' preserves that request.
+  if (request.response_format === 'url') payload.response_format = 'url';
   if (request.quality !== undefined && request.quality !== 'auto')
     payload.quality = request.quality;
   if (request.style !== undefined) payload.style = request.style;
