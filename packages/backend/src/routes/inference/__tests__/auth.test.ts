@@ -7,6 +7,7 @@ import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { DebugManager } from '../../../services/observability/debug-manager';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { SelectorFactory } from '../../../services/routing/selectors/factory';
+import { VideoJobStorageService } from '../../../services/videos/video-job-storage';
 import { registerInferenceRoutes } from '../index';
 
 describe('Auth Middleware', () => {
@@ -59,7 +60,12 @@ describe('Auth Middleware', () => {
       quotas: [],
     });
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 
@@ -367,7 +373,12 @@ describe('Key Attribution', () => {
       quotas: [],
     });
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 
@@ -604,7 +615,12 @@ describe('Key Access Policy Propagation', () => {
       quotas: [],
     });
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 
@@ -714,7 +730,12 @@ describe('Key Access Policy Exclusion Propagation', () => {
       quotas: [],
     });
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 
@@ -778,7 +799,10 @@ describe('Key IP Allowlist', () => {
         },
       },
       keys: {
-        'ip-restricted': { secret: 'sk-ip-restricted', allowedIps: ['10.0.0.0/8'] },
+        'ip-restricted': {
+          secret: 'sk-ip-restricted',
+          allowedIps: ['10.0.0.0/8'],
+        },
         'ip-open': { secret: 'sk-ip-open', allowedIps: ['0.0.0.0/0'] },
         'ip-none': { secret: 'sk-ip-none' },
       },
@@ -790,7 +814,12 @@ describe('Key IP Allowlist', () => {
       quotas: [],
     });
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 
@@ -851,7 +880,10 @@ describe('Trusted Proxy Header Handling', () => {
         },
       },
       keys: {
-        'ip-restricted': { secret: 'sk-ip-restricted', allowedIps: ['10.0.0.0/8'] },
+        'ip-restricted': {
+          secret: 'sk-ip-restricted',
+          allowedIps: ['10.0.0.0/8'],
+        },
       },
       failover: {
         enabled: false,
@@ -887,7 +919,12 @@ describe('Trusted Proxy Header Handling', () => {
     SelectorFactory.setUsageStorage(mockUsageStorage);
 
     configure(['0.0.0.0/0']);
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 

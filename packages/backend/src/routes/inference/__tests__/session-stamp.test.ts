@@ -8,6 +8,7 @@ import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { DebugManager } from '../../../services/observability/debug-manager';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { SelectorFactory } from '../../../services/routing/selectors/factory';
+import { VideoJobStorageService } from '../../../services/videos/video-job-storage';
 import {
   AnthropicTransformer,
   GeminiTransformer,
@@ -27,13 +28,20 @@ const CASES = [
     name: 'chat',
     transformer: OpenAITransformer,
     url: '/v1/chat/completions',
-    payload: { model: 'test-model', messages: [{ role: 'user', content: 'hi' }] },
+    payload: {
+      model: 'test-model',
+      messages: [{ role: 'user', content: 'hi' }],
+    },
   },
   {
     name: 'messages',
     transformer: AnthropicTransformer,
     url: '/v1/messages',
-    payload: { model: 'test-model', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] },
+    payload: {
+      model: 'test-model',
+      max_tokens: 10,
+      messages: [{ role: 'user', content: 'hi' }],
+    },
   },
   {
     name: 'responses',
@@ -102,7 +110,7 @@ describe('x_plexus body stamp on inference routes', () => {
         throw new Error('stop at dispatch');
       }),
     } as unknown as Dispatcher;
-    await registerInferenceRoutes(fastify, dispatcher, usageStorage);
+    await registerInferenceRoutes(fastify, dispatcher, usageStorage, new VideoJobStorageService());
     await fastify.ready();
   });
 
@@ -135,7 +143,10 @@ describe('x_plexus body stamp on inference routes', () => {
       });
 
       expect(response.statusCode).toBeGreaterThanOrEqual(400);
-      expect(startedRecords[0]).toMatchObject({ sessionId: ROOT, agentSessionId: SCOUT });
+      expect(startedRecords[0]).toMatchObject({
+        sessionId: ROOT,
+        agentSessionId: SCOUT,
+      });
       // Routes normalize the body before parsing (defaults, URL params), so look for the stamp
       // itself rather than comparing the whole payload.
       expectNoStamp(parsedBody);
@@ -153,7 +164,10 @@ describe('x_plexus body stamp on inference routes', () => {
       await fastify.inject({
         method: 'POST',
         url,
-        headers: { authorization: 'Bearer sk-valid-key', 'content-type': 'application/json' },
+        headers: {
+          authorization: 'Bearer sk-valid-key',
+          'content-type': 'application/json',
+        },
         payload: { ...payload, x_plexus: STAMP },
       });
 

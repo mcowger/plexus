@@ -1,0 +1,49 @@
+type: object
+description: >
+  Video job in the OpenRouter dialect. `polling_url` and every `unsigned_urls`
+  entry are absolute Plexus URLs. `unsigned_urls` is present once the job is
+  completed.
+required:
+  - id
+  - polling_url
+  - status
+properties:
+  id:
+    type: string
+    description: 'Plexus job ID, `video_<uuid>`.'
+  polling_url:
+    type: string
+    format: uri
+    description: '`${publicBaseUrl}/v1/videos/{id}`.'
+  status:
+    type: string
+    enum:
+      - pending
+      - in_progress
+      - completed
+      - failed
+      - cancelled
+      - expired
+    description: 'Upstream queued state is shown as `pending`.'
+  unsigned_urls:
+    type: array
+    items:
+      type: string
+      format: uri
+    description: 'Content URLs, one per output: `${publicBaseUrl}/v1/videos/{id}/content?index=N`.'
+  usage:
+    type: object
+    properties:
+      cost:
+        type: number
+        description: 'Cost in USD. Provider-reported when available, otherwise the `per_second` estimate.'
+  error:
+    type: [object, 'null']
+    properties:
+      code:
+        type: string
+      message:
+        type: string
+  expires_at:
+    type: [string, 'null']
+    description: Upstream content expiry, when reported.

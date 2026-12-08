@@ -9,6 +9,7 @@ import { DebugManager } from '../../../services/observability/debug-manager';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { ProbeService } from '../../../services/probes/probe-service';
 import { SelectorFactory } from '../../../services/routing/selectors/factory';
+import { VideoJobStorageService } from '../../../services/videos/video-job-storage';
 import { registerInferenceRoutes } from '../../inference';
 import { registerManagementRoutes } from '../../management';
 
@@ -283,7 +284,10 @@ describe('Management route protection', () => {
       const res = await fastify.inject({
         method: 'POST',
         url: '/v0/management/restore',
-        headers: { 'content-type': 'application/json', ...(key ? { 'x-admin-key': key } : {}) },
+        headers: {
+          'content-type': 'application/json',
+          ...(key ? { 'x-admin-key': key } : {}),
+        },
         payload: '{invalid json',
       });
 
@@ -321,7 +325,10 @@ describe('Management route protection', () => {
     const res = await fastify.inject({
       method: 'POST',
       url: '/v0/management/restore',
-      headers: { 'content-type': 'application/gzip', 'x-admin-key': 'correct-admin-key' },
+      headers: {
+        'content-type': 'application/gzip',
+        'x-admin-key': 'correct-admin-key',
+      },
       payload,
     });
 
@@ -501,7 +508,12 @@ describe('v1 inference routes are unaffected by admin key auth', () => {
     DebugManager.getInstance().setStorage(mockUsageStorage);
     SelectorFactory.setUsageStorage(mockUsageStorage);
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await registerManagementRoutes(fastify, mockUsageStorage, mockDispatcher, mockProbeService);
     await fastify.ready();
   });

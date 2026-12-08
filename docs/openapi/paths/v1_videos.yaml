@@ -1,0 +1,124 @@
+post:
+  tags:
+    - Inference — Videos
+  summary: Submit an async video generation job
+  description: |
+    Creates a video generation job and returns `202` with a job ID before the
+    video is ready. A background poller tracks the job. Poll
+    `GET /v1/videos/{id}` until `status` is terminal (`completed`, `failed`,
+    `cancelled`, or `expired`), then download the output from
+    `GET /v1/videos/{id}/content`.
+
+    Two request dialects share this endpoint:
+
+    - **OpenRouter** (`videos:openrouter`): the OpenRouter video request shape.
+      JSON only.
+    - **OpenAI** (`videos:openai`): the OpenAI Sora fields and the Wokey
+      fields. JSON or `multipart/form-data`.
+
+    `multipart/form-data` always selects the OpenAI dialect. For JSON, Plexus
+    validates the body against both schemas. A body valid under the OpenRouter
+    schema uses the OpenRouter dialect, so a body with only `model` and
+    `prompt` is OpenRouter. A body valid only under the OpenAI schema uses the
+    OpenAI dialect. A body valid under neither returns `400` listing the
+    issues from both schemas. Unknown keys fail both schemas. There is no
+    header override.
+
+    The response and every later read of the job use the job's dialect.
+
+    Failover: Plexus sends exactly one upstream create request. If that request
+    fails, Plexus records a provider error (which can start a cooldown) and
+    returns the error. It does not try another provider.
+
+    Not supported (`400`): `callback_url` (webhooks), `task`,
+    `previous_job_id`, `upscale_factor`, and `creativity`. Edit, extend, and
+    upscale operations are out of scope.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          anyOf:
+            - $ref: ../components/schemas/VideoOpenRouterRequest.yaml
+            - $ref: ../components/schemas/VideoOpenAIRequest.yaml
+        examples:
+          openrouter:
+            summary: OpenRouter dialect
+            value:
+              model: my-video-model
+              prompt: A red panda surfing a wave at sunset.
+              duration: 5
+              resolution: 720p
+              aspect_ratio: 16:9
+              generate_audio: false
+          openai:
+            summary: OpenAI dialect
+            value:
+              model: my-video-model
+              prompt: A red panda surfing a wave at sunset.
+              seconds: '5'
+              size: 1280x720
+      multipart/form-data:
+        schema:
+          $ref: ../components/schemas/VideoOpenAIMultipartRequest.yaml
+  responses:
+    '202':
+      description: >
+        Job accepted. The body uses the matched dialect. OpenRouter responses
+        carry `polling_url`. OpenAI responses carry the Video object.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: ../components/schemas/VideoOpenRouterJob.yaml
+              - $ref: ../components/schemas/VideoOpenAIJob.yaml
+    '400':
+      $ref: ../components/responses/BadRequestOpenAI.yaml
+    '401':
+      $ref: ../components/responses/AuthError.yaml
+    '429':
+      $ref: ../components/responses/QuotaExceeded.yaml
+    '502':
+      $ref: ../components/responses/ProviderError.yaml
+  operationId: postV1Videos
+get:
+  tags:
+    - Inference — Videos
+  summary: List video jobs for the calling API key
+  description: |
+    Lists video jobs created with the calling API key, newest first. Each job
+    is returned in its own dialect. Use `after` or `before` with a job `id`
+    from a previous page to move through results.
+  parameters:
+    - name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    - name: after
+      in: query
+      required: false
+      description: Return jobs older than this job ID.
+      schema:
+        type: string
+    - name: before
+      in: query
+      required: false
+      description: Return jobs newer than this job ID.
+      schema:
+        type: string
+  responses:
+    '200':
+      description: Page of video jobs.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/VideoList.yaml
+    '400':
+      $ref: ../components/responses/BadRequestOpenAI.yaml
+    '401':
+      $ref: ../components/responses/AuthError.yaml
+  operationId: getV1Videos

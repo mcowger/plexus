@@ -1,0 +1,60 @@
+parameters:
+  - $ref: ../components/parameters/VideoId.yaml
+  - name: index
+    in: query
+    required: false
+    description: >
+      Zero-based output index. Each `unsigned_urls` (OpenRouter) or
+      `content_url` entry points here with its own index.
+    schema:
+      type: integer
+      minimum: 0
+      default: 0
+  - name: Range
+    in: header
+    required: false
+    description: Byte range forwarded to the upstream file, for example `bytes=0-1023`.
+    schema:
+      type: string
+get:
+  tags:
+    - Inference — Videos
+  summary: Download generated video content
+  description: |
+    Streams the upstream output through Plexus. Plexus stores no video bytes.
+    A `Range` header is forwarded upstream and the partial response is
+    returned as `206`. Only completed jobs have content.
+  responses:
+    '200':
+      description: Full video file.
+      content:
+        video/mp4:
+          schema:
+            type: string
+            format: binary
+    '206':
+      description: Partial video file for a `Range` request.
+      content:
+        video/mp4:
+          schema:
+            type: string
+            format: binary
+    '401':
+      $ref: ../components/responses/AuthError.yaml
+    '404':
+      $ref: ../components/responses/NotFoundOpenAI.yaml
+    '409':
+      description: The job has not completed.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/OpenAIError.yaml
+    '410':
+      description: The upstream content expired or was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/OpenAIError.yaml
+    '502':
+      $ref: ../components/responses/ProviderError.yaml
+  operationId: getV1VideosByIdContent

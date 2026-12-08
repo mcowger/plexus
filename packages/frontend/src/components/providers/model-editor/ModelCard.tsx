@@ -72,6 +72,7 @@ export function ModelCard({
   getApiBaseUrlMap,
 }: Props) {
   const testKey = `${providerId}-${modelId}`;
+  const isVideoModel = modelConfig.type === 'video';
 
   return (
     <div className="border-border-glass border-b py-1 last:border-b-0">
@@ -83,16 +84,22 @@ export function ModelCard({
         <span style={{ fontWeight: 600, fontSize: '12px', flex: 1 }}>{modelId}</span>
         <div
           onClick={(e) => {
-            if (isNewProvider) return;
+            if (isNewProvider || isVideoModel) return;
             e.stopPropagation();
             onTestModel(providerId, modelId, modelConfig.type);
           }}
           className={
-            isNewProvider
+            isNewProvider || isVideoModel
               ? 'flex cursor-not-allowed items-center opacity-40'
               : 'flex cursor-pointer items-center'
           }
-          title={isNewProvider ? 'Save the provider first to probe models' : 'Test this model'}
+          title={
+            isNewProvider
+              ? 'Save the provider first to probe models'
+              : isVideoModel
+                ? 'Video models cannot be tested: a test starts a paid job'
+                : 'Test this model'
+          }
         >
           {testState?.loading ? (
             <Loader2 size={14} className="text-text-secondary animate-spin" />

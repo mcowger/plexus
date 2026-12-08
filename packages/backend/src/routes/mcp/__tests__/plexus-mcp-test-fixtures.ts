@@ -435,6 +435,9 @@ export function createPlexusMcpTestFixture(): PlexusMcpTestFixture {
       if (method === 'GET' && path === '/v0/management/config/timeout') {
         return json(setConfigSnapshot().timeout ?? {});
       }
+      if (method === 'GET' && path === '/v0/management/config/video') {
+        return json(setConfigSnapshot().video ?? {});
+      }
       if (method === 'GET' && path === '/v0/management/config/stall') {
         return json(setConfigSnapshot().stall ?? {});
       }

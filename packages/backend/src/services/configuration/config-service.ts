@@ -16,6 +16,7 @@ import type {
   QuotaDefinition,
   StallConfigType,
   TimeoutConfig,
+  VideoConfig,
 } from '../../config';
 import { ConfigRepository, OAuthCredentialsData } from '../../db/config-repository';
 import { logger } from '../../utils/logger';
@@ -561,6 +562,7 @@ export class ConfigService {
     const backgroundExploration = await this.repo.getBackgroundExplorationConfig();
     const mcpOAuth = await this.repo.getMcpOAuthConfig();
     const timeout = await this.repo.getTimeoutConfig();
+    const video = await this.repo.getVideoConfig();
     const stall = await this.repo.getStallConfig();
     const allSettings = await this.repo.getAllSettings();
 
@@ -581,6 +583,7 @@ export class ConfigService {
       failover,
       cooldown,
       timeout,
+      video,
       stall: Object.values(stall).some((v) => v !== null && v !== undefined) ? stall : undefined,
       backgroundExploration,
       mcpOAuth,

@@ -13,6 +13,7 @@ import {
   isApiSubtype,
   isDecisionsTargetApiType,
   isImageTargetApiType,
+  isVideoTargetApiType,
   normalizeApiAccessList,
 } from '../../utils/api-format';
 import { logger } from '../../utils/logger';
@@ -200,6 +201,28 @@ async function filterGroupTargets(
       logger.warn(
         `Router: No embeddings-compatible targets found for '${logModelName}'. Falling back to all healthy targets.`
       );
+    }
+  }
+
+  // 3.4. Video capability filter: `videos` and `videos:<subtype>` need a video protocol.
+  if (incomingApiType && getApiBaseType(incomingApiType.toLowerCase()) === 'videos') {
+    healthyTargets = healthyTargets.filter((target) => {
+      const providerConfig = config.providers[target.provider];
+      if (!providerConfig) return false;
+      const modelConfig =
+        Array.isArray(providerConfig.models) || !providerConfig.models
+          ? undefined
+          : providerConfig.models[target.model];
+      const accessVia = modelConfig?.access_via;
+      if (modelConfig?.type !== undefined && modelConfig.type !== 'video') return false;
+      const availableTypes =
+        accessVia && accessVia.length > 0
+          ? normalizeApiAccessList(accessVia)
+          : getProviderTypes(providerConfig);
+      return availableTypes.some((t) => isVideoTargetApiType(t));
+    });
+    if (healthyTargets.length === 0 && logModelName) {
+      logger.warn(`Router: No video-compatible targets found for '${logModelName}'.`);
     }
   }
 

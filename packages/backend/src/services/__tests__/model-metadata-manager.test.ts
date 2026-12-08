@@ -194,6 +194,9 @@ describe('ModelMetadataManager – OpenRouter source', () => {
                   id: 'google/veo-3.1-fast',
                   name: 'Google: Veo 3.1 Fast',
                   description: 'Video generation model',
+                  supported_durations: [4, 6, 8],
+                  supported_resolutions: ['720p', '1080p'],
+                  supported_aspect_ratios: ['16:9', '9:16'],
                   supported_frame_images: ['first_frame'],
                   generate_audio: true,
                 },
@@ -226,6 +229,14 @@ describe('ModelMetadataManager – OpenRouter source', () => {
       modality: 'text+image->video+audio',
       input_modalities: ['text', 'image'],
       output_modalities: ['video', 'audio'],
+    });
+    expect(manager.getMetadata('openrouter', 'google/veo-3.1-fast')?.video).toEqual({
+      supported_durations: [4, 6, 8],
+      supported_resolutions: ['720p', '1080p'],
+      supported_aspect_ratios: ['16:9', '9:16'],
+      supported_sizes: undefined,
+      supported_frame_images: ['first_frame'],
+      generate_audio: true,
     });
   });
 });

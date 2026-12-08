@@ -9,6 +9,7 @@ import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { DebugManager } from '../../../services/observability/debug-manager';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { SelectorFactory } from '../../../services/routing/selectors/factory';
+import { VideoJobStorageService } from '../../../services/videos/video-job-storage';
 import { registerInferenceRoutes } from '../index';
 
 /**
@@ -132,7 +133,12 @@ describe('Transcriptions Debug Logging', () => {
       quotas: [],
     });
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 

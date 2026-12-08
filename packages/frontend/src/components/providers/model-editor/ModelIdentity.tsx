@@ -5,6 +5,7 @@ import {
   apiAccessToKey,
   hasApiAccess,
   isDecisionsTargetAccess,
+  isVideoApiType,
   keepDecisionsAccess,
   legacyDecisionsAccessKind,
   migrateLegacyDecisionsAccess,
@@ -18,9 +19,11 @@ import {
   CODEX_IMAGE_ACCESS,
   CODEX_IMAGE_API_ACCESS_OPTIONS,
   DEFAULT_IMAGE_ACCESS,
+  DEFAULT_VIDEO_ACCESS,
   FIELD_CLS,
   getApiBadgeStyle,
   IMAGE_API_ACCESS_OPTIONS,
+  VIDEO_API_TYPE_OPTIONS,
 } from './constants';
 import type { ModelConfig } from './types';
 import type { PiAiModel } from './usePiAiModels';
@@ -121,7 +124,7 @@ export function ModelIdentity({
           value={mCfg.type || 'text'}
           onChange={(e) => {
             const newType = e.target.value as
-              'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image' | 'decisions';
+              'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image' | 'video' | 'decisions';
             if (newType === 'embeddings')
               updateModelConfig(modelId, {
                 type: newType,
@@ -139,6 +142,11 @@ export function ModelIdentity({
                 type: newType,
                 access_via: [isCodexOAuthProvider ? CODEX_IMAGE_ACCESS : DEFAULT_IMAGE_ACCESS],
               });
+            else if (newType === 'video')
+              updateModelConfig(modelId, {
+                type: newType,
+                access_via: [DEFAULT_VIDEO_ACCESS],
+              });
             else if (newType === 'decisions')
               // access_via is irrelevant for decisions routing; keep the
               // decisions-capable entries (normalized onto `systemone`, so
@@ -151,7 +159,9 @@ export function ModelIdentity({
             else
               updateModelConfig(modelId, {
                 type: newType,
-                access_via: stripDecisionsAccess(mCfg.access_via),
+                access_via: stripDecisionsAccess(mCfg.access_via)?.filter(
+                  (entry) => !isVideoApiType(apiAccessToKey(entry))
+                ),
               });
           }}
         >
@@ -160,6 +170,7 @@ export function ModelIdentity({
           <option value="transcriptions">Transcriptions</option>
           <option value="speech">Speech</option>
           <option value="image">Image</option>
+          <option value="video">Video</option>
           <option value="decisions">Decisions</option>
         </select>
       </div>
@@ -174,6 +185,36 @@ export function ModelIdentity({
         </div>
       )}
 
+      {mCfg.type === 'video' && (
+        <div className="flex flex-col gap-1">
+          <label className="font-body text-text-secondary text-[11px] font-medium">
+            API Type <span className="text-danger">*</span>
+          </label>
+          <select
+            className={FIELD_CLS}
+            value={mCfg.access_via?.[0] ? apiAccessToKey(mCfg.access_via[0]) : ''}
+            onChange={(e) =>
+              updateModelConfig(modelId, {
+                access_via: e.target.value ? [e.target.value] : [],
+              })
+            }
+          >
+            <option value="" disabled>
+              Select an API type
+            </option>
+            {VIDEO_API_TYPE_OPTIONS.map((option) => (
+              <option key={option.type} value={option.type}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {!mCfg.access_via?.[0] && (
+            <span className="text-warning text-[11px]">
+              Required: video models need an API type
+            </span>
+          )}
+        </div>
+      )}
       {(!mCfg.type || mCfg.type === 'text' || mCfg.type === 'image') && (
         <div className="flex flex-col gap-1">
           <label className="font-body text-text-secondary text-[11px] font-medium">

@@ -515,7 +515,8 @@
         "completions": "https://openrouter.ai/api/v1",
         "messages": "https://openrouter.ai/api/v1",
         "responses": "https://openrouter.ai/api/v1",
-        "systemone": "https://openrouter.ai/api/v1"
+        "systemone": "https://openrouter.ai/api/v1",
+        "openrouter-videos": "https://openrouter.ai/api/v1"
       },
       "piAiProvider": "openrouter",
       "autoCompat": true,
@@ -1175,7 +1176,8 @@
       "apiBaseUrl": {
         "chat": "https://api.wokey.ai/v1",
         "messages": "https://api.wokey.ai/v1",
-        "responses": "https://api.wokey.ai/v1"
+        "responses": "https://api.wokey.ai/v1",
+        "wokey-videos": "https://api.wokey.ai/v1"
       },
       "notes": "Authenticate with a Wokey sk- Bearer key. The gateway accepts paths with or without /v1. Balance is available at GET /v1/dashboard/balance; discover models at https://wokey.ai/models."
     }

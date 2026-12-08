@@ -17,6 +17,11 @@ import {
   UnifiedTranscriptionRequest,
   UnifiedTranscriptionResponse,
 } from '../../types/unified';
+import {
+  type UnifiedVideoRequest,
+  type VideoDispatchResult,
+  VideoRequestValidationError,
+} from '../../types/video';
 import { getApiBaseType } from '../../utils/api-format';
 import { fetchWithSession } from '../../utils/fetch-sessions';
 import { logger } from '../../utils/logger';
@@ -32,6 +37,11 @@ import { Router, type RouteResult } from '../routing/router';
 import { ConcurrencyTracker } from '../runtime/concurrency-tracker';
 import { CooldownManager } from '../runtime/cooldown-manager';
 import { admitProvider } from '../runtime/provider-admission';
+import {
+  resolveVideoUpstreamTarget,
+  resolveVideoUpstreamUrl,
+  sendVideoUpstreamRequest,
+} from '../videos/video-upstream';
 import type { RetryAttemptRecord } from './dispatcher-types';
 import { EmbeddingsTransformerFactory } from './embeddings-transformer-factory';
 import { ImageGenerationTransformerFactory } from './image-transformer-factory';
@@ -40,11 +50,55 @@ import {
   createAttemptTimeout,
   type ResolveTimeoutMs,
 } from './upstream-execution';
+import { VideoGenerationTransformerFactory } from './video-transformer-factory';
 
 function imageRoutingError(message: string): Error {
   const error = new Error(message) as any;
   error.routingContext = { statusCode: 400, code: 'invalid_request_error' };
   return error;
+}
+
+function videoRoutingError(message: string): Error {
+  return Object.assign(new Error(message), {
+    routingContext: { statusCode: 400, code: 'invalid_request_error' },
+  });
+}
+
+/** Applies video provider preferences (`only`, `ignore`, `order`) to candidates. */
+function applyVideoProviderPreferences(
+  candidates: RouteResult[],
+  request: UnifiedVideoRequest
+): RouteResult[] {
+  const preferences = request.provider;
+  if (!preferences) return candidates;
+
+  const ignored = new Set(preferences.ignore ?? []);
+  let eligible = candidates.filter((candidate) => !ignored.has(candidate.provider));
+
+  if (preferences.only && preferences.only.length > 0) {
+    const allowed = new Set(preferences.only);
+    eligible = eligible.filter((candidate) => allowed.has(candidate.provider));
+    if (eligible.length === 0) {
+      throw videoRoutingError('provider.only did not match any configured video target');
+    }
+  }
+
+  if (preferences.order && preferences.order.length > 0) {
+    const order = new Map(preferences.order.map((provider, index) => [provider, index]));
+    eligible = eligible
+      .map((candidate, index) => ({
+        candidate,
+        index,
+        rank: order.get(candidate.provider) ?? Number.MAX_SAFE_INTEGER,
+      }))
+      .sort((left, right) => left.rank - right.rank || left.index - right.index)
+      .map(({ candidate }) => candidate);
+  }
+
+  if (eligible.length === 0) {
+    throw videoRoutingError('Video provider preferences excluded every configured target');
+  }
+  return eligible;
 }
 
 function decisionsRoutingError(message: string): Error {
@@ -350,6 +404,71 @@ function providerImageOptions(
     Object.entries(scoped).filter(([key]) => !RESERVED_IMAGE_PROVIDER_OPTION_KEYS.has(key))
   );
   return Object.keys(sanitized).length > 0 ? sanitized : undefined;
+}
+
+const RESERVED_VIDEO_PROVIDER_OPTION_KEYS: Record<string, true> = {
+  model: true,
+  prompt: true,
+  provider: true,
+  headers: true,
+  authorization: true,
+  api_key: true,
+  base_url: true,
+  endpoint: true,
+  callback_url: true,
+  previous_job_id: true,
+  task: true,
+  upscale_factor: true,
+  creativity: true,
+};
+
+/** Config, alias and provider-scoped `extraBody` for a video create; later sources win. */
+function videoExtraBody(route: RouteResult, request: UnifiedVideoRequest): Record<string, unknown> {
+  const options = request.provider?.options?.[route.provider];
+  const scoped =
+    options && typeof options === 'object' && !Array.isArray(options)
+      ? Object.fromEntries(
+          Object.entries(options).filter(
+            ([key]) => RESERVED_VIDEO_PROVIDER_OPTION_KEYS[key] !== true
+          )
+        )
+      : {};
+  const aliasExtraBody = route.canonicalModel
+    ? getConfig().models?.[route.canonicalModel]?.extraBody
+    : undefined;
+  return {
+    ...route.config.extraBody,
+    ...route.modelConfig?.extraBody,
+    ...aliasExtraBody,
+    ...scoped,
+  };
+}
+
+/** Adds passthrough fields to a create body; fields the transformer already set keep their values. */
+function mergeVideoExtraBody(
+  body: Record<string, unknown> | FormData | undefined,
+  extraBody: Record<string, unknown>
+): Record<string, unknown> | FormData | undefined {
+  if (!body) return body;
+  const entries = Object.entries(extraBody).filter(
+    ([key, value]) => value !== undefined && value !== null
+  );
+  if (body instanceof FormData) {
+    for (const [key, value] of entries) {
+      if (body.has(key)) continue;
+      body.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+    return body;
+  }
+  const extras = Object.fromEntries(entries.filter(([key]) => !(key in body)));
+  return { ...extras, ...body };
+}
+
+/** HTTP errors carry `routingContext.statusCode`; transport errors do not. */
+function errorStatusCode(error: unknown): number | undefined {
+  const statusCode = (error as { routingContext?: { statusCode?: unknown } } | null)?.routingContext
+    ?.statusCode;
+  return typeof statusCode === 'number' ? statusCode : undefined;
 }
 
 interface MediaDispatchHost {
@@ -744,7 +863,10 @@ export class MediaDispatcher {
         logger.info(
           `Dispatching transcription ${request.model} to ${route.provider}:${route.model}`
         );
-        logger.silly('Transcription Request', { model: request.model, filename: request.filename });
+        logger.silly('Transcription Request', {
+          model: request.model,
+          filename: request.filename,
+        });
 
         if (request.requestId) {
           DebugManager.getInstance().addTransformedRequest(request.requestId, {
@@ -1124,7 +1246,10 @@ export class MediaDispatcher {
 
         const responseBuffer = Buffer.from(await responseForProcessing.arrayBuffer());
         attemptTimeout.signal.throwIfAborted();
-        logger.silly('Speech Response', { size: responseBuffer.length, isStreamed });
+        logger.silly('Speech Response', {
+          size: responseBuffer.length,
+          isStreamed,
+        });
 
         if (request.requestId) {
           DebugManager.getInstance().addRawResponse(request.requestId, {
@@ -1401,6 +1526,148 @@ export class MediaDispatcher {
         }
 
         throw host.buildAllTargetsFailedError(lastError, attemptedProviders, retryHistory);
+      } finally {
+        attemptTimeout?.cleanup();
+        admission.release();
+      }
+    }
+
+    throw host.buildAllTargetsFailedError(lastError, attemptedProviders, retryHistory);
+  }
+
+  /**
+   * Sends the single upstream create request for a video job. Candidates are
+   * tried only until one is selectable and admitted; once the request is sent
+   * the job may exist upstream, so there is no failover and no retry.
+   */
+  async dispatchVideoCreate(
+    request: UnifiedVideoRequest,
+    jobId: string,
+    signal?: AbortSignal,
+    resolveTimeoutMs?: ResolveTimeoutMs
+  ): Promise<VideoDispatchResult> {
+    const host = this.host;
+    if (signal?.aborted) throw host.buildCancelledError(signal);
+
+    let candidates = await Router.resolveCandidates(request.model, 'videos');
+    if (candidates.length === 0) {
+      candidates = [await Router.resolve(request.model, 'videos')];
+    }
+
+    candidates = applyKeyAccessPolicy(request, candidates, 'videos');
+    candidates = applyVideoProviderPreferences(candidates, request);
+
+    const retryHistory: RetryAttemptRecord[] = [];
+    candidates = host.applyQuotaFilter(request, candidates, retryHistory, 'videos');
+
+    const attemptedProviders: string[] = [];
+    let lastError: unknown = null;
+
+    for (const route of candidates) {
+      if (signal?.aborted) throw host.buildCancelledError(signal);
+
+      const selection = selectTargetApiType(route, 'videos');
+      if (!selection.targetApiType) {
+        lastError = new Error(selection.selectionReason);
+        host.appendSkippedAttempt(retryHistory, route, selection.selectionReason, 'videos');
+        continue;
+      }
+      const targetApiType = selection.targetApiType;
+
+      const admission = await admitProvider(route);
+      if (!admission.admitted) {
+        lastError = new Error(admission.reason);
+        host.appendSkippedAttempt(retryHistory, route, admission.reason, 'videos');
+        continue;
+      }
+
+      attemptedProviders.push(`${route.provider}/${route.model}`);
+      let attemptTimeout: AttemptTimeout | undefined;
+      try {
+        signal?.throwIfAborted();
+        host.emitRoutingUpdate(request.requestId, route);
+
+        const transformer = VideoGenerationTransformerFactory.getTransformer(targetApiType);
+        const built = await transformer.buildCreateRequest(
+          { ...request, model: route.model, provider: undefined },
+          { signal, idempotencyKey: jobId }
+        );
+        // Input loading runs under the client signal only, so its time never counts toward the
+        // provider timeout. Once the create is sent, a client disconnect must not abort it:
+        // the provider may accept and bill the job, and we must still record it.
+        attemptTimeout = createAttemptTimeout(undefined, route.config.timeoutMs, resolveTimeoutMs);
+        const upstream = {
+          ...built,
+          body: mergeVideoExtraBody(built.body, videoExtraBody(route, request)),
+        };
+        const target = resolveVideoUpstreamTarget(route, targetApiType);
+        const url = resolveVideoUpstreamUrl(target.baseUrl, upstream.url);
+
+        logger.info(
+          `Dispatching video generation ${request.model} to ${route.provider}:${route.model} via ${targetApiType}`
+        );
+        if (request.requestId && upstream.body && !(upstream.body instanceof FormData)) {
+          DebugManager.getInstance().addTransformedRequest(
+            request.requestId,
+            redactImageDataUrls(upstream.body)
+          );
+        }
+
+        const response = await sendVideoUpstreamRequest(target, upstream, attemptTimeout.signal);
+        if (request.requestId) {
+          DebugManager.getInstance().addResponseMeta(
+            request.requestId,
+            response.status,
+            host.extractResponseHeaders(response)
+          );
+        }
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          attemptTimeout.signal.throwIfAborted();
+          await host.handleProviderError(
+            response,
+            route,
+            errorText,
+            url,
+            target.headers,
+            targetApiType,
+            request.requestId
+          );
+        }
+
+        const create = transformer.parseCreateResponse(await response.json());
+        await host.recordAttemptMetric(route, request.requestId, true);
+        host.appendSuccessAttempt(retryHistory, route, targetApiType);
+        return {
+          create,
+          provider: route.provider,
+          targetModel: route.model,
+          targetApiType,
+          canonicalModel: route.canonicalModel,
+          pricing: route.modelConfig?.pricing,
+          providerDiscount: route.config.discount,
+          attemptCount: attemptedProviders.length,
+          retryHistory: JSON.stringify(retryHistory),
+        };
+      } catch (caught) {
+        if (signal?.aborted) throw host.buildCancelledError(signal);
+        const error = attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
+        // handleProviderError already marked HTTP failures; only transport and timeout errors remain.
+        if (
+          !(caught instanceof VideoRequestValidationError) &&
+          (attemptTimeout?.isTimedOut() || errorStatusCode(error) === undefined)
+        ) {
+          CooldownManager.getInstance().markProviderFailure(
+            route.provider,
+            route.model,
+            undefined,
+            host.formatFailureReason(error)
+          );
+        }
+        await host.recordAttemptMetric(route, request.requestId, false);
+        host.appendFailureAttempt(retryHistory, route, error, 'videos', false);
+        throw error;
       } finally {
         attemptTimeout?.cleanup();
         admission.release();

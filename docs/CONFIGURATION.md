@@ -153,6 +153,9 @@ Some providers support multiple API formats (OpenAI chat, Anthropic messages, em
 | `codex-images`      | ChatGPT-subscription Codex Images backend; only valid on an `openai-codex` OAuth provider |
 | `transcriptions`    | Speech-to-text (Whisper)                                                                  |
 | `speech`            | Text-to-speech                                                                            |
+| `openrouter-videos` | Async video generation, OpenRouter shape (`/videos`)                                      |
+| `wokey-videos`      | Async video generation, Wokey shape (`/videos`)                                           |
+| `openai-videos`     | Async video generation, OpenAI Sora shape (`/videos`)                                     |
 
 When combined with `priority: api_match` on a model alias, Plexus prefers providers that natively support the incoming API format.
 
@@ -674,14 +677,14 @@ A **model alias** is a virtual model name that clients use in requests. Each ali
 
 ### Alias Settings
 
-| Setting                | Description                                                         | Required |
-| ---------------------- | ------------------------------------------------------------------- | -------- |
-| **Slug**               | Name clients send (e.g., `fast-model`)                              | Yes      |
-| **Type**               | `chat` (default), `embeddings`, `transcriptions`, `speech`, `image` | No       |
-| **Additional Aliases** | Alternative names that also route here                              | No       |
-| **Priority**           | Routing order: `selector` (default) or `api_match`                  | No       |
-| **Target Groups**      | Ordered groups of targets, each with its own selector               | Yes      |
-| **Metadata**           | External catalog for model info                                     | No       |
+| Setting                | Description                                                                  | Required |
+| ---------------------- | ---------------------------------------------------------------------------- | -------- |
+| **Slug**               | Name clients send (e.g., `fast-model`)                                       | Yes      |
+| **Type**               | `chat` (default), `embeddings`, `transcriptions`, `speech`, `image`, `video` | No       |
+| **Additional Aliases** | Alternative names that also route here                                       | No       |
+| **Priority**           | Routing order: `selector` (default) or `api_match`                           | No       |
+| **Target Groups**      | Ordered groups of targets, each with its own selector                        | Yes      |
+| **Metadata**           | External catalog for model info                                              | No       |
 
 ### Target Groups
 
@@ -1301,6 +1304,66 @@ session is always bound to that key and cannot select another key. An
 administrator session must explicitly choose the API-key identity to which the
 MCP grant will be bound, even when only one active key exists.
 
+## Video Generation
+
+Video generation is asynchronous. A client submits a job, receives a job ID, and polls for the result. Video aliases use `type: video`, and each target declares exactly one video API type through `access_via` (`openrouter-videos`, `wokey-videos`, or `openai-videos`). The provider maps that key in its `api_base_url` map. If the model declares no video type and the provider has exactly one video key, that key is used. Otherwise the config is invalid for video routing.
+
+Each target accepts only what its upstream can represent and returns 400 for the rest:
+
+- `openrouter-videos`: uploaded video or audio files are rejected; uploaded images are sent as data URLs.
+- `wokey-videos`: the request must include a duration, an aspect ratio, and a resolution. `size`, `seed`, and `generate_audio` are rejected.
+- `openai-videos`: one image input at most, used as the first frame. `size` is sent as is, or derived from `resolution` and `aspect_ratio` (for example `720p` + `16:9` → `1280x720`). `mode`, `seed`, and `generate_audio` are rejected.
+
+### Client API
+
+`/v1/videos` accepts two dialects. The dialect follows the request:
+
+- **OpenRouter** (`videos:openrouter`): OpenRouter's JSON shape. Supports `frame_images`, `input_references`, `duration`, `resolution`, `aspect_ratio`, `size`, `generate_audio`, `seed`, and `provider` routing (`only`, `ignore`, `order`, `options`). `provider.sort` and `callback_url` return 400. `task`, `previous_job_id`, `upscale_factor`, and `creativity` are out of scope and return 400.
+- **OpenAI** (`videos:openai`): the Sora fields (`seconds`, `size` as `WxH`, `input_reference`) and the Wokey fields (`duration_seconds`, `ratio`, `video_resolution`, `mode`). Accepts JSON or `multipart/form-data`. Multipart always selects this dialect.
+
+JSON bodies are validated against both strict schemas, and unknown keys are rejected. A body valid under the OpenRouter schema is OpenRouter. A body valid only under the OpenAI schema is OpenAI. A body valid under neither returns 400 listing both schemas' issues.
+
+Responses use the job's dialect:
+
+- OpenRouter: create returns `202` with `{ id, polling_url, status }`. Get adds `unsigned_urls`, `usage.cost`, `error`, and `expires_at` as they become available.
+- OpenAI: an OpenAI Video object (`object: "video"`) with `status`, `progress`, `seconds`, `size`, `error`, and Wokey extras (`content_url`, `price_usd`, `duration_seconds`, `ratio`, `video_resolution`).
+
+`polling_url`, `unsigned_urls`, and `content_url` are absolute Plexus URLs. Status `queued` is shown as `pending` in the OpenRouter dialect.
+
+Other endpoints: `GET /v1/videos` lists the calling key's jobs (`limit`, `after`, `before`). `GET /v1/videos/{id}` returns one job. `GET /v1/videos/{id}/content` streams the output and forwards `Range`. `DELETE /v1/videos/{id}` cancels a non-terminal job where the upstream supports it, or deletes completed output where supported. `GET /v1/videos/models` lists video aliases and their capabilities.
+
+### Lifecycle
+
+1. **Submit.** Plexus selects a target through the same routing as images, including key access, provider `only`/`ignore`/`order`, quota, and cooldown checks. It makes exactly one upstream create request.
+2. **Poll in the background.** A single poller reads non-terminal jobs from the database and queries upstream. Client `GET` requests only read stored state. The poller respects the upstream `nextPollAt` hint. Transient errors back off. An upstream 404 marks the job `failed`.
+3. **Expire.** A job older than `maxJobMinutes` is marked `expired`. In the OpenAI dialect this appears as `failed` with error code `expired`.
+4. **Finalize.** On a terminal state, cost is computed from the `per_second` pricing (see [Per-Second Pricing](#per-second-pricing)). A provider-reported cost replaces the estimate. Usage and quota are recorded.
+5. **Content.** Output is streamed from upstream on each request. Plexus stores nothing. An upstream `410` returns `410`.
+
+There is no failover after submit. A create error is returned to the client, and the provider enters cooldown as with any other error. Plexus does not retry the create on another target.
+
+### Video Settings
+
+| Setting               | Type    | Default | Range | Meaning                                                              |
+| --------------------- | ------- | ------- | ----- | -------------------------------------------------------------------- |
+| `pollIntervalSeconds` | integer | 10      | ≥ 2   | Seconds between background polls of non-terminal jobs                |
+| `maxJobMinutes`       | integer | 60      | ≥ 5   | Minutes after creation before a non-terminal job is marked `expired` |
+
+### Management API
+
+- `GET /v0/management/config/video` — returns the effective video config
+- `PATCH /v0/management/config/video` — partial update of video settings (admin only)
+
+Example:
+
+```json
+PATCH /v0/management/config/video
+{
+  "pollIntervalSeconds": 5,
+  "maxJobMinutes": 240
+}
+```
+
 ---
 
 ## Vision Fallthrough
@@ -1328,6 +1391,7 @@ Configure pricing to enable `cost` selector strategy, cost-based quotas, and usa
 | `openrouter`  | Live rates from OpenRouter API           |
 | `defined`     | Tiered rates based on input token volume |
 | `per_request` | Flat fee per API call                    |
+| `per_second`  | Fee per second of generated video        |
 
 ### Simple Pricing
 
@@ -1363,6 +1427,16 @@ Flat fee regardless of token count. Configure via Admin UI or API:
 - Set `amount` (e.g., `0.04`)
 
 Full cost stored in `costInput`; output/cached fields are zero.
+
+### Per-Second Pricing
+
+Used by `video` aliases. Configure via Admin UI or API:
+
+- Set source to `per_second`
+- Set `amount` (USD per second of video)
+- Optional `rates`: entries `{ resolution?, audio?, amount }`. The first entry matching the job's resolution (case-insensitive) and audio setting wins; otherwise `amount` applies.
+
+A provider-reported cost replaces the computed estimate.
 
 ---
 

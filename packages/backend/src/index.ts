@@ -65,6 +65,8 @@ import { BackgroundExplorer } from './services/routing/background-explorer';
 import { SelectorFactory } from './services/routing/selectors/factory';
 import { CooldownManager } from './services/runtime/cooldown-manager';
 import { gracefulShutdown, parseDrainTimeoutMs } from './services/runtime/graceful-shutdown';
+import { VideoJobPoller } from './services/videos/video-job-poller';
+import { VideoJobStorageService } from './services/videos/video-job-storage';
 import { isEncryptionEnabled } from './utils/encryption';
 import { closeFetchSessions } from './utils/fetch-sessions';
 import { logger } from './utils/logger';
@@ -148,6 +150,7 @@ fastify.register(multipart, {
 
 const dispatcher = new Dispatcher();
 const usageStorage = new UsageStorageService();
+const videoJobStorage = new VideoJobStorageService();
 const mcpUsageStorage = new McpUsageStorageService();
 const quotaScheduler = QuotaScheduler.getInstance();
 
@@ -338,7 +341,7 @@ fastify.setErrorHandler((error, request, reply) => {
 });
 
 // --- Routes: v1 (Inference API) ---
-await registerInferenceRoutes(fastify, dispatcher, usageStorage, quotaEnforcer);
+await registerInferenceRoutes(fastify, dispatcher, usageStorage, videoJobStorage, quotaEnforcer);
 
 // --- Raw Provider Proxy ---
 await registerRawPassthroughRoutes(fastify, usageStorage, quotaEnforcer);
@@ -360,6 +363,15 @@ responsesStorage.startCleanupJob(1, 7);
 usageStorage.startCleanupJob();
 usageStorage.startCalibrationJob();
 mcpUsageStorage.startCleanupJob();
+videoJobStorage.startCleanupJob();
+
+// --- Video Job Polling ---
+const videoJobPoller = new VideoJobPoller({
+  videoJobs: videoJobStorage,
+  usageStorage,
+  quotaEnforcer,
+});
+videoJobPoller.start();
 
 // --- Management API (v0) ---
 await registerManagementRoutes(
@@ -507,11 +519,13 @@ const start = async () => {
       drainTimeoutMs: parseDrainTimeoutMs(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
       cleanup: async () => {
         await quotaScheduler.stop();
+        await videoJobPoller.stop();
         await shutdownAgyProxy();
         await usageStorage.stopCleanupJob();
         await usageStorage.stopCalibrationJob();
         await mcpUsageStorage.stopCleanupJob();
         await responsesStorage.stopCleanupJob();
+        await videoJobStorage.stopCleanupJob();
         await mcpProcessManager.stopAll();
         // After the server has drained: in-flight streams may still be reading
         // from session sockets, so sessions close last.

@@ -42,6 +42,7 @@ function createMockRepo() {
     getBackgroundExplorationConfig: mock(() => Promise.resolve({ enabled: false })),
     getMcpOAuthConfig: mock(() => Promise.resolve(undefined)),
     getTimeoutConfig: mock(() => Promise.resolve({ defaultSeconds: 300 })),
+    getVideoConfig: mock(() => Promise.resolve({ pollIntervalSeconds: 10, maxJobMinutes: 60 })),
     getStallConfig: mock(() =>
       Promise.resolve({
         ttfbSeconds: null,

@@ -8,7 +8,9 @@ import type {
   McpOAuthConfig,
   StallConfigType,
   TimeoutConfig,
+  VideoConfig,
 } from '../config';
+import { DEFAULT_VIDEO_MAX_JOB_MINUTES, DEFAULT_VIDEO_POLL_INTERVAL_SECONDS } from '../config';
 import { getDatabase, getSchema } from './client';
 import { now, parseJson, toJson } from './repository-utils';
 
@@ -181,6 +183,18 @@ export class SystemSettingsRepository {
   async getTimeoutConfig(): Promise<TimeoutConfig> {
     const defaultSeconds = await this.getSetting<number>('timeout.defaultSeconds', 300);
     return { defaultSeconds };
+  }
+
+  async getVideoConfig(): Promise<VideoConfig> {
+    const pollIntervalSeconds = await this.getSetting<number>(
+      'video.pollIntervalSeconds',
+      DEFAULT_VIDEO_POLL_INTERVAL_SECONDS
+    );
+    const maxJobMinutes = await this.getSetting<number>(
+      'video.maxJobMinutes',
+      DEFAULT_VIDEO_MAX_JOB_MINUTES
+    );
+    return { pollIntervalSeconds, maxJobMinutes };
   }
 
   async getCompactionConfig(): Promise<CompactionSettingsConfig> {

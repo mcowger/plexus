@@ -1,0 +1,66 @@
+parameters:
+  - $ref: ../components/parameters/VideoId.yaml
+get:
+  tags:
+    - Inference — Videos
+  summary: Retrieve a video job
+  description: |
+    Returns the stored job. This reads the database only. The background
+    poller checks the upstream provider at `video.pollIntervalSeconds`, so
+    repeated reads add no upstream load.
+
+    OpenRouter dialect `status`: `pending` (upstream queued), `in_progress`,
+    `completed`, `failed`, `cancelled`, `expired`.
+
+    OpenAI dialect `status`: `queued`, `in_progress`, `completed`, `failed`,
+    `cancelled`. A job older than `video.maxJobMinutes` is `failed` with
+    `error.code` set to `expired`.
+  responses:
+    '200':
+      description: Video job in its stored dialect.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: ../components/schemas/VideoOpenRouterJob.yaml
+              - $ref: ../components/schemas/VideoOpenAIJob.yaml
+    '401':
+      $ref: ../components/responses/AuthError.yaml
+    '404':
+      $ref: ../components/responses/NotFoundOpenAI.yaml
+  operationId: getV1VideosById
+delete:
+  tags:
+    - Inference — Videos
+  summary: Cancel a running job or delete a completed job's content
+  description: |
+    - **Non-terminal job:** cancels it if the upstream provider supports
+      cancellation.
+    - **Completed job:** deletes the upstream output if the upstream supports
+      deletion. Plexus then marks the content deleted, and
+      `GET /v1/videos/{id}/content` returns `410`.
+
+    The OpenRouter upstream has no cancel or delete call, so cancelling a
+    running OpenRouter job returns `409`. The OpenAI-compatible upstream
+    supports deleting completed jobs only, so cancelling a running job returns
+    `409`.
+  responses:
+    '200':
+      description: Job after the cancel or delete.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: ../components/schemas/VideoOpenRouterJob.yaml
+              - $ref: ../components/schemas/VideoOpenAIJob.yaml
+    '401':
+      $ref: ../components/responses/AuthError.yaml
+    '404':
+      $ref: ../components/responses/NotFoundOpenAI.yaml
+    '409':
+      description: The job state or the upstream provider does not allow this operation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/OpenAIError.yaml
+  operationId: deleteV1VideosById

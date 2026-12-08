@@ -1,0 +1,77 @@
+type: object
+description: >
+  OpenAI Video object (`object: video`). The Wokey fields are included on
+  every OpenAI-dialect job and are `null` when the upstream does not report
+  them. `content_url` is an absolute Plexus URL.
+required:
+  - id
+  - object
+  - model
+  - status
+  - progress
+  - created_at
+properties:
+  id:
+    type: string
+    description: 'Plexus job ID, `video_<uuid>`.'
+  object:
+    type: string
+    const: video
+  model:
+    type: string
+  status:
+    type: string
+    enum:
+      - queued
+      - in_progress
+      - completed
+      - failed
+      - cancelled
+    description: 'A job past `video.maxJobMinutes` is `failed` with `error.code` `expired`.'
+  progress:
+    type: integer
+    minimum: 0
+    maximum: 100
+  created_at:
+    type: integer
+    description: 'Creation time, Unix seconds.'
+  completed_at:
+    type: [integer, 'null']
+    description: 'Completion time, Unix seconds.'
+  expires_at:
+    type: [integer, 'null']
+    description: 'Content expiry, Unix seconds.'
+  seconds:
+    type: string
+    description: Clip length in seconds, as a string.
+  size:
+    type: string
+    description: 'Frame size `WIDTHxHEIGHT`.'
+  prompt:
+    type: [string, 'null']
+  error:
+    type: [object, 'null']
+    required:
+      - code
+      - message
+    properties:
+      code:
+        type: string
+      message:
+        type: string
+  content_url:
+    type: [string, 'null']
+    format: uri
+    description: '`${publicBaseUrl}/v1/videos/{id}/content?index=0`, set when the job completes.'
+  price_usd:
+    type: [number, 'null']
+    description: Upstream-reported price in USD (Wokey).
+  duration_seconds:
+    type: [number, 'null']
+    description: Clip length in seconds (Wokey).
+  ratio:
+    type: [string, 'null']
+    description: Aspect ratio (Wokey).
+  video_resolution:
+    type: [string, 'null']
+    description: Resolution label (Wokey).

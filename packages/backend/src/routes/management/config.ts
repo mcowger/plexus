@@ -10,6 +10,7 @@ import {
   ModelConfigSchema,
   normalizeKeyConfig,
   ProviderConfigSchema,
+  VideoConfigSchema,
 } from '../../config';
 import { ConfigService } from '../../services/configuration/config-service';
 import { validateRawProviderSlug } from '../../services/dispatch/raw-passthrough';
@@ -914,6 +915,47 @@ export async function registerConfigRoutes(
       return reply.send(updated);
     } catch (e: any) {
       logger.error('Failed to patch timeout config', e);
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
+  });
+
+  // ─── Video Config ──────────────────────────────────────────────────
+
+  fastify.get('/v0/management/config/video', async (_request, reply) => {
+    try {
+      const video = await configService.getRepository().getVideoConfig();
+      return reply.send(video);
+    } catch (e: any) {
+      return reply.code(500).send({ error: 'Internal server error' });
+    }
+  });
+
+  fastify.patch('/v0/management/config/video', async (request, reply) => {
+    const body = request.body as Record<string, unknown> | null;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return reply.code(400).send({ error: 'Object body is required' });
+    }
+    const entries: Record<string, number> = {};
+    for (const key of ['pollIntervalSeconds', 'maxJobMinutes'] as const) {
+      if (body[key] === undefined) continue;
+      const parsed = VideoConfigSchema.shape[key].safeParse(body[key]);
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({ error: `${key}: ${parsed.error.issues[0]?.message ?? 'invalid value'}` });
+      }
+      entries[`video.${key}`] = parsed.data;
+    }
+
+    try {
+      if (Object.keys(entries).length > 0) {
+        await configService.setSettingsBulk(entries);
+      }
+      const updated = await configService.getRepository().getVideoConfig();
+      logger.debug('Video config updated via API');
+      return reply.send(updated);
+    } catch (e: any) {
+      logger.error('Failed to patch video config', e);
       return reply.code(500).send({ error: 'Internal server error' });
     }
   });

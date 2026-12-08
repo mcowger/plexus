@@ -74,6 +74,19 @@ export const PricingSchema = z.discriminatedUnion('source', [
     source: z.literal('per_request'),
     amount: z.number().min(0),
   }),
+  z.object({
+    source: z.literal('per_second'),
+    amount: z.number().min(0),
+    rates: z
+      .array(
+        z.object({
+          resolution: z.string().optional(),
+          audio: z.boolean().optional(),
+          amount: z.number().min(0),
+        })
+      )
+      .optional(),
+  }),
 ]);
 export type Pricing = z.infer<typeof PricingSchema>;
 
@@ -216,7 +229,9 @@ const ModelProviderConfigSchema = z.object({
   // `decisions` marks a Decisions-only target: it serves incoming `decisions`
   // requests and is excluded from every other API type, regardless of
   // `access_via`.
-  type: z.enum(['text', 'embeddings', 'transcriptions', 'speech', 'image', 'decisions']).optional(),
+  type: z
+    .enum(['text', 'embeddings', 'transcriptions', 'speech', 'image', 'decisions', 'video'])
+    .optional(),
   extraBody: z.record(z.string(), z.any()).optional(),
   adapter: AdapterConfigSchema,
   auto_compat: z.boolean().optional(),
@@ -704,7 +719,7 @@ export const ModelConfigSchema = z
     // Alias capability type. `decisions` marks a buffered Jev-style alias
     // (served through `systemone` targets).
     type: z
-      .enum(['text', 'embeddings', 'transcriptions', 'speech', 'image', 'decisions'])
+      .enum(['text', 'embeddings', 'transcriptions', 'speech', 'image', 'decisions', 'video'])
       .optional(),
     advanced: z.array(ModelBehaviorSchema).optional(),
     metadata: ModelMetadataSchema.optional(),
@@ -990,6 +1005,18 @@ const StallConfigSchema = z.object({
   stallCooldown: z.boolean().default(false).optional(),
 });
 
+export const DEFAULT_VIDEO_POLL_INTERVAL_SECONDS = 10;
+export const DEFAULT_VIDEO_MAX_JOB_MINUTES = 60;
+export const VideoConfigSchema = z.object({
+  pollIntervalSeconds: z
+    .number()
+    .int()
+    .min(2)
+    .max(600)
+    .default(DEFAULT_VIDEO_POLL_INTERVAL_SECONDS),
+  maxJobMinutes: z.number().int().min(5).max(1440).default(DEFAULT_VIDEO_MAX_JOB_MINUTES),
+});
+
 export const McpOAuthConfigSchema = z.object({
   enabled: z.boolean().default(false),
   provider: z.enum(['plexus-idp']).default('plexus-idp'),
@@ -1012,6 +1039,7 @@ const RawPlexusConfigSchema = z
     latencyExplorationRate: z.number().min(0).max(1).default(0.05).optional(),
     e2ePerformanceExplorationRate: z.number().min(0).max(1).default(0.05).optional(),
     timeout: z.object({ defaultSeconds: z.number().min(1).max(3600).default(300) }).optional(),
+    video: VideoConfigSchema.optional(),
     stall: StallConfigSchema.optional(),
     backgroundExploration: BackgroundExplorationConfigSchema.optional(),
     mcpOAuth: McpOAuthConfigSchema.optional(),
@@ -1029,6 +1057,7 @@ export type FailoverPolicy = z.infer<typeof FailoverPolicySchema>;
 export type CooldownPolicy = z.infer<typeof CooldownPolicySchema>;
 export type BackgroundExplorationConfig = z.infer<typeof BackgroundExplorationConfigSchema>;
 export type TimeoutConfig = { defaultSeconds: number };
+export type VideoConfig = z.infer<typeof VideoConfigSchema>;
 export type StallConfigType = {
   ttfbSeconds?: number | null;
   ttfbBytes?: number;
@@ -1355,6 +1384,14 @@ export function getConfig(): PlexusConfig {
     throw new Error('Configuration not loaded. Initialize ConfigService first.');
   }
   return currentConfig;
+}
+
+export function getVideoSettings(): { pollIntervalSeconds: number; maxJobMinutes: number } {
+  const video = getConfig().video;
+  return {
+    pollIntervalSeconds: video?.pollIntervalSeconds ?? DEFAULT_VIDEO_POLL_INTERVAL_SECONDS,
+    maxJobMinutes: video?.maxJobMinutes ?? DEFAULT_VIDEO_MAX_JOB_MINUTES,
+  };
 }
 
 export function setConfigForTesting(config: PlexusConfig) {

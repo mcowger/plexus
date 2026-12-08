@@ -200,6 +200,8 @@ export const api = {
   patchBackgroundExploration: settingsApi.patchBackgroundExploration,
   getTimeoutConfig: settingsApi.getTimeoutConfig,
   patchTimeoutConfig: settingsApi.patchTimeoutConfig,
+  getVideoConfig: settingsApi.getVideoConfig,
+  patchVideoConfig: settingsApi.patchVideoConfig,
   getCompactionConfig: settingsApi.getCompactionConfig,
   patchCompactionConfig: settingsApi.patchCompactionConfig,
   getMcpEnabled: mcpApi.getMcpEnabled,

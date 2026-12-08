@@ -1,0 +1,21 @@
+type: object
+description: Page of video jobs for the calling API key, newest first.
+required:
+  - object
+  - data
+properties:
+  object:
+    type: string
+    const: list
+  data:
+    type: array
+    items:
+      oneOf:
+        - $ref: VideoOpenRouterJob.yaml
+        - $ref: VideoOpenAIJob.yaml
+  has_more:
+    type: boolean
+  first_id:
+    type: [string, 'null']
+  last_id:
+    type: [string, 'null']

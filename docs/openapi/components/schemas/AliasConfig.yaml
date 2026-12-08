@@ -61,6 +61,7 @@ properties:
       - transcriptions
       - speech
       - image
+      - video
     description: >
       Model capability type — what the model produces. This is distinct from
       the wire protocol (which is configured via `preferred_api` or
@@ -73,6 +74,7 @@ properties:
       - **transcriptions** — Audio to text.
       - **speech** — Text to audio.
       - **image** — Image generation/editing.
+      - **video** — Async video generation. Served through `/v1/videos`; see the video model setup docs.
   priority:
     type: string
     enum:
@@ -281,6 +283,35 @@ properties:
             type: number
             minimum: 0
             maximum: 1
+      - type: object
+        required: [source, amount]
+        description: >
+          Per-second video pricing. The first matching `rates` entry wins
+          (resolution compared case-insensitively); otherwise `amount` applies.
+          A provider-reported cost replaces the estimate.
+        properties:
+          source:
+            type: string
+            enum: [per_second]
+          amount:
+            type: number
+            minimum: 0
+            description: USD per second of generated video.
+          rates:
+            type: array
+            items:
+              type: object
+              required: [amount]
+              properties:
+                resolution:
+                  type: string
+                  description: Resolution label such as `720p`.
+                audio:
+                  type: boolean
+                amount:
+                  type: number
+                  minimum: 0
+                  description: USD per second for this resolution and audio setting.
       - type: object
         required: [source, range]
         properties:
