@@ -25,6 +25,8 @@ Use the built-in search tool to query `.repomap.txt` by symbol, keyword, or path
 Before editing schema files, read the **`db-schema-migrations`** [skill](.agents/skills/db-schema-migrations/SKILL.md).
 Local validation with `bun run generate-migrations` is optional. Leave generated artifacts in place and uncommitted; follow the skill for the full workflow.
 
+CI generates migrations from the schema when it merges to `main`, and only if the schema has no migration yet. It is idempotent: if the migrations are already committed (for example by a maintainer with `ALLOW_MIGRATIONS=1` or the `migrations-ok` label), `generate-migrations` finds no changes and CI commits nothing, so committing them early is safe.
+
 ### If the task adds an OAuth provider
 
 Before writing code, read [packages/backend/AGENTS.md](packages/backend/AGENTS.md) for the end-to-end checklist (auth module, facade registration, dispatch, quota checker, model discovery, live-server verification). A working auth flow alone does not surface the provider anywhere.

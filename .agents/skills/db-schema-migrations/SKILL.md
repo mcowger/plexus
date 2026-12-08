@@ -32,7 +32,7 @@ Always edit the correct dialect subdirectory. When adding a new table, **update 
 2. Validate locally (optional): run `bun run generate-migrations` from the repository root and inspect the generated SQL. Leave generated artifacts in place and uncommitted; do not delete them.
 3. **Never run `drizzle-kit generate` directly.**
 4. When authorized to commit, include only the schema `.ts` changes, not generated SQL, journals, or snapshots. The pre-commit hook blocks migration artifacts.
-5. After the PR merges to `main`, CI auto-generates and commits the migrations.
+5. After the PR merges to `main`, CI auto-generates and commits the migrations if the schema needs them. The job is idempotent: it runs `generate-migrations` and commits only when that produces new files. Migrations already in the PR (a maintainer bypass) mean it finds "No schema changes" and commits nothing, so committing them early is safe and never duplicates them.
 
 ### Migration Naming
 

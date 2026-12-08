@@ -117,6 +117,10 @@ This downloads staging data to `.dev-data/backup.tar.gz` (gitignored). Future ca
   reload a running server
 - The dev database is throwaway: edit or delete anything in it freely
 
+### Schema changes and migrations
+
+Tests run against a migrated test database built from the committed migrations (see [Test Architecture](#test-architecture)). If you change `packages/backend/drizzle/schema/**`, `bun run generate-migrations` creates the migration locally; leave it uncommitted. CI generates any missing migrations when the schema merges to `main`, and it is idempotent: with the migrations already committed (maintainer bypass: `ALLOW_MIGRATIONS=1`, or the `migrations-ok` PR label) it finds no schema changes and commits nothing. Tests that touch a new table need its migration present locally, so generate it before running them.
+
 ## Test Architecture
 
 The `[test] preload` in the root `bunfig.toml` (mirrored in `packages/backend/bunfig.toml` for runs launched from that directory) points at `packages/backend/test/bun-test.setup.ts`, which runs once per test process before any test file loads. It:
