@@ -4,6 +4,14 @@ import { cp, mkdir, readFile, writeFile } from 'fs/promises';
 
 import { build } from 'bun';
 
+// One-shot builds (CI, Docker, local compile) are production by default:
+// minified, with the production React runtime. Watch/dev stays development
+// for fast rebuilds. An explicit NODE_ENV overrides either default.
+const isWatchMode = process.argv.includes('--watch');
+const isProductionBuild = process.env.NODE_ENV
+  ? process.env.NODE_ENV === 'production'
+  : !isWatchMode;
+
 const buildCSS = async () => {
   console.log('Building CSS...');
   const proc = spawn(
@@ -69,10 +77,10 @@ const runBuild = async () => {
     // cannot overwrite browser globals used by Monaco and DOMPurify.
     format: 'iife',
     publicPath: '/ui/',
-    minify: process.env.NODE_ENV === 'production',
+    minify: isProductionBuild,
     reactCompiler: true,
     define: {
-      'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV || 'development'),
+      'process.env.NODE_ENV': JSON.stringify(isProductionBuild ? 'production' : 'development'),
       'process.env.APP_VERSION': JSON.stringify(process.env.APP_VERSION || 'dev'),
     },
   });
@@ -121,7 +129,7 @@ const runBuild = async () => {
 await runBuild();
 
 // Watch Mode
-if (process.argv.includes('--watch')) {
+if (isWatchMode) {
   console.log('Watching for changes in ./src ...');
 
   let debounceTimer: Timer | null = null;
