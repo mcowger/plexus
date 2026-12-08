@@ -35,6 +35,8 @@ type PlaygroundPreferences = {
 };
 
 const PLAYGROUND_PREFERENCES_STORAGE_KEY = 'plexus_playground_preferences';
+const ROUTING_POLL_FAST_ATTEMPTS = 20; // 250ms each (~5s)
+const ROUTING_POLL_MAX_ATTEMPTS = 200; // then 1s each (~3min total)
 
 const ROUTING_STATUS_UI = {
   idle: { label: 'Waiting', icon: <Route className="h-3.5 w-3.5" /> },
@@ -300,7 +302,7 @@ export const Playground = () => {
         // The pending record is inserted asynchronously; retry below.
       }
 
-      if (attempt >= 20) {
+      if (attempt >= ROUTING_POLL_MAX_ATTEMPTS) {
         if (routingRequestRef.current === requestNumber) {
           setRoutingInfo({
             status: 'error',
@@ -309,7 +311,8 @@ export const Playground = () => {
         }
         return;
       }
-      window.setTimeout(() => void pollRouting(attempt + 1), 250);
+      const delay = attempt < ROUTING_POLL_FAST_ATTEMPTS ? 250 : 1000;
+      window.setTimeout(() => void pollRouting(attempt + 1), delay);
     };
 
     void pollRouting();
