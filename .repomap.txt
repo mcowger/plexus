@@ -1941,6 +1941,12 @@ packages/backend/src/services/vision/vision-descriptor-service.ts:47 [method] Vi
 packages/backend/src/services/vision/vision-descriptor-service.ts:61 [method] VisionDescriptorService.process
 packages/backend/src/services/vision/vision-descriptor-service.ts:91 [method] VisionDescriptorService.hasImages
 packages/backend/src/services/vision/vision-request-preprocessor.ts:10 [function] preprocessVisionRequest
+packages/backend/src/static-asset.ts:119 [function] serveAssetBytes
+packages/backend/src/static-asset.ts:36 [function] negotiateEncoding
+packages/backend/src/static-asset.ts:56 [function] etagMatches
+packages/backend/src/static-asset.ts:65 [function] hashFor
+packages/backend/src/static-asset.ts:79 [function] compressedVariant
+packages/backend/src/static-asset.ts:99 [interface] ServeAssetOptions
 packages/backend/src/transformers/adapters/drop-unsigned-thinking.adapter.ts:121 [function] isUnsignedThinkingBlock
 packages/backend/src/transformers/adapters/drop-unsigned-thinking.adapter.ts:131 [function] isAlternatingRole
 packages/backend/src/transformers/adapters/drop-unsigned-thinking.adapter.ts:136 [function] toContentBlocks
