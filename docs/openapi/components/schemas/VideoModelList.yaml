@@ -54,3 +54,6 @@ properties:
         generate_audio:
           type: [boolean, 'null']
           description: Whether the model generates audio by default. `null` when unknown.
+        seed:
+          type: [boolean, 'null']
+          description: Whether the model accepts a `seed` for reproducible output. `null` when unknown.

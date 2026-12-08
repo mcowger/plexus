@@ -3,6 +3,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 
 import type { KeyConfig } from '../../lib/api';
 import { generateUUID } from '../../lib/clipboard';
+import type { NormalizedVideoMetadata } from '../../types/aliases';
 import { Button } from '../ui/Button';
 import { Select } from '../ui/Select';
 
@@ -10,6 +11,8 @@ type PlaygroundVideoProps = {
   selectedKey: KeyConfig;
   selectedModel: string;
   onRoutingPending: (clientRequestId: string) => void;
+  /** OpenRouter catalog capabilities for the selected model; drives which controls appear. */
+  videoCapabilities?: NormalizedVideoMetadata;
   /** Delay between status polls; tests shorten it. */
   pollIntervalMs?: number;
 };
@@ -79,6 +82,27 @@ const AUDIO_OPTIONS = [
   { value: 'off', label: 'Off' },
 ];
 
+type SelectOption = { value: string; label: string };
+
+/**
+ * Catalog values win when known; a catalog entry without the list hides the
+ * control; no catalog falls back to the legacy fixed list.
+ */
+function catalogOptions<T extends string | number>(
+  values: T[] | undefined,
+  hasCatalog: boolean,
+  legacy: SelectOption[] | undefined,
+  label: (value: T) => string = String
+): SelectOption[] | undefined {
+  if (values?.length) {
+    return [
+      DEFAULT_OPTION,
+      ...values.map((value) => ({ value: String(value), label: label(value) })),
+    ];
+  }
+  return hasCatalog ? undefined : legacy;
+}
+
 const FieldLabel = ({ htmlFor, children }: { htmlFor: string; children: string }) => (
   <label
     htmlFor={htmlFor}
@@ -119,6 +143,7 @@ export const PlaygroundVideo = memo(
     selectedKey,
     selectedModel,
     onRoutingPending,
+    videoCapabilities,
     pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
   }: PlaygroundVideoProps) => {
     const [prompt, setPrompt] = useState('');
@@ -126,6 +151,29 @@ export const PlaygroundVideo = memo(
     const [aspectRatio, setAspectRatio] = useState('');
     const [resolution, setResolution] = useState('');
     const [audio, setAudio] = useState('');
+    const [size, setSize] = useState('');
+    const [seed, setSeed] = useState('');
+    // Catalog-supported values replace the legacy fixed lists when known.
+    const hasCatalog = videoCapabilities !== undefined;
+    const durationOptions = catalogOptions(
+      videoCapabilities?.supported_durations,
+      hasCatalog,
+      DURATION_OPTIONS,
+      (value) => `${value}s`
+    );
+    const aspectRatioOptions = catalogOptions(
+      videoCapabilities?.supported_aspect_ratios,
+      hasCatalog,
+      ASPECT_RATIO_OPTIONS
+    );
+    const resolutionOptions = catalogOptions(
+      videoCapabilities?.supported_resolutions,
+      hasCatalog,
+      RESOLUTION_OPTIONS
+    );
+    const sizeOptions = catalogOptions(videoCapabilities?.supported_sizes, hasCatalog, undefined);
+    const showAudio = !videoCapabilities || videoCapabilities.generate_audio === true;
+    const supportsSeed = videoCapabilities?.seed === true;
     const [generating, setGenerating] = useState(false);
     const [cancelRequested, setCancelRequested] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -301,10 +349,17 @@ export const PlaygroundVideo = memo(
           body: JSON.stringify({
             model: selectedModel,
             prompt: trimmed,
-            ...(duration && { duration: Number(duration) }),
-            ...(aspectRatio && { aspect_ratio: aspectRatio }),
-            ...(resolution && { resolution }),
-            ...(audio && { generate_audio: audio === 'on' }),
+            ...(durationOptions && duration && { duration: Number(duration) }),
+            // An explicit pixel size replaces resolution + aspect ratio:
+            // OpenAI video targets reject receiving both shapes.
+            ...(sizeOptions && size
+              ? { size }
+              : {
+                  ...(aspectRatioOptions && aspectRatio && { aspect_ratio: aspectRatio }),
+                  ...(resolutionOptions && resolution && { resolution }),
+                }),
+            ...(showAudio && audio && { generate_audio: audio === 'on' }),
+            ...(supportsSeed && /^-?\d+$/.test(seed.trim()) && { seed: parseInt(seed, 10) }),
           }),
         });
         const created = await readJob(response);
@@ -427,46 +482,81 @@ export const PlaygroundVideo = memo(
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="space-y-1">
-              <FieldLabel htmlFor="playground-video-duration">Duration</FieldLabel>
-              <Select
-                id="playground-video-duration"
-                value={duration}
-                onChange={setDuration}
-                options={DURATION_OPTIONS}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <FieldLabel htmlFor="playground-video-aspect">Aspect Ratio</FieldLabel>
-              <Select
-                id="playground-video-aspect"
-                value={aspectRatio}
-                onChange={setAspectRatio}
-                options={ASPECT_RATIO_OPTIONS}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <FieldLabel htmlFor="playground-video-resolution">Resolution</FieldLabel>
-              <Select
-                id="playground-video-resolution"
-                value={resolution}
-                onChange={setResolution}
-                options={RESOLUTION_OPTIONS}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <FieldLabel htmlFor="playground-video-audio">Audio</FieldLabel>
-              <Select
-                id="playground-video-audio"
-                value={audio}
-                onChange={setAudio}
-                options={AUDIO_OPTIONS}
-                className="h-8 py-1 text-xs"
-              />
-            </div>
+            {durationOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-video-duration">Duration</FieldLabel>
+                <Select
+                  id="playground-video-duration"
+                  value={duration}
+                  onChange={setDuration}
+                  options={durationOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {aspectRatioOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-video-aspect">Aspect Ratio</FieldLabel>
+                <Select
+                  id="playground-video-aspect"
+                  value={aspectRatio}
+                  onChange={setAspectRatio}
+                  options={aspectRatioOptions}
+                  disabled={!!size}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {resolutionOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-video-resolution">Resolution</FieldLabel>
+                <Select
+                  id="playground-video-resolution"
+                  value={resolution}
+                  onChange={setResolution}
+                  options={resolutionOptions}
+                  disabled={!!size}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {showAudio && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-video-audio">Audio</FieldLabel>
+                <Select
+                  id="playground-video-audio"
+                  value={audio}
+                  onChange={setAudio}
+                  options={AUDIO_OPTIONS}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {sizeOptions && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-video-size">Size</FieldLabel>
+                <Select
+                  id="playground-video-size"
+                  value={size}
+                  onChange={setSize}
+                  options={sizeOptions}
+                  className="h-8 py-1 text-xs"
+                />
+              </div>
+            )}
+            {supportsSeed && (
+              <div className="space-y-1">
+                <FieldLabel htmlFor="playground-video-seed">Seed</FieldLabel>
+                <input
+                  id="playground-video-seed"
+                  value={seed}
+                  onChange={(event) => setSeed(event.target.value)}
+                  inputMode="numeric"
+                  placeholder="Optional"
+                  className="border-border bg-bg-card-2 text-text placeholder:text-text-muted focus-visible:ring-primary h-8 w-full rounded-lg border p-2 text-xs outline-none focus-visible:ring-1"
+                />
+              </div>
+            )}
           </div>
 
           <div className="text-text-muted text-[11px]">

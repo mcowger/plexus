@@ -388,6 +388,8 @@ paths:
     $ref: paths/v1_images_generations.yaml
   /v1/images/edits:
     $ref: paths/v1_images_edits.yaml
+  /v1/images/models:
+    $ref: paths/v1_images_models.yaml
   /v1/videos:
     $ref: paths/v1_videos.yaml
   /v1/videos/models:

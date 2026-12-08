@@ -197,6 +197,63 @@ describe('PlaygroundVideo', () => {
     expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/content'))).toBe(false);
   });
 
+  it('offers only catalog-supported options for the selected model', async () => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => {
+      root.render(
+        <PlaygroundVideo
+          selectedKey={key}
+          selectedModel="video-alias"
+          onRoutingPending={(id) => routingIds.push(id)}
+          pollIntervalMs={1}
+          videoCapabilities={{
+            supported_durations: [4, 8],
+            supported_resolutions: ['720p'],
+            generate_audio: null,
+            seed: true,
+          }}
+        />
+      );
+    });
+
+    const duration = container.querySelector('#playground-video-duration') as HTMLSelectElement;
+    expect(Array.from(duration.options).map((o) => o.value)).toEqual(['', '4', '8']);
+    const resolution = container.querySelector('#playground-video-resolution') as HTMLSelectElement;
+    expect(Array.from(resolution.options).map((o) => o.value)).toEqual(['', '720p']);
+    // Audio is undeclared in the catalog, so the control is not offered.
+    expect(container.querySelector('#playground-video-audio')).toBeNull();
+    expect(container.querySelector('#playground-video-seed')).not.toBeNull();
+
+    fetchSpy.mockImplementation(
+      asFetch(async () => jsonResponse({ id: 'video_9', status: 'failed' }, 202))
+    );
+    await act(async () => {
+      duration.value = '8';
+      duration.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const seedInput = container.querySelector('#playground-video-seed') as HTMLInputElement;
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(seedInput),
+        'value'
+      )!.set!;
+      setValue.call(seedInput, '7');
+      seedInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    await generate('a fox');
+    await until(() => fetchSpy.mock.calls.length > 0);
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'video-alias',
+      prompt: 'a fox',
+      duration: 8,
+      seed: 7,
+    });
+  });
+
   it('keeps polling after a cancel is rejected and re-enables Cancel with a warning', async () => {
     let polls = 0;
     fetchSpy.mockImplementation(

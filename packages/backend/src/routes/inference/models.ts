@@ -328,6 +328,8 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
           supported_parameters: enriched.supported_parameters,
         }),
         ...(enriched.top_provider !== undefined && { top_provider: enriched.top_provider }),
+        ...(enriched.image !== undefined && { image: enriched.image }),
+        ...(enriched.video !== undefined && { video: enriched.video }),
       };
 
       if (hasVisionFallthrough && modelConfig.use_image_fallthrough) {

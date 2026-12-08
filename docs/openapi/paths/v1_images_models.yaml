@@ -1,0 +1,19 @@
+get:
+  tags:
+    - Inference — Images
+  summary: List image model aliases
+  description: |
+    Lists model aliases with `type: image`. Capability fields
+    (`supported_parameters` descriptors, streaming) come from the alias
+    metadata and are present only when it lists them. Use an alias ID as
+    `model` in `POST /v1/images/generations`.
+  responses:
+    '200':
+      description: Image model aliases.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ImageModelList.yaml
+    '401':
+      $ref: ../components/responses/AuthError.yaml
+  operationId: getV1ImagesModels

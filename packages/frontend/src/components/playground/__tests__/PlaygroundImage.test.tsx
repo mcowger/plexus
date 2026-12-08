@@ -137,4 +137,79 @@ describe('PlaygroundImage', () => {
     expect(container.textContent).toContain('Model blocked by key policy');
     expect(container.querySelector('img')).toBeNull();
   });
+
+  it('offers only catalog-supported options for the selected model', async () => {
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => {
+      root.render(
+        <PlaygroundImage
+          selectedKey={key}
+          selectedModel="img-alias"
+          onRoutingPending={(id) => routingIds.push(id)}
+          imageCapabilities={{
+            supported_parameters: {
+              aspect_ratio: { type: 'enum', values: ['16:9', '1:1'] },
+              size: { type: 'enum', values: ['1024x1024'] },
+              output_format: { type: 'enum', values: ['jpeg', 'png'] },
+              n: { type: 'range', min: 1, max: 2 },
+              seed: { type: 'boolean' },
+            },
+          }}
+        />
+      );
+    });
+
+    // Legacy fixed-list controls the catalog does not declare are not offered.
+    expect(container.querySelector('#playground-image-style')).toBeNull();
+    expect(container.querySelector('#playground-image-quality')).toBeNull();
+    expect(container.querySelector('#playground-image-size')).not.toBeNull();
+    const aspect = container.querySelector('#playground-image-aspect') as HTMLSelectElement;
+    expect(aspect).not.toBeNull();
+    expect(Array.from(aspect.options).map((o) => o.value)).toEqual(['', '16:9', '1:1']);
+    const count = container.querySelector('#playground-image-count') as HTMLSelectElement;
+    expect(Array.from(count.options).map((o) => o.value)).toEqual(['1', '2']);
+
+    await act(async () => {
+      aspect.value = '16:9';
+      aspect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const sizeSelect = container.querySelector('#playground-image-size') as HTMLSelectElement;
+    await act(async () => {
+      sizeSelect.value = '1024x1024';
+      sizeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // Size takes precedence: aspect/resolution are disabled and not sent.
+    expect(aspect.disabled).toBe(true);
+    const format = container.querySelector('#playground-image-format') as HTMLSelectElement;
+    await act(async () => {
+      format.value = 'jpeg';
+      format.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const seedInput = container.querySelector('#playground-image-seed') as HTMLInputElement;
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(seedInput),
+        'value'
+      )!.set!;
+      setValue.call(seedInput, '42');
+      seedInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    fetchSpy.mockImplementation(
+      asFetch(async () => jsonResponse({ data: [{ b64_json: 'QUJD' }] }))
+    );
+    await generate('a red fox');
+
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      model: 'img-alias',
+      prompt: 'a red fox',
+      response_format: 'b64_json',
+      size: '1024x1024',
+      output_format: 'jpeg',
+      seed: 42,
+    });
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,QUJD');
+  });
 });

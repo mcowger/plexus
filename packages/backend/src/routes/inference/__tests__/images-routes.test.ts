@@ -59,6 +59,7 @@ describe('Images route telemetry', () => {
     async (path) => {
       let handler!: (request: any, reply: any) => Promise<unknown>;
       const fastify = {
+        get: () => {},
         post: (registeredPath: string, callback: typeof handler) => {
           if (registeredPath === path) handler = callback;
         },
@@ -148,6 +149,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -237,6 +239,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -371,6 +374,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -472,6 +476,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -566,6 +571,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -663,6 +669,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -764,6 +771,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -829,6 +837,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -923,6 +932,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -1006,6 +1016,7 @@ describe('Images route telemetry', () => {
     let editsHandler: EditsHandler | undefined;
 
     const fastify = {
+      get() {},
       post(path: string, handler: EditsHandler) {
         if (path === '/v1/images/edits') {
           editsHandler = handler;
@@ -1074,5 +1085,119 @@ describe('Images route telemetry', () => {
       error: { message: 'Too many image references (max 16)', type: 'validation_error' },
     });
     expect(dispatchImageGenerations).not.toHaveBeenCalled();
+  });
+
+  it('forwards catalog generation fields on the legacy generations route', async () => {
+    let generationHandler: ((request: any, reply: any) => Promise<unknown>) | undefined;
+    const fastify = {
+      get() {},
+      post(path: string, handler: (request: any, reply: any) => Promise<unknown>) {
+        if (path === '/v1/images/generations') generationHandler = handler;
+      },
+    } as unknown as FastifyInstance;
+
+    let dispatched: UnifiedImageGenerationRequest | undefined;
+    const dispatchImageGenerations = mock(async (request: UnifiedImageGenerationRequest) => {
+      dispatched = request;
+      return {
+        created: 123,
+        data: [{ b64_json: 'QUJD' }],
+        plexus: { provider: 'openai', model: 'gpt-image-1', apiType: 'images' },
+      };
+    });
+    const mockUsageStorage = {
+      saveRequest: mock(async () => {}),
+      saveError: mock(async () => {}),
+      emitStartedAsync: mock(() => {}),
+      emitUpdatedAsync: mock(() => {}),
+    } as unknown as UsageStorageService;
+
+    await registerImagesRoute(
+      fastify,
+      { dispatchImageGenerations } as unknown as Dispatcher,
+      mockUsageStorage
+    );
+
+    const reply: FakeReply = {
+      code: mock(() => reply),
+      send: mock(() => reply),
+      header: mock(() => reply),
+    };
+    await generationHandler!(
+      {
+        url: '/v1/images/generations',
+        headers: {},
+        ip: '127.0.0.1',
+        keyName: 'test-key-1',
+        body: {
+          model: 'image-model',
+          prompt: 'a fox',
+          aspect_ratio: '16:9',
+          resolution: '2K',
+          output_format: 'webp',
+          background: 'opaque',
+          seed: 42,
+        },
+      },
+      reply
+    );
+
+    expect(dispatched).toMatchObject({
+      aspect_ratio: '16:9',
+      resolution: '2K',
+      output_format: 'webp',
+      background: 'opaque',
+      seed: 42,
+    });
+  });
+
+  it('accepts size auto on the legacy generations route', async () => {
+    let generationHandler: ((request: any, reply: any) => Promise<unknown>) | undefined;
+    const fastify = {
+      get() {},
+      post(path: string, handler: (request: any, reply: any) => Promise<unknown>) {
+        if (path === '/v1/images/generations') generationHandler = handler;
+      },
+    } as unknown as FastifyInstance;
+
+    let dispatched: UnifiedImageGenerationRequest | undefined;
+    const dispatchImageGenerations = mock(async (request: UnifiedImageGenerationRequest) => {
+      dispatched = request;
+      return {
+        created: 123,
+        data: [{ b64_json: 'QUJD' }],
+        plexus: { provider: 'openai', model: 'gpt-image-1', apiType: 'images' },
+      };
+    });
+    const mockUsageStorage = {
+      saveRequest: mock(async () => {}),
+      saveError: mock(async () => {}),
+      emitStartedAsync: mock(() => {}),
+      emitUpdatedAsync: mock(() => {}),
+    } as unknown as UsageStorageService;
+
+    await registerImagesRoute(
+      fastify,
+      { dispatchImageGenerations } as unknown as Dispatcher,
+      mockUsageStorage
+    );
+
+    const reply: FakeReply = {
+      code: mock(() => reply),
+      send: mock(() => reply),
+      header: mock(() => reply),
+    };
+    await generationHandler!(
+      {
+        url: '/v1/images/generations',
+        headers: {},
+        ip: '127.0.0.1',
+        keyName: 'test-key-1',
+        body: { model: 'image-model', prompt: 'a fox', size: 'auto', quality: 'auto' },
+      },
+      reply
+    );
+
+    expect(dispatched).toMatchObject({ size: 'auto', quality: 'auto' });
   });
 });

@@ -68,6 +68,27 @@ export interface MetadataOverrides {
   };
 }
 
+/** OpenRouter image capability descriptor for one unified request field. */
+export type ImageParameterDescriptor =
+  | { type: 'enum'; values: string[] }
+  | { type: 'range'; min: number; max: number }
+  | { type: 'boolean' };
+
+export interface NormalizedImageMetadata {
+  supported_parameters?: Record<string, ImageParameterDescriptor>;
+  supports_streaming?: boolean;
+}
+
+export interface NormalizedVideoMetadata {
+  supported_durations?: number[];
+  supported_resolutions?: string[];
+  supported_aspect_ratios?: string[];
+  supported_sizes?: string[];
+  supported_frame_images?: string[];
+  generate_audio?: boolean | null;
+  seed?: boolean | null;
+}
+
 /**
  * Mirror of the backend `NormalizedModelMetadata` shape. Returned by
  * `GET /v1/metadata/lookup` and used to pre-fill the override form.
@@ -96,6 +117,8 @@ export interface NormalizedModelMetadata {
     context_length?: number;
     max_completion_tokens?: number;
   };
+  image?: NormalizedImageMetadata;
+  video?: NormalizedVideoMetadata;
 }
 
 export interface ModelMetadataRefreshSourceSummary {

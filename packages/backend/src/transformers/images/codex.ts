@@ -5,6 +5,7 @@ import type {
   UnifiedImageGenerationResponse,
   UnifiedImageReference,
 } from '../../types/unified';
+import { orientationFromAspectRatio } from '../aspect-ratio';
 import {
   ImageRequestValidationError,
   normalizeImageUsage,
@@ -43,24 +44,32 @@ const CODEX_OUTPUT_MEDIA_TYPES: Record<string, string> = {
 };
 
 function resolveCodexSize(request: UnifiedImageGenerationRequest): string | undefined {
-  if (request.size) {
+  if (request.size && request.size !== 'auto') {
     if (TIER_SIZE_PATTERN.test(request.size)) {
       return OPENAI_TIER_SIZES[request.size as ImageResolution];
     }
-    // Pixel dimensions and the literal `auto` pass through untouched.
+    // Pixel dimensions pass through untouched.
     return request.size;
   }
   if (request.aspect_ratio && request.aspect_ratio !== 'auto') {
     const size = CODEX_ASPECT_RATIO_SIZES[request.aspect_ratio];
-    if (!size) {
-      throw new ImageRequestValidationError(
-        `Codex image targets cannot map aspect_ratio '${request.aspect_ratio}'`
-      );
+    if (size) return size;
+    // Unlisted ratios collapse to the nearest Codex frame by orientation.
+    switch (orientationFromAspectRatio(request.aspect_ratio)) {
+      case 'square':
+        return '1024x1024';
+      case 'landscape':
+        return '1536x1024';
+      case 'portrait':
+        return '1024x1536';
+      default:
+        throw new ImageRequestValidationError(
+          `Codex image targets cannot map aspect_ratio '${request.aspect_ratio}'`
+        );
     }
-    return size;
   }
   if (request.resolution) return OPENAI_TIER_SIZES[request.resolution];
-  return undefined;
+  return request.size;
 }
 
 /**

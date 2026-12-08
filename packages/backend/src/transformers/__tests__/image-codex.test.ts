@@ -178,13 +178,42 @@ describe('CodexImageTransformer', () => {
       expect(result).not.toHaveProperty('size');
     });
 
-    test('rejects an aspect ratio Codex cannot express', async () => {
+    test('collapses unlisted aspect ratios to the nearest Codex frame by orientation', async () => {
+      const portrait = await transformer.transformGenerationRequest({
+        ...BASE_REQUEST,
+        aspect_ratio: '1:8',
+      });
+      expect(portrait.size).toBe('1024x1536');
+
+      const landscape = await transformer.transformGenerationRequest({
+        ...BASE_REQUEST,
+        aspect_ratio: '4:1',
+      });
+      expect(landscape.size).toBe('1536x1024');
+    });
+
+    test('treats size auto as unset when an aspect ratio hint is present', async () => {
+      const result = await transformer.transformGenerationRequest({
+        ...BASE_REQUEST,
+        size: 'auto',
+        aspect_ratio: '16:9',
+      });
+      expect(result.size).toBe('1536x1024');
+
+      const alone = await transformer.transformGenerationRequest({
+        ...BASE_REQUEST,
+        size: 'auto',
+      });
+      expect(alone.size).toBe('auto');
+    });
+
+    test('rejects a malformed aspect ratio', async () => {
       const error = await rejection(
-        transformer.transformGenerationRequest({ ...BASE_REQUEST, aspect_ratio: '1:8' })
+        transformer.transformGenerationRequest({ ...BASE_REQUEST, aspect_ratio: 'wide' })
       );
       expect(error).toBeInstanceOf(ImageRequestValidationError);
       expect(error.routingContext.statusCode).toBe(400);
-      expect(error.message).toContain('1:8');
+      expect(error.message).toContain('wide');
     });
   });
 
