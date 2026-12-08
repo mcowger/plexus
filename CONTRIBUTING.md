@@ -106,6 +106,8 @@ bun run dev
 ```
 
 This starts the backend (with file watching) and the frontend builder in parallel.
+It is the only dev server form: `bun run dev:agent` and Paseo's `dev` service run
+the same command.
 
 If you use mise but do not have it activated in your shell, run the same command
 through mise:
@@ -115,8 +117,11 @@ mise exec -- bun run dev
 ```
 
 The port is derived automatically from the worktree directory name, so two
-worktrees can run simultaneously without collision. The port and database are
-printed at startup:
+worktrees can run simultaneously without collision. Every entry point uses the
+same port for a worktree: `bun run dev`, `dev:agent`, `prep-dev`, `dev:get:port`,
+and Paseo (its `dev` service gets the port from `scripts/dev-port-allocator.ts`
+via `worktree.servicePorts.portScript`). The port and database are printed at
+startup:
 
 ```
 Starting Plexus Dev Stack...
@@ -130,6 +135,26 @@ Override any of these with environment variables:
 ```bash
 PORT=4000 ADMIN_KEY=mysecret bun run dev
 ```
+
+#### Auto-populated, throwaway data
+
+On start, the dev server fills its own fresh per-worktree database from the first
+available source:
+
+1. The saved backup at `.dev-data/backup.tar.gz` (create or refresh it with
+   `bun run prep-dev:save`).
+2. Staging, when `PLEXUS_STAGING_URL` and `PLEXUS_STAGING_ADMIN_KEY` are set. The
+   download is saved as the backup first, so later starts use it.
+
+An existing database is reloaded only when the saved backup is newer than the
+last restore. With no source, the server starts with an empty database; run
+`bun run populate-dev` for baseline mock fixtures. A database you choose yourself
+with `DATABASE_URL` or `PLEXUS_PGLITE_DATA_DIR` is never auto-populated.
+
+The dev database lives in the OS temp directory, one per worktree, and is
+disposable: edit or delete anything in it freely. Nothing propagates back to
+staging or to the saved backup. Use `bun run prep-dev:reset` to reload the saved
+backup or `bun run prep-dev:clear` to empty it.
 
 #### Optional FRP tunnel
 
@@ -165,17 +190,17 @@ bun run dev:get:frp-url
 
 Use `bun run dev:get:frp-url -- --hostname`, `--subdomain`, or `--json` for a hostname, subdomain, or machine-readable result. Use `--file` to print the path of the temporary URL file written while the tunnel is running. The command derives the same deterministic endpoint as the dev lifecycle; it does not check whether the tunnel is reachable.
 
-#### Background dev stack
+#### Background dev server
 
-For a background dev stack, use the agent lifecycle commands. They work with
-Paseo when available and fall back to direct process execution otherwise:
+For a background dev server, use the agent lifecycle commands. They use Paseo's
+`dev` service when available and fall back to a detached `bun run dev` otherwise:
 
 ```bash
 bun run dev:agent --detach
 bun run dev:stop
 ```
 
-`bun run dev:agent` starts or attaches to a workspace script target, defaulting to `dev:full`, with automatic log streaming. Use `--detach` to return once the stack is healthy and leave it running in the background. Select a target with `bun run dev:agent [target]`, for example `bun run dev:agent dev:pglite --detach`; stop it with `bun run dev:stop [target]`.
+`bun run dev:agent` starts or reuses this worktree's dev server and streams its logs. Use `--detach` to return once it is healthy and leave it running in the background; stop it with `bun run dev:stop`.
 
 Prefix these commands with `mise exec --` when mise is not activated. Paseo
 inherits the environment of the process that launches it. If you want a
@@ -185,13 +210,13 @@ itself runs with the project mise environment.
 `dev:stop` stops the dev process and its FRP child. `clear-dev` only resets the
 local data and restarts the backend; it does not replace `dev:stop`.
 
-#### PGlite mode (no external database required)
+#### PGlite or Postgres databases
 
 To run against an in-process PGlite database instead of SQLite — useful when
 testing Postgres-specific behaviour without running a real server:
 
 ```bash
-bun run dev:pglite
+PLEXUS_POSTGRES_DRIVER=pglite bun run dev
 ```
 
 The startup output shows the data directory instead of a database URL:
@@ -205,7 +230,9 @@ Starting Plexus Dev Stack...
 ```
 
 The data directory persists across restarts (same worktree isolation as SQLite).
-Override it with `PLEXUS_PGLITE_DATA_DIR=/path/to/dir bun run dev:pglite`.
+Override it with `PLEXUS_PGLITE_DATA_DIR=/path/to/dir`, or set
+`DATABASE_URL=postgresql://...` for a real Postgres server. The dev server never
+auto-populates a database you point it at with either variable.
 
 ### Seeding baseline data
 
@@ -240,11 +267,14 @@ without touching committed files and without risk of accidentally leaking secret
 
 #### Environment variables
 
-| Variable           | Default            | Purpose                                    |
-| ------------------ | ------------------ | ------------------------------------------ |
-| `PLEXUS_URL`       | `http://localhost` | Base URL of the target instance            |
-| `PLEXUS_PORT`      | derived from cwd   | Port (matches `bun run dev` automatically) |
-| `PLEXUS_ADMIN_KEY` | `password`         | Admin key                                  |
+`populate-dev` always targets this worktree's local dev server; `PLEXUS_URL` and
+`PLEXUS_ADMIN_KEY` are ignored so a shell configured for a real instance is never
+overwritten.
+
+| Variable      | Default          | Purpose                                    |
+| ------------- | ---------------- | ------------------------------------------ |
+| `PLEXUS_PORT` | derived from cwd | Port (matches `bun run dev` automatically) |
+| `ADMIN_KEY`   | `password`       | Admin key of the local dev server          |
 
 ### Resetting to a clean state
 

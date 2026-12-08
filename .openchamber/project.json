@@ -5,45 +5,33 @@
   "projectActions": [
     { "id": "dev", "name": "Dev", "command": "bun run dev --no-open", "icon": "rocket" },
     {
-      "id": "dev-full",
-      "name": "Dev Full",
-      "command": "bun run dev:full --no-open",
-      "icon": "rocket"
-    },
-    {
-      "id": "dev-pglite",
-      "name": "Dev Pglite",
-      "command": "bun run dev:pglite --no-open",
-      "icon": "rocket"
-    },
-    {
       "id": "prep-dev",
       "name": "Prep Dev",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev",
+      "command": "bun run prep-dev",
       "icon": "tools"
     },
     {
       "id": "prep-dev-save",
       "name": "Prep Dev Save",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --save",
+      "command": "bun run prep-dev --save",
       "icon": "tools"
     },
     {
       "id": "prep-dev-live",
       "name": "Prep Dev Live",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --live",
+      "command": "bun run prep-dev --live",
       "icon": "tools"
     },
     {
       "id": "prep-dev-clear",
       "name": "Prep Dev Clear",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --clear",
+      "command": "bun run prep-dev --clear",
       "icon": "tools"
     },
     {
       "id": "prep-dev-reset",
       "name": "Prep Dev Reset",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --reset",
+      "command": "bun run prep-dev --reset",
       "icon": "tools"
     },
     {

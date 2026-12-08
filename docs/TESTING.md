@@ -99,22 +99,23 @@ This downloads staging data to `.dev-data/backup.tar.gz` (gitignored). Future ca
 
 **Environment variables:**
 
-| Variable                   | Required          | Description                                  |
-| -------------------------- | ----------------- | -------------------------------------------- |
-| `PLEXUS_STAGING_URL`       | For --save/--live | URL of staging instance                      |
-| `PLEXUS_STAGING_ADMIN_KEY` | For --save/--live | Admin key for staging                        |
-| `PLEXUS_DEV_DATA_PATH`     | No                | Path for saved data (default: `.dev-data/`)  |
-| `PLEXUS_URL`               | No                | Local base URL (default: `http://localhost`) |
-| `PLEXUS_PORT`              | No                | Local port (auto-derived from cwd)           |
-| `PLEXUS_ADMIN_KEY`         | No                | Admin key for local (default: `password`)    |
-| `PLEXUS_EXCLUDE_OAUTH`     | No                | Exclude OAuth providers (default: `true`)    |
+| Variable                   | Required          | Description                                      |
+| -------------------------- | ----------------- | ------------------------------------------------ |
+| `PLEXUS_STAGING_URL`       | For --save/--live | URL of staging instance                          |
+| `PLEXUS_STAGING_ADMIN_KEY` | For --save/--live | Admin key for staging                            |
+| `PLEXUS_DEV_DATA_PATH`     | No                | Path for saved data (default: `.dev-data/`)      |
+| `PLEXUS_PORT`              | No                | Local dev server port (auto-derived from cwd)    |
+| `ADMIN_KEY`                | No                | Local dev server admin key (default: `password`) |
+| `PLEXUS_EXCLUDE_OAUTH`     | No                | Exclude OAuth providers (default: `true`)        |
 
 **Notes:**
 
 - The local port is auto-derived from your directory name (matches `bun run dev`)
 - OAuth providers are excluded by default to avoid credential conflicts
-- After restore, restart the dev server if needed. Use `bun run dev:stop` to
-  stop the full stack before starting it again.
+- `bun run dev` restores the saved backup automatically on a fresh database, or
+  when the backup is newer than the last restore; run `prep-dev` by hand only to
+  reload a running server
+- The dev database is throwaway: edit or delete anything in it freely
 
 ## Test Architecture
 

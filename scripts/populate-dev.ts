@@ -8,10 +8,10 @@
  * Usage:
  *   bun run scripts/populate-dev.ts
  *
- * Environment variables (all optional — defaults match `bun run dev` defaults):
- *   PLEXUS_URL       Complete Plexus origin, or a hostname to combine with PLEXUS_PORT
- *   PLEXUS_PORT      Port (default: worktree-derived when PLEXUS_URL is unset)
- *   PLEXUS_ADMIN_KEY Admin key                        (default: $ADMIN_KEY, else password)
+ * Always targets this worktree's local dev server (PLEXUS_URL / PLEXUS_ADMIN_KEY
+ * are ignored so a shell configured for a real instance is never overwritten):
+ *   PLEXUS_PORT      Port (default: worktree-derived, matches `bun run dev`)
+ *   ADMIN_KEY        Admin key (default: password)
  *
  * Data sources (applied in order — later entries win on name collision):
  *   scripts/default-populate.json   — committed default fixtures (no secrets)
@@ -29,22 +29,10 @@ export { deriveDevPort };
 // Config from environment
 // ---------------------------------------------------------------------------
 
-// PLEXUS_ADMIN_KEY is the explicit override; ADMIN_KEY is what dev.ts/dev-agent.ts
-// actually set (and pass through) for the running local instance, so honor it
-// before falling back to the shared 'password' default.
-const ADMIN_KEY = process.env.PLEXUS_ADMIN_KEY ?? process.env.ADMIN_KEY ?? 'password';
+const ADMIN_KEY = process.env.ADMIN_KEY ?? 'password';
 
-export function resolveApiRoot(
-  env: Pick<NodeJS.ProcessEnv, 'PLEXUS_URL' | 'PLEXUS_PORT'> = process.env,
-  cwd = process.cwd()
-): string {
-  const configuredUrl = env.PLEXUS_URL ?? 'http://localhost';
-  const url = new URL(configuredUrl.includes('://') ? configuredUrl : `http://${configuredUrl}`);
-  if (!url.port) {
-    const port = env.PLEXUS_PORT ?? (env.PLEXUS_URL ? undefined : deriveDevPort(cwd, 'dev'));
-    if (port) url.port = port;
-  }
-  return url.origin;
+export function resolveApiRoot(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
+  return `http://localhost:${env.PLEXUS_PORT ?? deriveDevPort(cwd, 'dev')}`;
 }
 
 const API_ROOT = resolveApiRoot();

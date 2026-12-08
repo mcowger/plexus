@@ -19,7 +19,7 @@ button wired to nothing, a layout that collapses, a form that never submits.
 
 You already have every piece you need:
 
-- **`bun run dev:full`** — starts a fully-seeded, worktree-safe dev stack (backend + frontend watcher).
+- **`bun run dev`** — the one dev server per worktree (backend + frontend watcher); auto-populates on start when source data exists.
 - **`bun run dev:get:port`** — tells you which port this worktree uses.
 - **Browser tools** — drive a real browser. Prefer available built-in browser tools over agent-browser; use agent-browser only when browser tools aren't available.
 - **plexus-cli** skill — inspects/seeds backend state through the management CLI when you need to set up or confirm data behind the UI. Use **plexus-rest-api** only when the CLI is unavailable or lacks the required operation.
@@ -37,8 +37,8 @@ bun run dev:agent --detach
 
 If mise is not activated, use `mise exec -- bun run dev:agent --detach`.
 
-`dev:agent --detach` starts or reuses the full stack target, waits until the server is healthy, then returns
-while the stack keeps running in the background. (When run interactively without `--detach`, `dev:agent` streams live process logs via Paseo or log tailing.) Do **not** use `bun run dev:full` directly for this — it runs in the foreground under a file watcher and never returns, so it will hang your session. `dev:agent` is also idempotent: if an instance is already up on this worktree's port it just reports it and returns immediately.
+`dev:agent --detach` starts or reuses this worktree's dev server (`bun run dev`), waits until it is healthy, then returns
+while the server keeps running in the background. (When run interactively without `--detach`, `dev:agent` streams live process logs via Paseo or log tailing.) Do **not** use `bun run dev` directly for this — it runs in the foreground under a file watcher and never returns, so it will hang your session. `dev:agent` is also idempotent: if an instance is already up on this worktree's port it just reports it and returns immediately.
 
 It prints everything you need — capture it:
 
@@ -49,11 +49,19 @@ URL=http://localhost:17508/ui/login?token=password
 LOG=/tmp/plexus-dev-<worktree>.log
 ```
 
+When Paseo runs the server, `LOG=` is replaced by `LOG_COMMAND=paseo terminal capture -S <terminal-id>`;
+run that command to read the log.
+
 The stack is keyed to the worktree directory name, so each worktree gets its own stable port and
 its own database — parallel worktrees never collide. Health is a single sufficient readiness gate
 for the whole stack: the backend embeds the built frontend at startup, so it can't report healthy
-until the frontend has been built. On the very first boot of a fresh worktree the stack also seeds
-data via `prep-dev` and restarts once, so that first `dev:agent` call takes longer than later ones.
+until the frontend has been built. On a fresh database the server auto-populates from the saved
+backup (`.dev-data/backup.tar.gz`) or, failing that, from staging when `PLEXUS_STAGING_URL` and
+`PLEXUS_STAGING_ADMIN_KEY` are set, and restarts once, so that first `dev:agent` call takes longer.
+
+The dev server is throwaway. Create, edit, or delete anything in it (providers, keys, aliases,
+quotas, settings, the database itself) as the test needs; nothing propagates to staging or to the
+saved backup. `bun run prep-dev:reset` reloads the saved backup; `bun run prep-dev:clear` empties it.
 
 If `dev:agent` reports it never became healthy, read the `LOG` path it printed — a common cause is
 a real error in the code you just changed (the backend `--watch` crash-loops on a broken import or
@@ -124,7 +132,7 @@ old build.
 ## Troubleshooting
 
 - **`dev:agent` reports never-healthy** → read the dev log at the `LOG` path it printed (`/tmp/plexus-dev-<worktree>.log`). Two common causes: (a) the change you made broke the build or crashes the backend on start; (b) dependencies aren't installed — a `Could not resolve: "react"` (or similar) crash-loop means the worktree needs `bun install` before the stack can boot.
-- **`prep-dev` fails / DB looks empty** → the stack only seeds if a data source exists (saved local data or `PLEXUS_STAGING_URL`/`PLEXUS_STAGING_ADMIN_KEY`). Without one, the server still runs fine on an empty DB — seed what you need for the test via the plexus-cli skill.
+- **DB looks empty** → no data source was available at startup (the log shows `[populate] No dev data source`). The server still runs fine on an empty DB — run `bun run populate-dev` for baseline mock fixtures, or seed what you need via the plexus-cli skill.
 - **Stuck/old process on the port** → `bun run dev:stop` tears down this worktree's stack, then `bun run dev:agent` to start fresh.
 - **Login snapshot still shows the form** → the `?token=` key didn't match the server's `ADMIN_KEY`; confirm from the dev log.
 - **UI looks stale after an edit** → the watcher hadn't finished; wait for `/health`, then hard-reload.

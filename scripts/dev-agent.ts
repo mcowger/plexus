@@ -1,22 +1,16 @@
 /**
  * dev-agent.ts
  *
- * Agent & contributor launcher for Plexus workspace scripts.
+ * Background launcher for this worktree's single dev server (`bun run dev`).
  *
- * Supports Paseo CLI managed execution when available (`paseo script start/stop/ls`),
- * with a zero-config fallback to direct background process execution for contributors
- * who do not use Paseo.
- *
- * Features:
- *   - Universal target support (defaults to `dev:full`, supports any target in paseo.json)
- *   - Idempotent: if target is already running, attaches to live logs
- *   - Tails live logs via Paseo terminal capture or local log tailing (pass --detach to skip)
+ * Uses Paseo (`paseo script start/stop dev`) when this worktree is a Paseo
+ * workspace, and falls back to a detached `bun run dev` process otherwise.
+ * Either way the server listens on the worktree port from dev-port-allocator.ts.
  *
  * Usage:
- *   bun run dev:agent [target]           # start/attach target & stream logs (default: dev:full)
- *   bun run dev:agent [target] --detach  # start detached and return after health check
- *   bun run dev:agent stop [target]      # stop background execution for target
- *   bun run dev:agent stop --all        # stop all background stacks for this worktree
+ *   bun run dev:agent            # start/reuse the dev server & stream logs
+ *   bun run dev:agent --detach   # start/reuse and return once healthy
+ *   bun run dev:stop             # stop this worktree's dev server
  */
 
 import { spawn } from 'child_process';
@@ -28,48 +22,29 @@ import { deriveDevPort } from './dev-port-allocator';
 import { buildFrpcEndpoint, type FrpcEndpoint, getRepositoryName, isFrpcAvailable } from './frpc';
 import {
   attachPaseoTerminal,
+  getPaseoScriptStatus,
   isPaseoScriptAvailable,
   startPaseoScript,
   stopPaseoScript,
-  type WorkspaceScriptPayload,
 } from './lib/paseo';
-import { loadPaseoScriptConfig, resolveFallbackCommand } from './lib/script-runner';
 
+const DEV_SCRIPT = 'dev';
 const dirName = basename(process.cwd());
 
 const rawArgs = process.argv.slice(2);
 const isStop = rawArgs[0] === 'stop';
 const detach = rawArgs.includes('--detach') || rawArgs.includes('--no-wait');
-const stopAll = isStop && rawArgs.includes('--all');
 
-function sanitizeTarget(name?: string): string {
-  if (!name || name.startsWith('--')) return 'dev:full';
-  return name;
-}
-
-const targetName = isStop ? sanitizeTarget(rawArgs[1]) : sanitizeTarget(rawArgs[0]);
-
-// One dev server per worktree: derive the same port regardless of which
-// target (dev / dev:full / dev:pglite) is used to start it, matching
-// dev.ts and dev-config.ts. Paseo-managed runs still get their own port via
-// $PASEO_PORT (see paseo.json), which takes precedence through process.env.PORT.
-function derivePort(): string {
-  if (process.env.PORT) return process.env.PORT;
-  return deriveDevPort(process.cwd(), 'dev');
-}
-
-const PORT = derivePort();
+const PORT = process.env.PORT ?? deriveDevPort(process.cwd(), 'dev');
 const ADMIN_KEY = process.env.ADMIN_KEY ?? 'password';
 const CONSECUTIVE_OK = 3;
 const READY_TIMEOUT_MS = 180_000;
 
-function getPidFile(target: string): string {
-  return join(tmpdir(), `plexus-${target.replace(/[:/]/g, '_')}-${dirName}.pid`);
-}
-
-function getLogFile(target: string): string {
-  return join(tmpdir(), `plexus-dev-${target.replace(/[:/]/g, '_')}-${dirName}.log`);
-}
+// Process group of the detached `bun run dev` started by this launcher.
+const AGENT_PID_FILE = join(tmpdir(), `plexus-dev-agent-${dirName}.pid`);
+// Written by dev.ts itself, however it was started (terminal, Paseo, this launcher).
+const DEV_PID_FILE = join(tmpdir(), `plexus-${dirName}.pid`);
+const LOG_FILE = join(tmpdir(), `plexus-dev-${dirName}.log`);
 
 function getFrpcEndpoint(): FrpcEndpoint | undefined {
   if (!process.env.FRPC_SERVER_ADDR || !process.env.FRPC_AUTH_TOKEN || !isFrpcAvailable()) {
@@ -82,45 +57,39 @@ function getFrpcEndpoint(): FrpcEndpoint | undefined {
   );
 }
 
-// Standard fallback PID file from previous dev-agent versions
-const LEGACY_PID_FILE = join(tmpdir(), `plexus-${dirName}.pid`);
-
-async function isHealthy(port = PORT): Promise<boolean> {
+async function isHealthy(): Promise<boolean> {
   try {
-    const res = await fetch(`http://localhost:${port}/health`);
+    const res = await fetch(`http://localhost:${PORT}/health`);
     return res.ok;
   } catch {
     return false;
   }
 }
 
-async function waitForHealthy(port = PORT, timeoutMs = READY_TIMEOUT_MS): Promise<boolean> {
+async function waitForHealthy(): Promise<boolean> {
   const start = Date.now();
   let ok = 0;
-  while (Date.now() - start < timeoutMs) {
-    if (await isHealthy(port)) {
+  while (Date.now() - start < READY_TIMEOUT_MS) {
+    if (await isHealthy()) {
       if (++ok >= CONSECUTIVE_OK) return true;
     } else {
       ok = 0;
     }
-    await new Promise((r) => setTimeout(r, 1000));
+    await Bun.sleep(1000);
   }
   return false;
 }
 
-function printReady(
-  target: string,
-  port: string | number,
-  frpcEndpoint?: FrpcEndpoint,
-  prefix = 'Ready.'
-) {
-  const baseUrl = `http://localhost:${port}`;
-  const loginUrl = `${baseUrl}/ui/login?token=${encodeURIComponent(ADMIN_KEY)}`;
+// Paseo keeps the dev server's output in its terminal rather than LOG_FILE.
+function printReady(prefix: string, paseoTerminalId?: string) {
+  const frpcEndpoint = getFrpcEndpoint();
   console.log(`\n${prefix}`);
-  console.log(`TARGET=${target}`);
-  console.log(`PORT=${port}`);
+  console.log(`PORT=${PORT}`);
   console.log(`ADMIN_KEY=${ADMIN_KEY}`);
-  console.log(`URL=${loginUrl}`);
+  console.log(`URL=http://localhost:${PORT}/ui/login?token=${encodeURIComponent(ADMIN_KEY)}`);
+  console.log(
+    paseoTerminalId ? `LOG_COMMAND=paseo terminal capture -S ${paseoTerminalId}` : `LOG=${LOG_FILE}`
+  );
   if (frpcEndpoint) {
     console.log(`FRPC_SUBDOMAIN=${frpcEndpoint.subdomain}`);
     if (frpcEndpoint.url) {
@@ -129,168 +98,111 @@ function printReady(
   }
 }
 
-// --- STOP ACTION ---
+async function followLogs(): Promise<never> {
+  if (!existsSync(LOG_FILE)) process.exit(0);
+  console.log(`\nAttaching to log output (${LOG_FILE}). Press Ctrl+C to detach.\n`);
+  const tail = spawn('tail', ['-f', LOG_FILE], { stdio: 'inherit' });
+  tail.on('exit', (code) => process.exit(code ?? 0));
+  return Promise.withResolvers<never>().promise;
+}
+
+function killFromPidFile(pidFile: string, group: boolean): boolean {
+  if (!existsSync(pidFile)) return false;
+  try {
+    const pid = parseInt(readFileSync(pidFile, 'utf8').trim(), 10);
+    try {
+      process.kill(group ? -pid : pid, 'SIGTERM');
+    } catch {
+      process.kill(pid, 'SIGTERM');
+    }
+    console.log(`Stopped dev process for "${dirName}" (pid ${pid}).`);
+    return true;
+  } catch {
+    console.log(`Cleaned stale pid file ${pidFile}.`);
+    return false;
+  } finally {
+    try {
+      unlinkSync(pidFile);
+    } catch {}
+  }
+}
+
+// --- STOP ---
 
 if (isStop) {
-  let stoppedAny = false;
-
-  if (isPaseoScriptAvailable(targetName)) {
-    if (stopPaseoScript(targetName)) {
-      console.log(`Stopped Paseo script "${targetName}" for "${dirName}".`);
-      stoppedAny = true;
-    }
+  let stopped = false;
+  if (isPaseoScriptAvailable(DEV_SCRIPT) && stopPaseoScript(DEV_SCRIPT)) {
+    console.log(`Stopped Paseo service "${DEV_SCRIPT}" for "${dirName}".`);
+    stopped = true;
   }
-
-  const pidFiles = stopAll ? [getPidFile(targetName), LEGACY_PID_FILE] : [getPidFile(targetName)];
-
-  for (const pidFile of pidFiles) {
-    if (existsSync(pidFile)) {
-      try {
-        const pid = parseInt(readFileSync(pidFile, 'utf8').trim(), 10);
-        try {
-          process.kill(-pid, 'SIGTERM');
-        } catch {
-          process.kill(pid, 'SIGTERM');
-        }
-        console.log(`Stopped standalone dev process for "${dirName}" (pid ${pid}).`);
-        stoppedAny = true;
-      } catch {
-        console.log(`Cleaned stale pid file for "${dirName}".`);
-      } finally {
-        try {
-          unlinkSync(pidFile);
-        } catch {}
-      }
-    }
-  }
-
-  if (!stoppedAny) {
-    console.log(`No running dev stack found for target "${targetName}" in "${dirName}".`);
-  }
+  stopped = killFromPidFile(AGENT_PID_FILE, true) || stopped;
+  stopped = killFromPidFile(DEV_PID_FILE, false) || stopped;
+  if (!stopped) console.log(`No running dev server found for "${dirName}".`);
   process.exit(0);
 }
 
-// --- START / ATTACH ACTION ---
+// --- START / REUSE ---
 
-// Path A: Paseo Script Runner
-if (isPaseoScriptAvailable(targetName)) {
-  console.log(`Using Paseo workspace script launcher for target "${targetName}"...`);
-  const scriptPayload: WorkspaceScriptPayload | null = startPaseoScript(targetName);
+if (await isHealthy()) {
+  const paseoDev = getPaseoScriptStatus(DEV_SCRIPT);
+  const paseoTerminalId = paseoDev?.lifecycle === 'running' ? paseoDev.terminalId : undefined;
+  printReady(`Dev server already running on port ${PORT} — reusing it.`, paseoTerminalId);
+  if (detach) process.exit(0);
+  if (paseoTerminalId) {
+    const child = attachPaseoTerminal(paseoTerminalId);
+    child.on('exit', (code) => process.exit(code ?? 0));
+    await Promise.withResolvers<never>().promise;
+  }
+  await followLogs();
+}
 
+if (isPaseoScriptAvailable(DEV_SCRIPT)) {
+  console.log(`Starting Paseo service "${DEV_SCRIPT}"...`);
+  const scriptPayload = startPaseoScript(DEV_SCRIPT);
   if (scriptPayload) {
-    const servicePort = scriptPayload.port ? String(scriptPayload.port) : PORT;
-    const isService = scriptPayload.type === 'service' || Boolean(scriptPayload.port);
-
-    if (isService) {
-      console.log(`Waiting for ${targetName} to become healthy on port ${servicePort}...`);
-      if (await waitForHealthy(servicePort)) {
-        printReady(
-          targetName,
-          servicePort,
-          getFrpcEndpoint(),
-          `Target "${targetName}" ready (Paseo managed).`
-        );
-      } else {
-        console.warn(`Warning: Target "${targetName}" did not respond to /health within timeout.`);
-      }
-    } else {
-      console.log(`Executed Paseo command target "${targetName}".`);
-    }
-
-    if (detach) {
-      process.exit(0);
-    }
-
-    if (scriptPayload.terminalId) {
-      console.log(
-        `\nAttaching to Paseo terminal logs (terminalId: ${scriptPayload.terminalId}). Press Ctrl+C to detach.\n`
+    if (scriptPayload.port && String(scriptPayload.port) !== PORT) {
+      console.warn(
+        `Warning: Paseo assigned port ${scriptPayload.port}, expected ${PORT}. Restart the Paseo daemon so it re-runs worktree.servicePorts.portScript.`
       );
-      const child = attachPaseoTerminal(scriptPayload.terminalId);
-      child.on('exit', (code) => process.exit(code ?? 0));
-      await new Promise(() => {}); // Keep alive until attached process exits
-    } else {
-      process.exit(0);
     }
-  } else {
-    console.warn(
-      `Paseo failed to start "${targetName}". Falling back to direct process execution...`
+    console.log(`Waiting for dev server to become healthy on port ${PORT}...`);
+    if (!(await waitForHealthy())) {
+      console.error(`Dev server did not respond to /health within ${READY_TIMEOUT_MS / 1000}s.`);
+      process.exit(1);
+    }
+    printReady('Dev server ready (Paseo managed).', scriptPayload.terminalId);
+    if (detach || !scriptPayload.terminalId) process.exit(0);
+    console.log(
+      `\nAttaching to Paseo terminal logs (terminalId: ${scriptPayload.terminalId}). Press Ctrl+C to detach.\n`
     );
+    const child = attachPaseoTerminal(scriptPayload.terminalId);
+    child.on('exit', (code) => process.exit(code ?? 0));
+    await Promise.withResolvers<never>().promise;
   }
+  console.warn('Paseo failed to start the dev server. Falling back to a direct process...');
 }
 
-// Path B: Fallback Direct Process Execution
-
-const fallbackPort = PORT;
-const pidFile = getPidFile(targetName);
-const logFile = getLogFile(targetName);
-
-if (await isHealthy(fallbackPort)) {
-  printReady(
-    targetName,
-    fallbackPort,
-    getFrpcEndpoint(),
-    `Dev stack already running on port ${fallbackPort} — reusing it.`
-  );
-  if (detach) {
-    process.exit(0);
-  }
-
-  if (existsSync(logFile)) {
-    console.log(`\nAttaching to log output (${logFile}). Press Ctrl+C to detach.\n`);
-    const tail = spawn('tail', ['-f', logFile], { stdio: 'inherit' });
-    tail.on('exit', (code) => process.exit(code ?? 0));
-    await new Promise(() => {});
-  } else {
-    process.exit(0);
-  }
-}
-
-const targetConfig = loadPaseoScriptConfig(targetName);
-const logFd = openSync(logFile, 'a');
-
-let childProcess;
-if (targetConfig) {
-  const resolvedCmd = resolveFallbackCommand(targetConfig, fallbackPort);
-  const execCmd = `exec env ${resolvedCmd}`;
-  console.log(`Starting target "${targetName}" via paseo.json fallback: ${resolvedCmd}`);
-  childProcess = spawn('sh', ['-c', execCmd], {
-    cwd: process.cwd(),
-    env: { ...process.env, PORT: fallbackPort, ADMIN_KEY },
-    detached: true,
-    stdio: ['ignore', logFd, logFd],
-  });
-} else {
-  console.log(`Starting target "${targetName}" via default fallback launcher...`);
-  childProcess = spawn('bun', ['run', 'dev', '--full', '--no-open'], {
-    cwd: process.cwd(),
-    env: { ...process.env, PORT: fallbackPort, ADMIN_KEY },
-    detached: true,
-    stdio: ['ignore', logFd, logFd],
-  });
-}
-
-writeFileSync(pidFile, String(childProcess.pid));
+const logFd = openSync(LOG_FILE, 'a');
+const childProcess = spawn('bun', ['run', 'dev', '--no-open'], {
+  cwd: process.cwd(),
+  env: { ...process.env, PORT, ADMIN_KEY },
+  detached: true,
+  stdio: ['ignore', logFd, logFd],
+});
+writeFileSync(AGENT_PID_FILE, String(childProcess.pid));
 childProcess.unref();
 
-console.log(`Started "${targetName}" in background (logs: ${logFile})...`);
+console.log(`Started dev server in background (logs: ${LOG_FILE})...`);
 
-if (await waitForHealthy(fallbackPort)) {
-  printReady(targetName, fallbackPort, getFrpcEndpoint(), `Target "${targetName}" ready.`);
-  if (detach) {
-    process.exit(0);
-  }
-
-  console.log(`\nAttaching to log output (${logFile}). Press Ctrl+C to detach.\n`);
-  const tail = spawn('tail', ['-f', logFile], { stdio: 'inherit' });
-  tail.on('exit', (code) => process.exit(code ?? 0));
-  await new Promise(() => {});
-} else {
-  console.error(
-    `Target "${targetName}" did not become healthy within ${READY_TIMEOUT_MS / 1000}s. Recent log:`
-  );
-  try {
-    console.error(readFileSync(logFile, 'utf8').split('\n').slice(-25).join('\n'));
-  } catch {}
-  console.error(`\nInspect ${logFile} or stop with: bun run dev:stop ${targetName}`);
-  process.exit(1);
+if (await waitForHealthy()) {
+  printReady('Dev server ready.');
+  if (detach) process.exit(0);
+  await followLogs();
 }
+
+console.error(`Dev server did not become healthy within ${READY_TIMEOUT_MS / 1000}s. Recent log:`);
+try {
+  console.error(readFileSync(LOG_FILE, 'utf8').split('\n').slice(-25).join('\n'));
+} catch {}
+console.error(`\nInspect ${LOG_FILE} or stop with: bun run dev:stop`);
+process.exit(1);

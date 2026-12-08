@@ -19,30 +19,12 @@ import {
   getRepositoryName,
   isFrpcAvailable,
 } from './frpc';
-import { getPaseoScriptStatus } from './lib/paseo';
 
 const dirName = basename(process.cwd());
-export const DEFAULT_DEV_TARGET = 'dev';
 
-// --- Port (check Paseo status first, fallback to deriveDevPort) ---
-export function getPaseoPort(
-  target = DEFAULT_DEV_TARGET,
-  statusFor: (scriptName: string) => { port?: number | null } | null = getPaseoScriptStatus
-): string | undefined {
-  const targets = [...new Set([target, 'dev', 'dev:full', 'dev:pglite'])];
-  for (const scriptName of targets) {
-    const port = statusFor(scriptName)?.port;
-    if (port) return String(port);
-  }
-}
-
-export function getPort(target = DEFAULT_DEV_TARGET): string {
-  if (process.env.PORT) return process.env.PORT;
-
-  const paseoPort = getPaseoPort(target);
-  if (paseoPort) return paseoPort;
-
-  return deriveDevPort(process.cwd(), target);
+// --- Port (same worktree-derived port as dev.ts and Paseo's portScript) ---
+export function getPort(): string {
+  return process.env.PORT ?? deriveDevPort(process.cwd(), 'dev');
 }
 
 // --- DB path (same logic as dev.ts) ---

@@ -16,7 +16,7 @@ Use the built-in search tool to query `.repomap.txt` by symbol, keyword, or path
 - **NEVER** manually create or edit migration artifacts.
 - **NEVER** run `tsc`/`tsgo` directly. Type checking is `bun run typecheck` (backed by `bun check`).
 - **NEVER** produce implementation or summary documents unless specifically requested.
-- **DEBUGGING / ADMINISTERING** Plexus instances: prefer the Plexus MCP tools when available for the target instance and required operation; they are more efficient than CLI or raw REST calls. Read the `plexus-cli` skill for the fallback workflow: MCP first, CLI second, REST API last. For live CLI debugging of `staging`, use the worktree `.env` values `PLEXUS_STAGING_URL` and `PLEXUS_ADMIN_KEY`. This is separate from `scripts/prep-dev.ts`, which uses `PLEXUS_STAGING_ADMIN_KEY` for staging imports and `PLEXUS_ADMIN_KEY` for the local instance.
+- **DEBUGGING / ADMINISTERING** Plexus instances: prefer the Plexus MCP tools when available for the target instance and required operation; they are more efficient than CLI or raw REST calls. Read the `plexus-cli` skill for the fallback workflow: MCP first, CLI second, REST API last. For live CLI debugging of `staging`, use the worktree `.env` values `PLEXUS_STAGING_URL` and `PLEXUS_ADMIN_KEY`. This is separate from `scripts/prep-dev.ts` and `scripts/populate-dev.ts`: they read staging only through `PLEXUS_STAGING_URL`/`PLEXUS_STAGING_ADMIN_KEY` and only ever write to the local dev server (`http://localhost`, `ADMIN_KEY`), ignoring `PLEXUS_URL`/`PLEXUS_ADMIN_KEY`.
 
 ## Task triggers
 
@@ -48,13 +48,21 @@ Before editing frontend code, read [packages/frontend/AGENTS.md](packages/fronte
 
 After editing anything a user sees in the browser (React, routes, forms, CSS, layout, or any file under `packages/frontend/src`), use the **`frontend-testing`** [skill](.claude/skills/frontend-testing/SKILL.md). Boot the worktree-safe dev stack, auto-log in, and verify rendering and behavior with a real browser before handing the work back.
 
+### If the task needs a running Plexus instance
+
+There is exactly one dev server form per worktree: `bun run dev` (foreground) or `bun run dev:agent --detach` (background; use this from agents). Paseo's `dev` service runs the same command. All of them, plus `prep-dev` and `bun run dev:get:port`, use the same worktree-derived port.
+
+- **Auto-populate:** on start, the default per-worktree dev database, when fresh, is loaded from `.dev-data/backup.tar.gz` (saved with `bun run prep-dev:save`), else downloaded from staging when `PLEXUS_STAGING_URL` and `PLEXUS_STAGING_ADMIN_KEY` are set. An existing database is reloaded only when the saved backup is newer than the last restore. With no source it starts empty; `bun run populate-dev` adds baseline mock fixtures. A user-supplied `DATABASE_URL` or `PLEXUS_PGLITE_DATA_DIR` is never auto-populated.
+- **Throwaway:** the dev server and its database (per worktree, under the OS temp dir) are disposable. Create, edit, or delete providers, keys, aliases, quotas, settings, or the database itself without asking; nothing propagates to staging or to the saved backup. Reset with `bun run prep-dev:reset` (reload saved backup) or `bun run prep-dev:clear` (empty); stop with `bun run dev:stop`. Restored non-OAuth provider API keys are real, so requests routed through them reach real upstreams.
+- Staging (`PLEXUS_STAGING_URL`) is **not** throwaway: never write to it unless asked.
+
 ## Canonical project commands
 
 Run these commands from the repository root:
 
-- Dev server: `bun run dev`
-- Dev stack for agents (background, worktree-safe): `bun run dev:agent --detach`
-- Stop the agent dev stack: `bun run dev:stop`
+- Dev server (one per worktree, auto-populates): `bun run dev`
+- Dev server for agents (background, worktree-safe): `bun run dev:agent --detach`
+- Stop the dev server: `bun run dev:stop`
 - Tests: `bun test` (Bun's native runner; add `--changed=HEAD` for affected-only)
 - Type check: `bun run typecheck` (uses `bun check`; never `tsc`)
 - Format: `bun run format` (or `bun fmt` directly)

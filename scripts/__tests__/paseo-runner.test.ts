@@ -1,5 +1,5 @@
-import { describe, expect, it, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -9,55 +9,12 @@ import {
   startPaseoScript,
   stopPaseoScript,
 } from '../lib/paseo';
-import { loadPaseoScriptConfig, resolveFallbackCommand } from '../lib/script-runner';
-
-describe('script-runner helper', () => {
-  it('loads script config from paseo.json for specified target', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'plexus-test-runner-'));
-    try {
-      writeFileSync(
-        join(tempDir, 'paseo.json'),
-        JSON.stringify({
-          scripts: {
-            'dev:full': {
-              type: 'service',
-              command: 'PORT=$PASEO_PORT bun run dev:full --no-open',
-            },
-          },
-        })
-      );
-
-      const config = loadPaseoScriptConfig('dev:full', tempDir);
-      expect(config).toEqual({
-        type: 'service',
-        command: 'PORT=$PASEO_PORT bun run dev:full --no-open',
-      });
-
-      const resolved = resolveFallbackCommand(config!, '15000');
-      expect(resolved).toBe('PORT=15000 bun run dev:full --no-open');
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
-
-  it('returns null if target is not defined in paseo.json', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'plexus-test-runner-'));
-    try {
-      writeFileSync(join(tempDir, 'paseo.json'), JSON.stringify({ scripts: {} }));
-
-      const config = loadPaseoScriptConfig('nonexistent', tempDir);
-      expect(config).toBeNull();
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
-  });
-});
 
 describe('paseo adapter graceful fallbacks when paseo CLI is unavailable or non-zero', () => {
   it('isPaseoScriptAvailable returns false gracefully when directory is not a Paseo workspace or paseo CLI fails', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'plexus-test-adapter-'));
     try {
-      const available = isPaseoScriptAvailable('dev:full', tempDir);
+      const available = isPaseoScriptAvailable('dev', tempDir);
       expect(typeof available).toBe('boolean');
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
@@ -67,7 +24,7 @@ describe('paseo adapter graceful fallbacks when paseo CLI is unavailable or non-
   it('getPaseoScriptStatus returns null gracefully when paseo CLI fails', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'plexus-test-adapter-'));
     try {
-      const status = getPaseoScriptStatus('dev:full', tempDir);
+      const status = getPaseoScriptStatus('dev', tempDir);
       expect(status).toBeNull();
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
@@ -77,7 +34,7 @@ describe('paseo adapter graceful fallbacks when paseo CLI is unavailable or non-
   it('startPaseoScript returns null gracefully when paseo CLI fails', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'plexus-test-adapter-'));
     try {
-      const result = startPaseoScript('dev:full', tempDir);
+      const result = startPaseoScript('dev', tempDir);
       expect(result).toBeNull();
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
@@ -87,7 +44,7 @@ describe('paseo adapter graceful fallbacks when paseo CLI is unavailable or non-
   it('stopPaseoScript returns false gracefully when paseo CLI fails', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'plexus-test-adapter-'));
     try {
-      const result = stopPaseoScript('dev:full', tempDir);
+      const result = stopPaseoScript('dev', tempDir);
       expect(result).toBe(false);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
