@@ -1664,3 +1664,26 @@ export const rotateAgyProxyCa = async (): Promise<AgyProxyCaInfo> => {
   if (!res.ok) throw new Error('Failed to rotate proxy CA');
   return res.json();
 };
+
+export interface VideoSettingsConfig {
+  pollIntervalSeconds: number;
+  maxJobMinutes: number;
+}
+
+export const getVideoConfig = async (): Promise<VideoSettingsConfig> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/config/video`);
+  if (!res.ok) throw new Error('Failed to fetch video settings');
+  return res.json();
+};
+
+export const patchVideoConfig = async (
+  updates: Partial<VideoSettingsConfig>
+): Promise<VideoSettingsConfig> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/config/video`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates),
+  });
+  if (!res.ok) throw new Error('Failed to update video settings');
+  return res.json();
+};

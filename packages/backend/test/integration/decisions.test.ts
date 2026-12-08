@@ -9,6 +9,7 @@ import { Dispatcher } from '../../src/services/dispatch/dispatcher';
 import { buildQuotaExceededError } from '../../src/services/quota/quota-middleware';
 import { ConcurrencyTracker } from '../../src/services/runtime/concurrency-tracker';
 import { CooldownManager } from '../../src/services/runtime/cooldown-manager';
+import { VideoJobStorageService } from '../../src/services/videos/video-job-storage';
 
 const fetchMock = mock();
 beforeEach(() => {
@@ -148,7 +149,10 @@ describe('POST /v1/decisions', () => {
 
     const response = await post({
       model: 'decisions_alias',
-      state: { customer_tier: 'enterprise', ticket: 'My checkout shows a blank screen.' },
+      state: {
+        customer_tier: 'enterprise',
+        ticket: 'My checkout shows a blank screen.',
+      },
       questions,
     });
 
@@ -164,7 +168,10 @@ describe('POST /v1/decisions', () => {
     const sent = JSON.parse(options.body);
     expect(sent).toEqual({
       model: 'typesafe/jev-1.13',
-      state: { customer_tier: 'enterprise', ticket: 'My checkout shows a blank screen.' },
+      state: {
+        customer_tier: 'enterprise',
+        ticket: 'My checkout shows a blank screen.',
+      },
       questions,
     });
 
@@ -193,7 +200,11 @@ describe('POST /v1/decisions', () => {
     );
 
     const response = await post(
-      { model: 'decisions_alias', state: { ticket: 'Blank checkout screen.' }, questions },
+      {
+        model: 'decisions_alias',
+        state: { ticket: 'Blank checkout screen.' },
+        questions,
+      },
       '/v1/systemone'
     );
 
@@ -311,7 +322,10 @@ describe('POST /v1/decisions policy hardening', () => {
 
   const validBody = () => ({
     model: 'decisions_alias',
-    state: { customer_tier: 'enterprise', ticket: 'My checkout shows a blank screen.' },
+    state: {
+      customer_tier: 'enterprise',
+      ticket: 'My checkout shows a blank screen.',
+    },
     questions: { is_bug: questions.is_bug },
   });
 
@@ -552,7 +566,7 @@ describe('POST /v1/decisions policy hardening', () => {
     okUpstream();
 
     const fastify = Fastify();
-    await registerInferenceRoutes(fastify, new Dispatcher(), storage);
+    await registerInferenceRoutes(fastify, new Dispatcher(), storage, new VideoJobStorageService());
 
     const authed = await fastify.inject({
       method: 'POST',

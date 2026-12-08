@@ -8,6 +8,7 @@ import { McpOauthRepository } from '../../db/mcp-oauth-repository';
 import { resolvePrincipal } from '../../routes/management/_principal';
 import { hashSecret } from '../../utils/encryption';
 import { logger } from '../../utils/logger';
+import { getRequestBaseUrl } from '../../utils/public-origin';
 import * as mcpProxyService from '../mcp-proxy/mcp-proxy-service';
 import { getMcpSetConfig } from '../mcp-sets/config';
 import type { AuthProvider, OAuthDiscoveryMetadata, ProtectedResourceMetadata } from './types';
@@ -15,7 +16,6 @@ import {
   getMcpResourceUrl,
   getMcpServerNameFromRequest,
   getMcpServerNameFromResource,
-  getRequestBaseUrl,
   isAllowedRedirectUri,
   resourceMatchesExpected,
 } from './url';

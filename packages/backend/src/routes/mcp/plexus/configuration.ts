@@ -505,6 +505,7 @@ export async function handleSettingsTool(
     failover: '/v0/management/config/failover',
     cooldown: '/v0/management/config/cooldown',
     timeout: '/v0/management/config/timeout',
+    video: '/v0/management/config/video',
     stall: '/v0/management/config/stall',
     trusted_proxies: '/v0/management/config/trusted-proxies',
     vision_fallthrough: '/v0/management/config/vision-fallthrough',
@@ -517,6 +518,7 @@ export async function handleSettingsTool(
       failover,
       cooldown,
       timeout,
+      video,
       stall,
       trusted_proxies,
       vision_fallthrough,
@@ -526,6 +528,7 @@ export async function handleSettingsTool(
       callManagementRoute(shimContext, 'GET', categories.failover),
       callManagementRoute(shimContext, 'GET', categories.cooldown),
       callManagementRoute(shimContext, 'GET', categories.timeout),
+      callManagementRoute(shimContext, 'GET', categories.video),
       callManagementRoute(shimContext, 'GET', categories.stall),
       callManagementRoute(shimContext, 'GET', categories.trusted_proxies),
       callManagementRoute(shimContext, 'GET', categories.vision_fallthrough),
@@ -536,6 +539,7 @@ export async function handleSettingsTool(
       failover,
       cooldown,
       timeout,
+      video,
       stall,
       trusted_proxies,
       vision_fallthrough,
@@ -548,7 +552,7 @@ export async function handleSettingsTool(
 
   if (!(normalizedCategory in categories)) {
     throw new McpToolError(
-      `settings category '${input.category}' was not found. Valid categories: all, failover, cooldown, timeout, stall, trusted_proxies, vision_fallthrough, background_exploration, exploration (or exploration_rate).`,
+      `settings category '${input.category}' was not found. Valid categories: all, failover, cooldown, timeout, video, stall, trusted_proxies, vision_fallthrough, background_exploration, exploration (or exploration_rate).`,
       'not_found',
       404
     );

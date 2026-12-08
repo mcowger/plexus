@@ -1,9 +1,11 @@
 import { getProviderTypes, isOAuthPlaceholderUrl } from '../../config';
 import {
   getApiBaseType,
+  getApiSubtype,
   isApiSubtype,
   isDecisionsTargetApiType,
   isImageTargetApiType,
+  isVideoTargetApiType,
   normalizeApiAccessList,
 } from '../../utils/api-format';
 import { logger } from '../../utils/logger';
@@ -46,6 +48,73 @@ export function getApiMetadata(metadata: Record<string, any>): Record<string, an
 }
 
 /**
+ * Picks the video protocol for a `videos` / `videos:<subtype>` request. The model's
+ * declared video type wins; otherwise the provider must expose exactly one video key.
+ * Zero or several candidates yield no target so the caller skips it.
+ */
+function selectVideoTargetApiType(
+  route: RouteResult,
+  incoming: string,
+  providerTypes: string[]
+): { targetApiType?: string; selectionReason: string } {
+  // The `:<dialect>` subtype only shapes the client request; any video protocol can serve it.
+  const declared = normalizeApiAccessList(route.modelConfig?.access_via).filter(
+    isVideoTargetApiType
+  );
+  if (declared.length === 1) {
+    return {
+      targetApiType: declared[0],
+      selectionReason: `model declared video type '${declared[0]}'`,
+    };
+  }
+  if (declared.length > 1) {
+    return {
+      targetApiType: undefined,
+      selectionReason: `model declares several video types for '${incoming}'`,
+    };
+  }
+
+  const providerVideo = providerTypes.filter(isVideoTargetApiType);
+  if (providerVideo.length === 1) {
+    return {
+      targetApiType: providerVideo[0],
+      selectionReason: `provider's single video type '${providerVideo[0]}'`,
+    };
+  }
+  return {
+    targetApiType: undefined,
+    selectionReason:
+      providerVideo.length === 0
+        ? `no video type available for incoming type '${incoming}'`
+        : `provider declares several video types for '${incoming}'`,
+  };
+}
+
+/**
+ * Resolves the video base URL by exact `api_base_url` key (e.g. `wokey-videos`). Unlike
+ * the generic resolver there is no default or first-key fallback, so a video job never
+ * reaches a text endpoint.
+ */
+export function resolveVideoProviderBaseUrl(route: RouteResult, targetApiType: string): string {
+  const configured = route.config.api_base_url;
+  const rawBaseUrl =
+    typeof configured === 'string'
+      ? configured
+      : (configured?.[targetApiType.toLowerCase()] ?? configured?.[getApiBaseType(targetApiType)]);
+  if (!rawBaseUrl) {
+    throw new Error(
+      `No base URL configured for video api type '${targetApiType}' on provider '${route.provider}'.`
+    );
+  }
+  if (isOAuthPlaceholderUrl(rawBaseUrl)) {
+    throw new Error(
+      `Provider '${route.provider}' has only the 'oauth://' placeholder for video api type '${targetApiType}'.`
+    );
+  }
+  return rawBaseUrl.replace(/\/$/, '');
+}
+
+/**
  * Determines which API type to use based on configuration and incoming request type
  * @returns Selected API type and human-readable reason for selection
  */
@@ -81,6 +150,21 @@ export function selectTargetApiType(
   } else {
     availableTypes = providerTypes;
   }
+
+  // Video jobs resolve only to a video protocol and never fall through to text.
+  const incoming = incomingApiType?.toLowerCase();
+  if (incoming && getApiBaseType(incoming) === 'videos') {
+    return selectVideoTargetApiType(route, incoming, providerTypes);
+  }
+  // Video endpoints only serve `videos` requests; no other request may pick one.
+  const nonVideoTypes = availableTypes.filter((t: string) => !isVideoTargetApiType(t));
+  if (availableTypes.length > 0 && nonVideoTypes.length === 0) {
+    return {
+      targetApiType: undefined,
+      selectionReason: `no non-video protocol available for incoming type '${incomingApiType ?? 'default'}'`,
+    };
+  }
+  availableTypes = nonVideoTypes;
 
   // Text requests may only use a text protocol: provider URL maps can also
   // list image-only, audio, embedding or decisions endpoints, and their key

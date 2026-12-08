@@ -137,6 +137,7 @@ describe('Plexus management MCP routes - protocol', () => {
       'failover',
       'cooldown',
       'timeout',
+      'video',
       'stall',
       'trusted_proxies',
       'vision_fallthrough',

@@ -60,6 +60,24 @@ export function isImageTargetApiType(apiType: string): boolean {
 }
 
 /**
+ * Target protocols able to serve an incoming `videos` request. A `video`
+ * model declares exactly one of these through `access_via`; the provider maps
+ * it to a base URL in `api_base_url`.
+ */
+export const VIDEO_TARGET_API_TYPES = [
+  'openrouter-videos',
+  'wokey-videos',
+  'openai-videos',
+] as const;
+
+export type VideoTargetApiType = (typeof VIDEO_TARGET_API_TYPES)[number];
+
+/** True when `apiType`'s base type is a video target protocol. */
+export function isVideoTargetApiType(apiType: string): boolean {
+  return (VIDEO_TARGET_API_TYPES as readonly string[]).includes(getApiBaseType(apiType));
+}
+
+/**
  * Target protocols able to serve an incoming `decisions` request. Providers
  * advertise these through `access_via`; the router and the per-target API
  * type selection both filter against this single list. Decisions-only

@@ -20,6 +20,9 @@ const KNOWN_APIS = [
   'codex-images',
   'systemone',
   'responses',
+  'openrouter-videos',
+  'wokey-videos',
+  'openai-videos',
   'ollama',
 ];
 

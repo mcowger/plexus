@@ -18,6 +18,7 @@ import {
   type ToolMode,
 } from '../components/playground/PlaygroundChat';
 import { PlaygroundImage } from '../components/playground/PlaygroundImage';
+import { PlaygroundVideo } from '../components/playground/PlaygroundVideo';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Select } from '../components/ui/Select';
@@ -25,6 +26,20 @@ import { api, KeyConfig } from '../lib/api';
 
 type ModelListResponse = {
   data?: Array<{ id?: string; type?: string }>;
+};
+
+type PlaygroundMode = 'chat' | 'image' | 'video';
+
+const PLAYGROUND_MODES: Array<{ value: PlaygroundMode; label: string }> = [
+  { value: 'chat', label: 'Chat' },
+  { value: 'image', label: 'Image' },
+  { value: 'video', label: 'Video' },
+];
+
+const SECTION_TITLES: Record<PlaygroundMode, string> = {
+  chat: 'Chat Simulation',
+  image: 'Image Generation',
+  video: 'Video Generation',
 };
 
 type PlaygroundPreferences = {
@@ -151,12 +166,23 @@ const SectionHeader = ({ title, extra }: { title: string; extra?: ReactNode }) =
   </div>
 );
 
+const modeForModel = (
+  model: string,
+  imageModels: Set<string>,
+  videoModels: Set<string>
+): PlaygroundMode => {
+  if (imageModels.has(model)) return 'image';
+  if (videoModels.has(model)) return 'video';
+  return 'chat';
+};
+
 export const Playground = () => {
   const [preferences] = useState(loadPlaygroundPreferences);
   const [keys, setKeys] = useState<KeyConfig[]>([]);
   const [selectedKeyName, setSelectedKeyName] = useState(() => preferences.selectedKeyName ?? '');
   const [models, setModels] = useState<string[]>([]);
   const [imageModels, setImageModels] = useState<Set<string>>(() => new Set());
+  const [videoModels, setVideoModels] = useState<Set<string>>(() => new Set());
   const [selectedModel, setSelectedModel] = useState(() => preferences.selectedModel ?? '');
   const [selectedApi, setSelectedApi] = useState<PlaygroundApi>(
     () => preferences.selectedApi ?? 'openai-completions'
@@ -173,12 +199,13 @@ export const Playground = () => {
     () => keys.find((key) => key.key === selectedKeyName) ?? null,
     [keys, selectedKeyName]
   );
-  const [imageMode, setImageMode] = useState(false);
+  const [mode, setMode] = useState<PlaygroundMode>('chat');
 
   // Follow the selected model's type once loaded and whenever the model changes. Refreshing the
-  // model list must not reset a manual Chat/Image choice, so imageModels is deliberately not a dep.
+  // model list must not reset a manual mode choice, so the model sets are deliberately not deps.
   useEffect(() => {
-    if (!loading) setImageMode(imageModels.has(selectedModel));
+    if (loading) return;
+    setMode(modeForModel(selectedModel, imageModels, videoModels));
   }, [loading, selectedModel]);
 
   const keyAllowsSelectedModel =
@@ -186,11 +213,11 @@ export const Playground = () => {
   const keyExcludesSelectedModel = selectedKey?.excludedModels?.includes(selectedModel) ?? false;
 
   const toolsLabel = toolMode === 'sample-tools' ? 'tools on · ' : '';
-  const headerSummary = !selectedModel
-    ? 'No model selected'
-    : imageMode
-      ? `images · ${selectedModel}`
-      : `${playgroundApiLabel(selectedApi)} · ${toolsLabel}${selectedModel}`;
+  let headerSummary: string;
+  if (!selectedModel) headerSummary = 'No model selected';
+  else if (mode === 'chat')
+    headerSummary = `${playgroundApiLabel(selectedApi)} · ${toolsLabel}${selectedModel}`;
+  else headerSummary = `${mode === 'image' ? 'images' : 'videos'} · ${selectedModel}`;
 
   const loadData = async () => {
     setError(null);
@@ -214,13 +241,14 @@ export const Playground = () => {
 
       setKeys(sortedKeys);
       setModels(modelIds);
-      setImageModels(
+      const modelsOfType = (type: string) =>
         new Set(
           (modelResponse.data ?? [])
-            .filter((model) => model.type === 'image' && model.id)
+            .filter((model) => model.type === type && model.id)
             .map((model) => model.id as string)
-        )
-      );
+        );
+      setImageModels(modelsOfType('image'));
+      setVideoModels(modelsOfType('video'));
       setSelectedKeyName((current) =>
         current && sortedKeys.some((key) => key.key === current)
           ? current
@@ -351,6 +379,41 @@ export const Playground = () => {
     );
   }
 
+  const renderPanel = (key: KeyConfig, model: string) => {
+    switch (mode) {
+      case 'image':
+        return (
+          <PlaygroundImage
+            key={`${key.key}:${model}`}
+            selectedKey={key}
+            selectedModel={model}
+            onRoutingPending={handleRoutingPending}
+          />
+        );
+      case 'video':
+        return (
+          <PlaygroundVideo
+            key={`${key.key}:${model}`}
+            selectedKey={key}
+            selectedModel={model}
+            onRoutingPending={handleRoutingPending}
+          />
+        );
+      case 'chat':
+        return (
+          <PlaygroundChat
+            key={`${key.key}:${model}:${selectedApi}:${toolMode}`}
+            selectedKey={key}
+            selectedModel={model}
+            selectedApi={selectedApi}
+            toolMode={toolMode}
+            onRoutingPending={handleRoutingPending}
+            onToolCalls={handleToolCalls}
+          />
+        );
+    }
+  };
+
   return (
     <div className="flex min-h-full flex-col">
       <PageHeader
@@ -422,26 +485,21 @@ export const Playground = () => {
                   Mode
                 </div>
                 <div role="group" aria-label="Playground mode" className="flex gap-1.5">
-                  <Button
-                    size="sm"
-                    variant={imageMode ? 'secondary' : 'primary'}
-                    aria-pressed={!imageMode}
-                    onClick={() => setImageMode(false)}
-                  >
-                    Chat
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={imageMode ? 'primary' : 'secondary'}
-                    aria-pressed={imageMode}
-                    onClick={() => setImageMode(true)}
-                  >
-                    Image
-                  </Button>
+                  {PLAYGROUND_MODES.map((option) => (
+                    <Button
+                      key={option.value}
+                      size="sm"
+                      variant={mode === option.value ? 'primary' : 'secondary'}
+                      aria-pressed={mode === option.value}
+                      onClick={() => setMode(option.value)}
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
                 </div>
               </div>
 
-              {!imageMode && (
+              {mode === 'chat' && (
                 <>
                   <div className="space-y-1">
                     <label
@@ -560,7 +618,7 @@ export const Playground = () => {
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <section className="min-w-0">
             <SectionHeader
-              title={imageMode ? 'Image Generation' : 'Chat Simulation'}
+              title={SECTION_TITLES[mode]}
               extra={
                 <div className="text-text-muted flex items-center gap-2 text-xs">
                   <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -570,24 +628,7 @@ export const Playground = () => {
             />
             {selectedKey && selectedModel ? (
               <div className="h-[clamp(18rem,calc(100dvh-22rem),42.5rem)] overflow-hidden p-3 sm:p-4">
-                {imageMode ? (
-                  <PlaygroundImage
-                    key={`${selectedKey.key}:${selectedModel}`}
-                    selectedKey={selectedKey}
-                    selectedModel={selectedModel}
-                    onRoutingPending={handleRoutingPending}
-                  />
-                ) : (
-                  <PlaygroundChat
-                    key={`${selectedKey.key}:${selectedModel}:${selectedApi}:${toolMode}`}
-                    selectedKey={selectedKey}
-                    selectedModel={selectedModel}
-                    selectedApi={selectedApi}
-                    toolMode={toolMode}
-                    onRoutingPending={handleRoutingPending}
-                    onToolCalls={handleToolCalls}
-                  />
-                )}
+                {renderPanel(selectedKey, selectedModel)}
               </div>
             ) : (
               <div className="text-text-secondary flex min-h-[28rem] flex-col items-center justify-center gap-2 p-6 text-center text-sm xl:min-h-[42.5rem]">

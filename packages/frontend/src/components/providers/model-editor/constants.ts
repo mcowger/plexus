@@ -25,6 +25,13 @@ export const CODEX_IMAGE_API_ACCESS_OPTIONS: readonly ApiAccessOption[] = [
 export const CODEX_OAUTH_PROVIDER = 'openai-codex';
 export const DEFAULT_IMAGE_ACCESS = 'openai-images';
 export const CODEX_IMAGE_ACCESS = 'codex-images';
+
+export const VIDEO_API_TYPE_OPTIONS: readonly ApiAccessOption[] = [
+  { type: 'openrouter-videos', label: 'OpenRouter Videos' },
+  { type: 'wokey-videos', label: 'Wokey Videos' },
+  { type: 'openai-videos', label: 'OpenAI Videos' },
+];
+export const DEFAULT_VIDEO_ACCESS = 'openai-videos';
 export const GPT5_SUPPRESSION_ADAPTER = 'suppress_unsupported_gpt5_options';
 
 export const FIELD_CLS =
@@ -64,6 +71,12 @@ export function getApiBadgeStyle(apiType: string): CSSProperties {
       return { backgroundColor: '#0ea5e9', color: 'white', border: 'none' };
     case 'typesafe-decisions':
       return { backgroundColor: '#0284c7', color: 'white', border: 'none' };
+    case 'openrouter-videos':
+      return { backgroundColor: '#f59e0b', color: 'white', border: 'none' };
+    case 'wokey-videos':
+      return { backgroundColor: '#e11d48', color: 'white', border: 'none' };
+    case 'openai-videos':
+      return { backgroundColor: '#4f46e5', color: 'white', border: 'none' };
     case 'ollama':
       return { backgroundColor: '#1a5f7a', color: 'white', border: 'none' };
     default:

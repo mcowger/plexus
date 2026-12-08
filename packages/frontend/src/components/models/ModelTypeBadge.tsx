@@ -31,6 +31,10 @@ export const ModelTypeBadge: React.FC<ModelTypeBadgeProps> = ({ type, className 
       customClass =
         'text-pink-400 [[data-theme=light]_&]:text-pink-700 border-pink-500/30 bg-pink-500/15'; // pink
       break;
+    case 'video':
+      customClass =
+        'text-amber-400 [[data-theme=light]_&]:text-amber-700 border-amber-500/30 bg-amber-500/15'; // amber
+      break;
     case 'decisions':
       customClass =
         'text-sky-400 [[data-theme=light]_&]:text-sky-700 border-sky-500/30 bg-sky-500/15'; // sky

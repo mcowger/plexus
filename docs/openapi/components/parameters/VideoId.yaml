@@ -1,0 +1,7 @@
+in: path
+name: id
+required: true
+description: Plexus video job ID, prefixed `video_`.
+schema:
+  type: string
+  example: video_0b6f2c1e-8d7a-4c3b-9f1e-2a5d6c7b8e9f

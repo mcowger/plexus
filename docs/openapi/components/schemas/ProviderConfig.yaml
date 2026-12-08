@@ -24,7 +24,7 @@ properties:
         description: >
           Map of inference-type → URL when a single provider exposes multiple
           API surfaces at different endpoints. Keys are the inference type
-          strings (`chat`, `embeddings`, etc.).
+          strings (`chat`, `embeddings`, etc.). Video providers use `openrouter-videos`, `wokey-videos`, or `openai-videos`.
     description: >
       Provider base URL. Either a single URL string or a map of
       inference-type → URL for providers with multiple surfaces. Accepts
@@ -135,6 +135,7 @@ properties:
                 - transcriptions
                 - speech
                 - image
+                - video
               description: >
                 Model capability type. Text models serve chat/messages/responses
                 inference surfaces.

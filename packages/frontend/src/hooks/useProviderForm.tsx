@@ -34,6 +34,9 @@ const KNOWN_APIS = [
   'codex-images',
   'systemone',
   'responses',
+  'openrouter-videos',
+  'wokey-videos',
+  'openai-videos',
   'ollama',
 ];
 
@@ -603,6 +606,7 @@ export function useProviderForm() {
   };
 
   const handleTestModel = async (providerId: string, modelId: string, modelType?: string) => {
+    if (modelType === 'video') return;
     const testKey = `${providerId}-${modelId}`;
     const requestId = ++nextTestRequestId.current;
     activeTestRequests.current.set(requestId, testKey);

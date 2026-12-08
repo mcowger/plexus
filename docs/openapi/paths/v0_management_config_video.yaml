@@ -1,0 +1,115 @@
+get:
+  tags:
+    - Management — Config
+  summary: Get video generation config (admin only)
+  description: |
+    Returns the global video generation polling configuration.
+
+    - `pollIntervalSeconds` — How often the background poller checks
+      non-terminal video jobs upstream. Upstream `nextPollAt` hints are
+      respected.
+    - `maxJobMinutes` — Age after which a non-terminal job is expired.
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Video config.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              pollIntervalSeconds:
+                type: integer
+                minimum: 2
+                maximum: 600
+                default: 10
+                description: Seconds between background polls of non-terminal video jobs.
+              maxJobMinutes:
+                type: integer
+                minimum: 5
+                maximum: 1440
+                default: 60
+                description: Minutes after creation before a non-terminal job is expired.
+            required:
+              - pollIntervalSeconds
+              - maxJobMinutes
+          examples:
+            default:
+              summary: Default video config
+              value:
+                pollIntervalSeconds: 10
+                maxJobMinutes: 60
+    '401':
+      description: Authentication required or invalid credentials.
+    '403':
+      description: Limited principals are rejected; this endpoint is admin-only.
+  operationId: getV0ManagementConfigVideo
+patch:
+  tags:
+    - Management — Config
+  summary: Update video generation config (admin only)
+  description: |
+    Partially updates the global video generation polling configuration.
+
+    Only provided fields are updated; omitted fields retain their current
+    values.
+
+    ## Validation rules
+
+    - `pollIntervalSeconds` — Integer, 2 to 600
+    - `maxJobMinutes` — Integer, 5 to 1440
+
+    **Admin only** — limited principals receive 403.
+  security:
+    - AdminKey: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            pollIntervalSeconds:
+              type: integer
+              minimum: 2
+              maximum: 600
+              description: Seconds between background polls of non-terminal video jobs.
+            maxJobMinutes:
+              type: integer
+              minimum: 5
+              maximum: 1440
+              description: Minutes after creation before a non-terminal job is expired.
+        examples:
+          faster_polling:
+            summary: Poll every 5 seconds
+            value:
+              pollIntervalSeconds: 5
+          longer_jobs:
+            summary: Allow jobs to run for 4 hours
+            value:
+              maxJobMinutes: 240
+  responses:
+    '200':
+      description: Updated video config.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              pollIntervalSeconds:
+                type: integer
+              maxJobMinutes:
+                type: integer
+            required:
+              - pollIntervalSeconds
+              - maxJobMinutes
+    '400':
+      description: Invalid request body or validation failed.
+    '401':
+      description: Authentication required or invalid credentials.
+    '403':
+      description: Limited principals are rejected; this endpoint is admin-only.
+  operationId: patchV0ManagementConfigVideo

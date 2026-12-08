@@ -16,6 +16,18 @@ export function getApiBaseType(apiType: string): string {
   return apiType.trim().toLowerCase().split(':', 1)[0] || '';
 }
 
+const VIDEO_TARGET_BASE_TYPES: Record<string, true> = {
+  'openrouter-videos': true,
+  'wokey-videos': true,
+  'openai-videos': true,
+};
+
+/** True for the incoming `videos` surface (or subtypes) and for video target protocols. */
+export function isVideoApiType(apiType: string): boolean {
+  const base = getApiBaseType(apiType);
+  return base === 'videos' || VIDEO_TARGET_BASE_TYPES[base] === true;
+}
+
 export function getApiSubtype(apiType: string): string | undefined {
   const normalized = apiType.trim().toLowerCase();
   const separator = normalized.indexOf(':');

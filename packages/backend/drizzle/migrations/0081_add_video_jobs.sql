@@ -1,0 +1,40 @@
+CREATE TABLE `video_jobs` (
+	`id` text PRIMARY KEY NOT NULL,
+	`request_id` text NOT NULL,
+	`api_key` text,
+	`attribution` text,
+	`dialect` text NOT NULL,
+	`incoming_alias` text NOT NULL,
+	`provider` text NOT NULL,
+	`target_model` text NOT NULL,
+	`target_api_type` text NOT NULL,
+	`canonical_model` text,
+	`upstream_job_id` text NOT NULL,
+	`upstream_poll_url` text,
+	`status` text NOT NULL,
+	`progress` real,
+	`output_count` integer,
+	`error` text,
+	`prompt` text,
+	`duration_seconds` real,
+	`resolution` text,
+	`aspect_ratio` text,
+	`size` text,
+	`has_audio` integer,
+	`pricing` text,
+	`provider_discount` real,
+	`usage_snapshot` text,
+	`cost` real,
+	`cost_source` text,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	`completed_at` integer,
+	`expires_at` integer,
+	`next_poll_at` integer,
+	`poll_failures` integer DEFAULT 0 NOT NULL,
+	`content_deleted_at` integer
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `video_jobs_request_id_unique` ON `video_jobs` (`request_id`);--> statement-breakpoint
+CREATE INDEX `idx_video_jobs_status_next_poll` ON `video_jobs` (`status`,`next_poll_at`);--> statement-breakpoint
+CREATE INDEX `idx_video_jobs_api_key_created` ON `video_jobs` (`api_key`,`created_at`);

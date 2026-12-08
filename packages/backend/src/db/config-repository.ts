@@ -16,6 +16,7 @@ import type {
   QuotaDefinition,
   StallConfigType,
   TimeoutConfig,
+  VideoConfig,
 } from '../config';
 import { decrypt, decryptField, encrypt, encryptField } from '../utils/encryption';
 import { AliasRepository } from './alias-repository';
@@ -686,6 +687,10 @@ export class ConfigRepository {
 
   getTimeoutConfig(): Promise<TimeoutConfig> {
     return this.settings.getTimeoutConfig();
+  }
+
+  getVideoConfig(): Promise<VideoConfig> {
+    return this.settings.getVideoConfig();
   }
 
   getCompactionConfig(): Promise<CompactionSettingsConfig> {

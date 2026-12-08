@@ -71,6 +71,10 @@
       "description": "OpenAI Images generation and edit compatible."
     },
     {
+      "name": "Inference — Videos",
+      "description": "Async video generation jobs (OpenRouter and OpenAI-compatible dialects)."
+    },
+    {
       "name": "Inference — Models",
       "description": "Model and catalog discovery."
     },
@@ -88,7 +92,7 @@
     },
     {
       "name": "Management — Usage",
-      "description": "Request-level usage records and time-series aggregates.\n### Cost source semantics\n| `costSource` | Meaning | |---|---| | `default` | No pricing configured; all cost fields are zero. | | `simple` | Per-token pricing from `input_price_per_million` / `output_price_per_million` on the model. | | `openrouter` | Pricing fetched from OpenRouter at request time. | | `defined` | Explicit pricing ranges from `pricing.range` in model config. | | `per_request` | Flat fee per call; full amount in `costInput`, others zero. |"
+      "description": "Request-level usage records and time-series aggregates.\n### Cost source semantics\n| `costSource` | Meaning | |---|---| | `default` | No pricing configured; all cost fields are zero. | | `simple` | Per-token pricing from `input_price_per_million` / `output_price_per_million` on the model. | | `openrouter` | Pricing fetched from OpenRouter at request time. | | `defined` | Explicit pricing ranges from `pricing.range` in model config. | | `per_request` | Flat fee per call; full amount in `costInput`, others zero. | | `per_second` | Flat rate per second of generated video, optionally by resolution and audio; the provider-reported cost overrides it. |"
     },
     {
       "name": "Management — Debug",
@@ -1025,6 +1029,363 @@
           }
         },
         "operationId": "postV1ImagesEdits"
+      }
+    },
+    "/v1/videos": {
+      "post": {
+        "tags": [
+          "Inference — Videos"
+        ],
+        "summary": "Submit an async video generation job",
+        "description": "Creates a video generation job and returns `202` with a job ID before the\nvideo is ready. A background poller tracks the job. Poll\n`GET /v1/videos/{id}` until `status` is terminal (`completed`, `failed`,\nor `cancelled`), then download the output from\n`GET /v1/videos/{id}/content`. An expired job is `failed` with\n`error.code` `expired`.\n\nTwo request dialects share this endpoint:\n\n- **OpenRouter** (`videos:openrouter`): the OpenRouter video request shape.\n  JSON only.\n- **OpenAI** (`videos:openai`): the OpenAI Sora fields and the Wokey\n  fields. JSON or `multipart/form-data`.\n\n`multipart/form-data` always selects the OpenAI dialect. For JSON, Plexus\nuses the OpenRouter dialect only when the body contains a field only that\ndialect has: `frame_images`, `input_references`, `provider`, `session_id`,\nor `trace`. Any other body that is valid under the OpenAI schema uses the\nOpenAI dialect, so a plain `{model, prompt}` or `{model, prompt, size}`\nbody (the OpenAI Sora shape) gets OpenAI-shaped responses. A body valid\nunder neither returns `400` listing the issues from both schemas. Unknown\nkeys fail both schemas. There is no header override.\n\nThe response and every later read of the job use the job's dialect.\n\nFailover: Plexus sends exactly one upstream create request. If that request\nfails, Plexus records a provider error (which can start a cooldown) and\nreturns the error. It does not try another provider.\n\nNot supported (`400`): `callback_url` (webhooks), `task`,\n`previous_job_id`, `upscale_factor`, and `creativity`. Edit, extend, and\nupscale operations are out of scope.\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VideoOpenRouterRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VideoOpenAIRequest"
+                  }
+                ]
+              },
+              "examples": {
+                "openrouter": {
+                  "summary": "OpenRouter dialect",
+                  "value": {
+                    "model": "my-video-model",
+                    "prompt": "A red panda surfing a wave at sunset.",
+                    "duration": 5,
+                    "resolution": "720p",
+                    "aspect_ratio": "16:9",
+                    "generate_audio": false
+                  }
+                },
+                "openai": {
+                  "summary": "OpenAI dialect",
+                  "value": {
+                    "model": "my-video-model",
+                    "prompt": "A red panda surfing a wave at sunset.",
+                    "seconds": "5",
+                    "size": "1280x720"
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoOpenAIMultipartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Job accepted. The body uses the matched dialect. OpenRouter responses carry `polling_url`. OpenAI responses carry the Video object.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/VideoOpenRouterJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VideoOpenAIJob"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestOpenAI"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthError"
+          },
+          "429": {
+            "$ref": "#/components/responses/QuotaExceeded"
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderError"
+          }
+        },
+        "operationId": "postV1Videos"
+      },
+      "get": {
+        "tags": [
+          "Inference — Videos"
+        ],
+        "summary": "List video jobs for the calling API key",
+        "description": "Lists video jobs created with the calling API key, newest first. Every\nentry uses the OpenAI Video object shape, whatever dialect the job was\ncreated with. Use `after` or `before` with a job `id` from a previous page\nto move through results.\n",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Return jobs older than this job ID.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "Return jobs newer than this job ID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of video jobs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestOpenAI"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthError"
+          }
+        },
+        "operationId": "getV1Videos"
+      }
+    },
+    "/v1/videos/models": {
+      "get": {
+        "tags": [
+          "Inference — Videos"
+        ],
+        "summary": "List video model aliases",
+        "description": "Lists model aliases with `type: video`. Capability fields (durations,\nresolutions, aspect ratios, sizes, frame images, audio) come from the alias\nmetadata and are present only when it lists them. Use an alias ID as\n`model` in `POST /v1/videos`.\n",
+        "responses": {
+          "200": {
+            "description": "Video model aliases.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoModelList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthError"
+          }
+        },
+        "operationId": "getV1VideosModels"
+      }
+    },
+    "/v1/videos/{id}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/VideoId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Inference — Videos"
+        ],
+        "summary": "Retrieve a video job",
+        "description": "Returns the stored job. This reads the database only. The background\npoller checks the upstream provider at `video.pollIntervalSeconds`, so\nrepeated reads add no upstream load.\n\nOpenRouter dialect `status`: `pending` (upstream queued), `in_progress`,\n`completed`, `failed`, `cancelled`. `expired` is never returned as a\nstatus: an old job is `failed` with `error.code` set to `expired`.\n\nOpenAI dialect `status`: `queued`, `in_progress`, `completed`, `failed`,\n`cancelled`. A job older than `video.maxJobMinutes` is `failed` with\n`error.code` set to `expired`.\n",
+        "responses": {
+          "200": {
+            "description": "Video job in its stored dialect.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/VideoOpenRouterJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VideoOpenAIJob"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundOpenAI"
+          }
+        },
+        "operationId": "getV1VideosById"
+      },
+      "delete": {
+        "tags": [
+          "Inference — Videos"
+        ],
+        "summary": "Cancel a running job or delete a completed job's content",
+        "description": "Cancels or deletes a job, depending on its state:\n\n- **Running job** (`pending`, `queued`, or `in_progress`): Plexus asks the\n  upstream to cancel it and returns the job. Its `status` is terminal only\n  when the upstream confirms the cancellation; otherwise the background\n  poller finalizes it later. Only `wokey-videos` targets support cancel.\n  Cancelling a running `openrouter-videos` or `openai-videos` job returns\n  `409`.\n- **Completed job with content:** deletes the upstream output when the\n  upstream supports deletion, then marks the content deleted. Returns the\n  `video.deleted` object. `GET /v1/videos/{id}/content` then returns `410`.\n- **Completed job whose content is already deleted:** idempotent. Returns\n  the `video.deleted` object again.\n- **Failed, cancelled, or expired job:** nothing to delete. Returns `409`.\n\nIf the upstream cancel or delete call fails, the request returns `502` and\nthe job is left unchanged.\n",
+        "responses": {
+          "200": {
+            "description": "The job after a cancel, or the `video.deleted` object after a content delete.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/VideoOpenRouterJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VideoOpenAIJob"
+                    },
+                    {
+                      "$ref": "#/components/schemas/VideoDeleted"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundOpenAI"
+          },
+          "409": {
+            "description": "The job cannot be cancelled or deleted in its current state, or the upstream provider does not support cancelling it. Failed, cancelled, and expired jobs have nothing to delete.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIError"
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderError"
+          }
+        },
+        "operationId": "deleteV1VideosById"
+      }
+    },
+    "/v1/videos/{id}/content": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/VideoId"
+        },
+        {
+          "name": "index",
+          "in": "query",
+          "required": false,
+          "description": "Zero-based output index. Each `unsigned_urls` (OpenRouter) or `content_url` entry points here with its own index.\n",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0
+          }
+        },
+        {
+          "name": "variant",
+          "in": "query",
+          "required": false,
+          "description": "Output variant. Only `video` is supported.",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "video"
+            ],
+            "default": "video"
+          }
+        },
+        {
+          "name": "Range",
+          "in": "header",
+          "required": false,
+          "description": "Byte range forwarded to the upstream file, for example `bytes=0-1023`.",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Inference — Videos"
+        ],
+        "summary": "Download generated video content",
+        "description": "Streams the upstream output through Plexus. Plexus stores no video bytes.\nA `Range` header is forwarded upstream and the partial response is\nreturned as `206`. Only completed jobs have content; any other status\nreturns `404`. A `404` or `410` from the upstream is passed through with the\nsame status, so a `404` can mean the job is not complete, `index` is out of\nrange, or the upstream no longer has the output; the error message says\nwhich. Content removed with `DELETE /v1/videos/{id}` returns `410`.\n",
+        "responses": {
+          "200": {
+            "description": "Full video file.",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial video file for a `Range` request.",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequestOpenAI"
+          },
+          "401": {
+            "$ref": "#/components/responses/AuthError"
+          },
+          "404": {
+            "description": "The job is not `completed`, `index` is past its last output, or the upstream returned `404` for the content. The error message says which.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The content was deleted through Plexus, or the upstream returned `410` because it no longer retains the output.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAIError"
+                }
+              }
+            }
+          },
+          "502": {
+            "$ref": "#/components/responses/ProviderError"
+          }
+        },
+        "operationId": "getV1VideosByIdContent"
       }
     },
     "/v1/models": {
@@ -2500,6 +2861,152 @@
           }
         },
         "operationId": "patchV0ManagementConfigTimeout"
+      }
+    },
+    "/v0/management/config/video": {
+      "get": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "Get video generation config (admin only)",
+        "description": "Returns the global video generation polling configuration.\n\n- `pollIntervalSeconds` — How often the background poller checks\n  non-terminal video jobs upstream. Upstream `nextPollAt` hints are\n  respected.\n- `maxJobMinutes` — Age after which a non-terminal job is expired.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Video config.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pollIntervalSeconds": {
+                      "type": "integer",
+                      "minimum": 2,
+                      "maximum": 600,
+                      "default": 10,
+                      "description": "Seconds between background polls of non-terminal video jobs."
+                    },
+                    "maxJobMinutes": {
+                      "type": "integer",
+                      "minimum": 5,
+                      "maximum": 1440,
+                      "default": 60,
+                      "description": "Minutes after creation before a non-terminal job is expired."
+                    }
+                  },
+                  "required": [
+                    "pollIntervalSeconds",
+                    "maxJobMinutes"
+                  ]
+                },
+                "examples": {
+                  "default": {
+                    "summary": "Default video config",
+                    "value": {
+                      "pollIntervalSeconds": 10,
+                      "maxJobMinutes": 60
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "403": {
+            "description": "Limited principals are rejected; this endpoint is admin-only."
+          }
+        },
+        "operationId": "getV0ManagementConfigVideo"
+      },
+      "patch": {
+        "tags": [
+          "Management — Config"
+        ],
+        "summary": "Update video generation config (admin only)",
+        "description": "Partially updates the global video generation polling configuration.\n\nOnly provided fields are updated; omitted fields retain their current\nvalues.\n\n## Validation rules\n\n- `pollIntervalSeconds` — Integer, 2 to 600\n- `maxJobMinutes` — Integer, 5 to 1440\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pollIntervalSeconds": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 600,
+                    "description": "Seconds between background polls of non-terminal video jobs."
+                  },
+                  "maxJobMinutes": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 1440,
+                    "description": "Minutes after creation before a non-terminal job is expired."
+                  }
+                }
+              },
+              "examples": {
+                "faster_polling": {
+                  "summary": "Poll every 5 seconds",
+                  "value": {
+                    "pollIntervalSeconds": 5
+                  }
+                },
+                "longer_jobs": {
+                  "summary": "Allow jobs to run for 4 hours",
+                  "value": {
+                    "maxJobMinutes": 240
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated video config.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pollIntervalSeconds": {
+                      "type": "integer"
+                    },
+                    "maxJobMinutes": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "pollIntervalSeconds",
+                    "maxJobMinutes"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body or validation failed."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "403": {
+            "description": "Limited principals are rejected; this endpoint is admin-only."
+          }
+        },
+        "operationId": "patchV0ManagementConfigVideo"
       }
     },
     "/v0/management/config/stall": {
@@ -13454,6 +13961,724 @@
           }
         }
       },
+      "VideoOpenAIJob": {
+        "type": "object",
+        "description": "OpenAI Video object (`object: video`). The Wokey fields are included on every OpenAI-dialect job and are `null` when the upstream does not report them. `content_url` is an absolute Plexus URL.\n",
+        "required": [
+          "id",
+          "object",
+          "model",
+          "status",
+          "progress",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Plexus job ID, `video_<uuid>`."
+          },
+          "object": {
+            "type": "string",
+            "const": "video"
+          },
+          "model": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "in_progress",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "description": "A job past `video.maxJobMinutes` is `failed` with `error.code` `expired`."
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "created_at": {
+            "type": "integer",
+            "description": "Creation time, Unix seconds."
+          },
+          "completed_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Completion time, Unix seconds."
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Content expiry, Unix seconds."
+          },
+          "seconds": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Clip length in seconds, as a string."
+          },
+          "size": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Frame size `WIDTHxHEIGHT`."
+          },
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "content_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "description": "`${publicBaseUrl}/v1/videos/{id}/content?index=0`, set when the job completes."
+          },
+          "price_usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Upstream-reported price in USD (Wokey)."
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Clip length in seconds (Wokey)."
+          },
+          "ratio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Aspect ratio (Wokey)."
+          },
+          "video_resolution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Resolution label (Wokey)."
+          }
+        }
+      },
+      "VideoList": {
+        "type": "object",
+        "description": "Page of video jobs for the calling API key, newest first. Every entry uses the OpenAI Video object shape, whatever dialect the job was created with.",
+        "required": [
+          "object",
+          "data"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "const": "list"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoOpenAIJob"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "first_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "VideoOpenRouterRequest": {
+        "type": "object",
+        "description": "OpenRouter video request (`videos:openrouter` dialect). Unknown keys are rejected. `callback_url`, `task`, `previous_job_id`, `upscale_factor`, `creativity`, and `provider.sort` return 400.\n",
+        "required": [
+          "model",
+          "prompt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "Video model alias ID (`type: video`)."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Clip length in seconds."
+          },
+          "resolution": {
+            "type": "string",
+            "description": "Resolution label such as `720p`. Matched against `per_second` rates."
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "description": "Aspect ratio such as `16:9`."
+          },
+          "size": {
+            "type": "string",
+            "description": "Explicit frame size `WIDTHxHEIGHT`."
+          },
+          "frame_images": {
+            "type": "array",
+            "description": "Start and end frames.",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "image_url",
+                "frame_type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "const": "image_url"
+                },
+                "image_url": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "description": "HTTP(S) URL or data URL. Plexus fetches HTTP(S) URLs and uploads them as base64 for OpenRouter."
+                    }
+                  }
+                },
+                "frame_type": {
+                  "type": "string",
+                  "enum": [
+                    "first_frame",
+                    "last_frame"
+                  ]
+                }
+              }
+            }
+          },
+          "input_references": {
+            "type": "array",
+            "description": "Reference media. Image bytes are sent to OpenRouter as base64 data URLs. Video and audio uploads return 400.",
+            "items": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "image_url",
+                    "video_url"
+                  ]
+                },
+                "image_url": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "video_url": {
+                  "type": "object",
+                  "required": [
+                    "url"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "description": "Ask the model to generate a soundtrack when it supports one."
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "provider": {
+            "type": "object",
+            "description": "Provider routing preferences.",
+            "additionalProperties": false,
+            "properties": {
+              "only": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ignore": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "options": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Provider-specific options keyed by provider slug."
+              }
+            }
+          },
+          "user": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "trace": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Accepted for compatibility. Not forwarded upstream."
+          }
+        }
+      },
+      "VideoOpenAIRequest": {
+        "type": "object",
+        "description": "OpenAI video request in JSON (`videos:openai` dialect). Covers the OpenAI Sora fields and the Wokey fields. Unknown keys are rejected.\n",
+        "required": [
+          "model",
+          "prompt"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "Video model alias ID (`type: video`)."
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seconds": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[1-9]\\d*$"
+              },
+              {
+                "type": "integer",
+                "minimum": 1
+              }
+            ],
+            "description": "Clip length in seconds (Sora). Sent upstream as a string."
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Clip length in seconds (Wokey)."
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Clip length in seconds (Wokey alias of `duration_seconds`)."
+          },
+          "size": {
+            "type": "string",
+            "pattern": "^[0-9]+x[0-9]+$",
+            "description": "Frame size `WIDTHxHEIGHT`. Derived from `video_resolution` or `resolution` and `ratio` when omitted."
+          },
+          "ratio": {
+            "type": "string",
+            "description": "Aspect ratio such as `16:9` (Wokey)."
+          },
+          "video_resolution": {
+            "type": "string",
+            "description": "Resolution label such as `720p` (Wokey)."
+          },
+          "resolution": {
+            "type": "string",
+            "description": "Alias of `video_resolution`."
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Aspect ratio such as `16:9`. Used with `resolution` to derive `size` (OpenAI dialect, Wokey fields)."
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "description": "Whether to generate audio."
+          },
+          "seed": {
+            "type": "integer",
+            "description": "Integer seed."
+          },
+          "user": {
+            "type": "string",
+            "description": "End-user identifier."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "text_to_video",
+              "image_to_video",
+              "first_last_frames",
+              "multimodal_reference"
+            ],
+            "description": "Wokey generation mode. Derived from the inputs when omitted: first and last frame gives `first_last_frames`, first frame only gives `image_to_video`, references give `multimodal_reference`, and no inputs gives `text_to_video`.\n"
+          },
+          "input_reference": {
+            "type": "object",
+            "description": "First frame (Sora). Only `image_url` is accepted in JSON.",
+            "required": [
+              "image_url"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "image_url": {
+                "type": "string",
+                "description": "HTTP(S) URL or data URL."
+              }
+            }
+          }
+        }
+      },
+      "VideoOpenAIMultipartRequest": {
+        "type": "object",
+        "description": "OpenAI video request as `multipart/form-data`. Always uses the `videos:openai` dialect. Text fields match `VideoOpenAIRequest`. Multipart values arrive as strings, so numeric fields are sent as strings. Files are uploaded to the upstream provider as bytes. Wokey accepts `image`, `first_frame`, `last_frame`, `video`, and `audio`. The OpenAI-compatible upstream accepts only `input_reference` as the first frame. Other files there return `400`.\n",
+        "required": [
+          "model",
+          "prompt"
+        ],
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "string",
+            "pattern": "^[1-9]\\d*$"
+          },
+          "duration_seconds": {
+            "type": "string",
+            "pattern": "^[1-9]\\d*$"
+          },
+          "duration": {
+            "type": "string",
+            "pattern": "^[1-9]\\d*$"
+          },
+          "size": {
+            "type": "string"
+          },
+          "ratio": {
+            "type": "string"
+          },
+          "video_resolution": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "description": "Aspect ratio such as `16:9`. Used with `resolution` to derive `size`."
+          },
+          "generate_audio": {
+            "type": "string",
+            "enum": [
+              "true",
+              "false"
+            ],
+            "description": "Whether to generate audio, sent as the string `true` or `false`."
+          },
+          "seed": {
+            "type": "string",
+            "pattern": "^-?\\d+$",
+            "description": "Integer seed."
+          },
+          "user": {
+            "type": "string",
+            "description": "End-user identifier."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "text_to_video",
+              "image_to_video",
+              "first_last_frames",
+              "multimodal_reference"
+            ]
+          },
+          "input_reference": {
+            "type": "string",
+            "format": "binary",
+            "description": "First frame image (Sora field name)."
+          },
+          "image": {
+            "type": "string",
+            "format": "binary",
+            "description": "Reference image (Wokey)."
+          },
+          "first_frame": {
+            "type": "string",
+            "format": "binary",
+            "description": "First frame image (Wokey)."
+          },
+          "last_frame": {
+            "type": "string",
+            "format": "binary",
+            "description": "Last frame image (Wokey)."
+          },
+          "video": {
+            "type": "string",
+            "format": "binary",
+            "description": "Reference video (Wokey)."
+          },
+          "audio": {
+            "type": "string",
+            "format": "binary",
+            "description": "Reference audio (Wokey)."
+          }
+        }
+      },
+      "VideoOpenRouterJob": {
+        "type": "object",
+        "description": "Video job in the OpenRouter dialect. `polling_url` and every `unsigned_urls` entry are absolute Plexus URLs. `unsigned_urls` is present once the job is completed.\n",
+        "required": [
+          "id",
+          "polling_url",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Plexus job ID, `video_<uuid>`."
+          },
+          "polling_url": {
+            "type": "string",
+            "format": "uri",
+            "description": "`${publicBaseUrl}/v1/videos/{id}`."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "description": "Upstream queued state is shown as `pending`. An expired job is `failed` with `error.code` `expired`."
+          },
+          "unsigned_urls": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uri"
+            },
+            "description": "Content URLs, one per output: `${publicBaseUrl}/v1/videos/{id}/content?index=N`."
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "cost": {
+                "type": "number",
+                "description": "Cost in USD. Provider-reported when available, otherwise the `per_second` estimate."
+              }
+            }
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          },
+          "expires_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Upstream content expiry, Unix seconds, when reported."
+          }
+        }
+      },
+      "VideoModelList": {
+        "type": "object",
+        "description": "Video model aliases the calling key can use as `model` in `POST /v1/videos`.",
+        "required": [
+          "object",
+          "data"
+        ],
+        "properties": {
+          "object": {
+            "type": "string",
+            "const": "list"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "object",
+                "type"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Alias ID to send as `model`."
+                },
+                "object": {
+                  "type": "string",
+                  "const": "model"
+                },
+                "type": {
+                  "type": "string",
+                  "const": "video"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Display name from the alias metadata, when known."
+                },
+                "supported_durations": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "Clip lengths in seconds, when the metadata lists them."
+                },
+                "supported_resolutions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "supported_aspect_ratios": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "supported_sizes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Pixel sizes as `WIDTHxHEIGHT`."
+                },
+                "supported_frame_images": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Frame positions accepted as image input, such as `first_frame` and `last_frame`."
+                },
+                "generate_audio": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the model generates audio by default. `null` when unknown."
+                }
+              }
+            }
+          }
+        }
+      },
+      "VideoDeleted": {
+        "type": "object",
+        "description": "Returned by `DELETE /v1/videos/{id}` after a completed job's content is deleted. Only the job ID is returned.",
+        "required": [
+          "id",
+          "object",
+          "deleted"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Plexus job ID, `video_<uuid>`."
+          },
+          "object": {
+            "type": "string",
+            "const": "video.deleted"
+          },
+          "deleted": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
       "ModelListEntry": {
         "type": "object",
         "description": "Model alias entry. If the alias has a `metadata` block, includes enriched OpenRouter-style fields.\n",
@@ -13490,6 +14715,7 @@
               "transcriptions",
               "speech",
               "image",
+              "video",
               "decisions"
             ],
             "description": "Alias capability type — what the model produces. Defaults to `text` when the alias has no explicit `type`.\n"
@@ -14261,7 +15487,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Map of inference-type → URL when a single provider exposes multiple API surfaces at different endpoints. Keys are the inference type strings (`chat`, `embeddings`, etc.).\n"
+                "description": "Map of inference-type → URL when a single provider exposes multiple API surfaces at different endpoints. Keys are the inference type strings (`chat`, `embeddings`, etc.). Video providers use `openrouter-videos`, `wokey-videos`, or `openai-videos`.\n"
               }
             ],
             "description": "Provider base URL. Either a single URL string or a map of inference-type → URL for providers with multiple surfaces. Accepts `oauth://` URIs for OAuth-authenticated providers.\n"
@@ -14364,7 +15590,8 @@
                         "embeddings",
                         "transcriptions",
                         "speech",
-                        "image"
+                        "image",
+                        "video"
                       ],
                       "description": "Model capability type. Text models serve chat/messages/responses inference surfaces.\n"
                     },
@@ -14792,9 +16019,10 @@
               "embeddings",
               "transcriptions",
               "speech",
-              "image"
+              "image",
+              "video"
             ],
-            "description": "Model capability type — what the model produces. This is distinct from the wire protocol (which is configured via `preferred_api` or `access_via` on each provider model).\n- **text** — Text generation (LLM). Supports all text wire protocols:\n  chat completions, messages, gemini, responses, ollama.\n- **embeddings** — Vector embeddings, including Gemini backends via\n  automatic request/response transformation.\n- **transcriptions** — Audio to text. - **speech** — Text to audio. - **image** — Image generation/editing.\n"
+            "description": "Model capability type — what the model produces. This is distinct from the wire protocol (which is configured via `preferred_api` or `access_via` on each provider model).\n- **text** — Text generation (LLM). Supports all text wire protocols:\n  chat completions, messages, gemini, responses, ollama.\n- **embeddings** — Vector embeddings, including Gemini backends via\n  automatic request/response transformation.\n- **transcriptions** — Audio to text. - **speech** — Text to audio. - **image** — Image generation/editing. - **video** — Async video generation. Served through `/v1/videos`; see the video model setup docs.\n"
           },
           "priority": {
             "type": "string",
@@ -15042,6 +16270,50 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 1
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "source",
+                  "amount"
+                ],
+                "description": "Per-second video pricing. The first matching `rates` entry wins (resolution compared case-insensitively); otherwise `amount` applies. A provider-reported cost replaces the estimate.\n",
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "per_second"
+                    ]
+                  },
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "USD per second of generated video."
+                  },
+                  "rates": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "amount"
+                      ],
+                      "properties": {
+                        "resolution": {
+                          "type": "string",
+                          "description": "Resolution label such as `720p`."
+                        },
+                        "audio": {
+                          "type": "boolean"
+                        },
+                        "amount": {
+                          "type": "number",
+                          "minimum": 0,
+                          "description": "USD per second for this resolution and audio setting."
+                        }
+                      }
+                    }
                   }
                 }
               },
@@ -16131,9 +17403,11 @@
               "transcriptions",
               "speech",
               "images",
+              "videos:openrouter",
+              "videos:openai",
               "oauth"
             ],
-            "description": "API format received from the client.\n- **chat** — OpenAI Chat Completions (`/v1/chat/completions`). - **messages** — Anthropic Messages (`/v1/messages`). - **responses** — OpenAI Responses API (`/v1/responses`). - **gemini** — Google Gemini (`/v1beta/models/*`). - **embeddings** — OpenAI Embeddings (`/v1/embeddings`). - **transcriptions** — OpenAI Audio Transcriptions (`/v1/audio/transcriptions`). - **speech** — OpenAI Audio Speech (`/v1/audio/speech`). - **images** — OpenAI Images (`/v1/images/*`). - **oauth** — OAuth-authenticated provider session.\n"
+            "description": "API format received from the client.\n- **chat** — OpenAI Chat Completions (`/v1/chat/completions`). - **messages** — Anthropic Messages (`/v1/messages`). - **responses** — OpenAI Responses API (`/v1/responses`). - **gemini** — Google Gemini (`/v1beta/models/*`). - **embeddings** — OpenAI Embeddings (`/v1/embeddings`). - **transcriptions** — OpenAI Audio Transcriptions (`/v1/audio/transcriptions`). - **speech** — OpenAI Audio Speech (`/v1/audio/speech`). - **images** — OpenAI Images (`/v1/images/*`). - **oauth** — OAuth-authenticated provider session. - **videos:openrouter** — Async video generation, OpenRouter dialect (`/v1/videos`). - **videos:openai** — Async video generation, OpenAI dialect (`/v1/videos`).\n"
           },
           "provider": {
             "type": [
@@ -16304,9 +17578,10 @@
               "openrouter",
               "defined",
               "per_request",
+              "per_second",
               null
             ],
-            "description": "Pricing method used to calculate cost fields.\n- **default** — No pricing configured; all cost fields are zero. - **simple** — Per-token pricing from `input_price_per_million` /\n  `output_price_per_million` on the model.\n- **openrouter** — Pricing fetched from OpenRouter at request time. - **defined** — Explicit pricing ranges from `pricing.range` in model\n  config.\n- **per_request** — Flat fee per call; full amount in `costInput`,\n  others zero.\n- **null** — Cost source not yet resolved; record is still in-flight\n  or pricing information was unavailable at recording time.\n"
+            "description": "Pricing method used to calculate cost fields.\n- **default** — No pricing configured; all cost fields are zero. - **simple** — Per-token pricing from `input_price_per_million` /\n  `output_price_per_million` on the model.\n- **openrouter** — Pricing fetched from OpenRouter at request time. - **defined** — Explicit pricing ranges from `pricing.range` in model\n  config.\n- **per_request** — Flat fee per call; full amount in `costInput`,\n  others zero.\n- **per_second** — Per-second video rate; the amount is the rate-card price times the clip length (and per-resolution or per-audio rate when one matches). A provider-reported cost replaces it. - **null** — Cost source not yet resolved; record is still in-flight\n  or pricing information was unavailable at recording time.\n"
           },
           "costMetadata": {
             "type": [
@@ -17311,6 +18586,16 @@
         "schema": {
           "type": "string",
           "example": "resp_01HXYZ..."
+        }
+      },
+      "VideoId": {
+        "in": "path",
+        "name": "id",
+        "required": true,
+        "description": "Plexus video job ID, prefixed `video_`.",
+        "schema": {
+          "type": "string",
+          "example": "video_0b6f2c1e-8d7a-4c3b-9f1e-2a5d6c7b8e9f"
         }
       },
       "CustomCheckerId": {

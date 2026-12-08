@@ -6,6 +6,8 @@ const ALIAS_TEST_API_TYPES: Record<NonNullable<Alias['type']>, string[] | null> 
   image: ['images'],
   decisions: ['decisions'],
   speech: ['speech'],
+  // A probe would start a paid async video job.
+  video: null,
   // The probe endpoint cannot test transcriptions: it needs an audio file upload.
   transcriptions: null,
 };

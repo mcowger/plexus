@@ -199,6 +199,8 @@ tags:
     description: OpenAI Audio speech and transcription compatible.
   - name: Inference — Images
     description: OpenAI Images generation and edit compatible.
+  - name: Inference — Videos
+    description: Async video generation jobs (OpenRouter and OpenAI-compatible dialects).
   - name: Inference — Models
     description: Model and catalog discovery.
   - name: Management — Antigravity Proxy
@@ -220,6 +222,7 @@ tags:
       | `openrouter` | Pricing fetched from OpenRouter at request time. |
       | `defined` | Explicit pricing ranges from `pricing.range` in model config. |
       | `per_request` | Flat fee per call; full amount in `costInput`, others zero. |
+      | `per_second` | Flat rate per second of generated video, optionally by resolution and audio; the provider-reported cost overrides it. |
   - name: Management — Debug
     description: In-memory debug capture targets and stored debug trace logs.
   - name: Management — Errors
@@ -385,6 +388,14 @@ paths:
     $ref: paths/v1_images_generations.yaml
   /v1/images/edits:
     $ref: paths/v1_images_edits.yaml
+  /v1/videos:
+    $ref: paths/v1_videos.yaml
+  /v1/videos/models:
+    $ref: paths/v1_videos_models.yaml
+  /v1/videos/{id}:
+    $ref: paths/v1_videos_{id}.yaml
+  /v1/videos/{id}/content:
+    $ref: paths/v1_videos_{id}_content.yaml
   /v1/models:
     $ref: paths/v1_models.yaml
   /v1/openrouter/models:
@@ -421,6 +432,8 @@ paths:
     $ref: paths/v0_management_config_background-exploration.yaml
   /v0/management/config/timeout:
     $ref: paths/v0_management_config_timeout.yaml
+  /v0/management/config/video:
+    $ref: paths/v0_management_config_video.yaml
   /v0/management/config/stall:
     $ref: paths/v0_management_config_stall.yaml
   /v0/management/config/cooldown:

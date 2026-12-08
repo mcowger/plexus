@@ -17,6 +17,7 @@ import {
   UnifiedTranscriptionRequest,
   UnifiedTranscriptionResponse,
 } from '../../types/unified';
+import type { UnifiedVideoRequest, VideoDispatchResult } from '../../types/video';
 import { DEADLINE_EXPIRED_PATTERNS, QUOTA_ERROR_PATTERNS } from '../../utils/constants';
 import { logger } from '../../utils/logger';
 import { sanitizeHeaders } from '../../utils/sanitize-headers';
@@ -1121,6 +1122,15 @@ export class Dispatcher {
     resolveTimeoutMs?: ResolveTimeoutMs
   ): Promise<UnifiedImageGenerationResponse> {
     return this.getMediaDispatcher().dispatchImageGenerations(request, signal, resolveTimeoutMs);
+  }
+
+  async dispatchVideoCreate(
+    request: UnifiedVideoRequest,
+    jobId: string,
+    signal?: AbortSignal,
+    resolveTimeoutMs?: ResolveTimeoutMs
+  ): Promise<VideoDispatchResult> {
+    return this.getMediaDispatcher().dispatchVideoCreate(request, jobId, signal, resolveTimeoutMs);
   }
 
   async dispatchDecisions(

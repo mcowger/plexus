@@ -2,6 +2,7 @@ import {
   AudioLines,
   BadgeQuestionMark,
   Disc,
+  Film,
   Gavel,
   Image as ImageIcon,
   ShieldCheck,
@@ -10,7 +11,7 @@ import {
 } from 'lucide-react';
 import React from 'react';
 
-import { formatApiTypeLabel, getApiBaseType } from '../../lib/apiFormats';
+import { formatApiTypeLabel, getApiBaseType, isVideoApiType } from '../../lib/apiFormats';
 import { API_LOGOS } from './constants';
 import { isDecisionsApiType } from './helpers';
 
@@ -29,6 +30,7 @@ export const ApiTypeIcon: React.FC<ApiTypeIconProps> = ({ apiType, size }) => {
   if (apiType === 'completions') return <Disc size={size} className="text-blue-500" />;
   if (apiType === 'raw') return <BadgeQuestionMark size={size} className="text-cyan-400" />;
   if (isDecisionsApiType(apiType)) return <Gavel size={size} className="text-sky-500" />;
+  if (isVideoApiType(apiType)) return <Film size={size} className="text-rose-500" />;
   if (apiType === 'oauth') return <ShieldCheck size={size} className="text-emerald-500" />;
 
   const logo = API_LOGOS[getApiBaseType(apiType)];

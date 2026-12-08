@@ -1,0 +1,78 @@
+type: object
+description: >
+  OpenAI video request in JSON (`videos:openai` dialect). Covers the OpenAI
+  Sora fields and the Wokey fields. Unknown keys are rejected.
+required:
+  - model
+  - prompt
+additionalProperties: false
+properties:
+  model:
+    type: string
+    description: 'Video model alias ID (`type: video`).'
+  prompt:
+    type: string
+    minLength: 1
+  seconds:
+    oneOf:
+      - type: string
+        pattern: '^[1-9]\d*$'
+      - type: integer
+        minimum: 1
+    description: Clip length in seconds (Sora). Sent upstream as a string.
+  duration_seconds:
+    type: integer
+    minimum: 1
+    description: Clip length in seconds (Wokey).
+  duration:
+    type: integer
+    minimum: 1
+    description: Clip length in seconds (Wokey alias of `duration_seconds`).
+  size:
+    type: string
+    pattern: '^[0-9]+x[0-9]+$'
+    description: Frame size `WIDTHxHEIGHT`. Derived from `video_resolution` or `resolution` and `ratio` when omitted.
+  ratio:
+    type: string
+    description: Aspect ratio such as `16:9` (Wokey).
+  video_resolution:
+    type: string
+    description: Resolution label such as `720p` (Wokey).
+  resolution:
+    type: string
+    description: Alias of `video_resolution`.
+  aspect_ratio:
+    type: string
+    minLength: 1
+    description: Aspect ratio such as `16:9`. Used with `resolution` to derive `size` (OpenAI dialect, Wokey fields).
+  generate_audio:
+    type: boolean
+    description: Whether to generate audio.
+  seed:
+    type: integer
+    description: Integer seed.
+  user:
+    type: string
+    description: End-user identifier.
+  mode:
+    type: string
+    enum:
+      - text_to_video
+      - image_to_video
+      - first_last_frames
+      - multimodal_reference
+    description: >
+      Wokey generation mode. Derived from the inputs when omitted: first and
+      last frame gives `first_last_frames`, first frame only gives
+      `image_to_video`, references give `multimodal_reference`, and no inputs
+      gives `text_to_video`.
+  input_reference:
+    type: object
+    description: First frame (Sora). Only `image_url` is accepted in JSON.
+    required:
+      - image_url
+    additionalProperties: false
+    properties:
+      image_url:
+        type: string
+        description: HTTP(S) URL or data URL.

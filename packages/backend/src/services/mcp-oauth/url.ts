@@ -1,28 +1,8 @@
 import type { FastifyRequest } from 'fastify';
 
-import { getConfig } from '../../config';
-
-function normalizeBaseUrl(value: string): string {
-  return value.replace(/\/+$/, '');
-}
+import { getRequestBaseUrl } from '../../utils/public-origin';
 
 const MCP_SERVER_NAME_PATTERN = /^[a-z0-9][a-z0-9-_]{1,62}$/;
-
-export function getRequestBaseUrl(req: FastifyRequest): string {
-  const configuredIssuer = getConfig().mcpOAuth?.issuer;
-  if (configuredIssuer) return normalizeBaseUrl(configuredIssuer);
-
-  const proto =
-    typeof req.headers['x-forwarded-proto'] === 'string'
-      ? req.headers['x-forwarded-proto'].split(',')[0]?.trim()
-      : undefined;
-  const host =
-    typeof req.headers['x-forwarded-host'] === 'string'
-      ? req.headers['x-forwarded-host'].split(',')[0]?.trim()
-      : req.headers.host;
-
-  return normalizeBaseUrl(`${proto || req.protocol || 'http'}://${host || 'localhost'}`);
-}
 
 export function getMcpServerNameFromRequest(req: FastifyRequest): string | null {
   const params = req.params;

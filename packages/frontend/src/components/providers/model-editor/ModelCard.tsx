@@ -72,6 +72,17 @@ export function ModelCard({
   getApiBaseUrlMap,
 }: Props) {
   const testKey = `${providerId}-${modelId}`;
+  const isVideoModel = modelConfig.type === 'video';
+  let testTitle = 'Test this model';
+  if (isNewProvider) testTitle = 'Save the provider first to probe models';
+  else if (isVideoModel) testTitle = 'Video models cannot be tested: a test starts a paid job';
+  let testIcon = <Play size={14} className="text-primary opacity-60" />;
+  if (testState?.loading)
+    testIcon = <Loader2 size={14} className="text-text-secondary animate-spin" />;
+  else if (testState?.showResult && testState.result === 'success')
+    testIcon = <CheckCircle size={14} className="text-success" />;
+  else if (testState?.showResult && testState.result === 'error')
+    testIcon = <XCircle size={14} className="text-danger" />;
 
   return (
     <div className="border-border-glass border-b py-1 last:border-b-0">
@@ -83,26 +94,18 @@ export function ModelCard({
         <span style={{ fontWeight: 600, fontSize: '12px', flex: 1 }}>{modelId}</span>
         <div
           onClick={(e) => {
-            if (isNewProvider) return;
+            if (isNewProvider || isVideoModel) return;
             e.stopPropagation();
             onTestModel(providerId, modelId, modelConfig.type);
           }}
           className={
-            isNewProvider
+            isNewProvider || isVideoModel
               ? 'flex cursor-not-allowed items-center opacity-40'
               : 'flex cursor-pointer items-center'
           }
-          title={isNewProvider ? 'Save the provider first to probe models' : 'Test this model'}
+          title={testTitle}
         >
-          {testState?.loading ? (
-            <Loader2 size={14} className="text-text-secondary animate-spin" />
-          ) : testState?.showResult && testState.result === 'success' ? (
-            <CheckCircle size={14} className="text-success" />
-          ) : testState?.showResult && testState.result === 'error' ? (
-            <XCircle size={14} className="text-danger" />
-          ) : (
-            <Play size={14} className="text-primary opacity-60" />
-          )}
+          {testIcon}
         </div>
         <CopyButton value={`direct/${providerId}/${modelId}`} size="sm" className="mr-1" />
         <Button

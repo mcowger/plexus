@@ -4,6 +4,7 @@ import { FastifyInstance } from 'fastify';
 import { Dispatcher } from '../../services/dispatch/dispatcher';
 import { UsageStorageService } from '../../services/observability/usage-storage';
 import { QuotaEnforcer } from '../../services/quota/quota-enforcer';
+import { VideoJobStorageService } from '../../services/videos/video-job-storage';
 import { createAuthHook } from '../../utils/auth';
 import { registerChatRoute } from './chat';
 import { registerCompletionsRoute } from './completions';
@@ -16,11 +17,13 @@ import { registerModelsRoute, registerMuseCodeModelsRoute } from './models';
 import { registerResponsesRoute } from './responses';
 import { registerSpeechRoute } from './speech';
 import { registerTranscriptionsRoute } from './transcriptions';
+import { registerVideosRoute } from './videos';
 
 export async function registerInferenceRoutes(
   fastify: FastifyInstance,
   dispatcher: Dispatcher,
   usageStorage: UsageStorageService,
+  videoJobs: VideoJobStorageService,
   quotaEnforcer?: QuotaEnforcer
 ) {
   // Public Routes (Excluded from Auth)
@@ -45,5 +48,6 @@ export async function registerInferenceRoutes(
     await registerTranscriptionsRoute(protectedRoutes, dispatcher, usageStorage);
     await registerSpeechRoute(protectedRoutes, dispatcher, usageStorage);
     await registerImagesRoute(protectedRoutes, dispatcher, usageStorage);
+    await registerVideosRoute(protectedRoutes, dispatcher, usageStorage, videoJobs, quotaEnforcer);
   });
 }

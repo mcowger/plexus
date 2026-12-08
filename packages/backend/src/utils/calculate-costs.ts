@@ -1,5 +1,7 @@
+import type { Pricing } from '../config';
 import { PricingManager } from '../services/observability/pricing-manager';
 import { UsageRecord } from '../types/usage';
+import type { VideoCostUnits } from '../types/video';
 
 export interface CostAttribution {
   upstreamModel?: string;
@@ -11,7 +13,8 @@ export function calculateCosts(
   usageRecord: Partial<UsageRecord>,
   pricing: any,
   providerDiscount?: number,
-  attribution?: CostAttribution
+  attribution?: CostAttribution,
+  videoUnits?: VideoCostUnits
 ) {
   const inputTokens = usageRecord.tokensInput || 0;
   const outputTokens = usageRecord.tokensOutput || 0;
@@ -155,6 +158,25 @@ export function calculateCosts(
 
     usageRecord.costSource = 'per_request';
     usageRecord.costMetadata = JSON.stringify({ amount: pricing.amount, ...attributionKeys });
+  } else if (pricing.source === 'per_second') {
+    // Per-second generation fee (video). Like per_request, the flat charge lands in
+    // the input bucket; costTotal stays the sum of all four buckets.
+    const seconds = videoUnits?.seconds ?? 0;
+    const rate = findPerSecondRate(pricing, videoUnits);
+    const effectiveDiscount = pricing.discount ?? providerDiscount;
+    inputCost = seconds * rate;
+    if (effectiveDiscount) inputCost *= 1 - effectiveDiscount;
+    calculated = true;
+
+    usageRecord.costSource = 'per_second';
+    usageRecord.costMetadata = JSON.stringify({
+      seconds,
+      rate,
+      resolution: videoUnits?.resolution,
+      has_audio: videoUnits?.hasAudio ?? false,
+      discount: effectiveDiscount,
+      ...attributionKeys,
+    });
   }
 
   if (calculated) {
@@ -166,4 +188,24 @@ export function calculateCosts(
       (inputCost + outputCost + cachedCost + cacheWriteCost).toFixed(8)
     );
   }
+}
+
+type PerSecondPricing = Extract<Pricing, { source: 'per_second' }>;
+
+/**
+ * The matching `rates` entry with the most constraints (`resolution`, `audio`) wins; ties go
+ * to the first listed. Unconstrained entries therefore never shadow specific ones. Falls back
+ * to the flat `amount` when nothing matches.
+ */
+function findPerSecondRate(pricing: PerSecondPricing, units: VideoCostUnits | undefined): number {
+  const resolution = units?.resolution?.toLowerCase();
+  const hasAudio = units?.hasAudio ?? false;
+  let best: { amount: number; constraints: number } | undefined;
+  for (const r of pricing.rates ?? []) {
+    if (r.resolution !== undefined && r.resolution.toLowerCase() !== resolution) continue;
+    if (r.audio !== undefined && r.audio !== hasAudio) continue;
+    const constraints = (r.resolution === undefined ? 0 : 1) + (r.audio === undefined ? 0 : 1);
+    if (!best || constraints > best.constraints) best = { amount: r.amount, constraints };
+  }
+  return best ? best.amount : pricing.amount;
 }

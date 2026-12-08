@@ -8,6 +8,7 @@ export * from './relations';
 export * from './quota-snapshots';
 export * from './responses';
 export * from './mcp';
+export * from './video-jobs';
 export * from './quota-state';
 // Config tables
 export * from './providers';

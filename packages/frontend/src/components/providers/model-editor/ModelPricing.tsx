@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react';
+import { Plus, Trash2, X } from 'lucide-react';
 
 import { Button } from '../../ui/Button';
 import { OpenRouterSlugInput } from '../../ui/OpenRouterSlugInput';
@@ -11,8 +11,30 @@ interface Props {
   updateModelConfig: (modelId: string, updates: any) => void;
 }
 
+const audioOptionValue = (audio: boolean | undefined) => {
+  if (audio === undefined) return 'any';
+  if (audio) return 'yes';
+  return 'no';
+};
+
+const audioFromOption = (value: string) => {
+  if (value === 'any') return undefined;
+  return value === 'yes';
+};
+
+interface PerSecondRate {
+  resolution?: string;
+  audio?: boolean;
+  amount: number;
+}
+
 export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props) {
   const mCfg = modelConfig;
+  const rates: PerSecondRate[] = mCfg.pricing?.rates ?? [];
+  const setRates = (next: PerSecondRate[]) =>
+    updateModelConfig(modelId, { pricing: { ...mCfg.pricing, rates: next } });
+  const updateRate = (index: number, patch: Partial<PerSecondRate>) =>
+    setRates(rates.map((rate, i) => (i === index ? { ...rate, ...patch } : rate)));
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -52,6 +74,12 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
                 source: 'per_request',
                 amount: mCfg.pricing?.amount || 0,
               };
+            else if (newSource === 'per_second')
+              newPricing = {
+                source: 'per_second',
+                amount: mCfg.pricing?.source === 'per_second' ? mCfg.pricing.amount || 0 : 0,
+                rates: mCfg.pricing?.rates || [],
+              };
             updateModelConfig(modelId, { pricing: newPricing });
           }}
         >
@@ -59,6 +87,7 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
           <option value="openrouter">OpenRouter</option>
           <option value="defined">Ranges (Complex)</option>
           <option value="per_request">Per Request (Flat Fee)</option>
+          <option value="per_second">Per Second (Video)</option>
         </select>
       </div>
 
@@ -288,6 +317,97 @@ export function ModelPricing({ modelId, modelConfig, updateModelConfig }: Props)
           </div>
           <span className="font-body text-text-muted text-[11px] italic">
             Flat fee per API call, regardless of token count.
+          </span>
+        </div>
+      )}
+
+      {mCfg.pricing?.source === 'per_second' && (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-0.5">
+            <label className="font-body text-text-secondary text-[11px] font-medium">
+              Cost Per Second ($)
+            </label>
+            <input
+              className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-full rounded-sm border px-2 py-1 text-[12px] leading-none outline-none"
+              type="number"
+              step="0.000001"
+              min="0"
+              value={mCfg.pricing.amount || 0}
+              onChange={(e) =>
+                updateModelConfig(modelId, {
+                  pricing: {
+                    ...mCfg.pricing,
+                    amount: parseFloat(e.target.value) || 0,
+                  },
+                })
+              }
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="font-body text-text-secondary text-[11px] font-medium">
+              Rate Overrides
+            </span>
+            {(mCfg.pricing.rates ?? []).map((rate: PerSecondRate, index: number) => (
+              <div key={index} className="flex items-center gap-1.5">
+                <input
+                  aria-label="Resolution"
+                  placeholder="Any resolution"
+                  className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-32 rounded-sm border px-2 py-1 text-[12px] leading-none outline-none"
+                  value={rate.resolution ?? ''}
+                  onChange={(e) =>
+                    updateRate(index, {
+                      resolution: e.target.value || undefined,
+                    })
+                  }
+                />
+                <select
+                  aria-label="Audio"
+                  className={FIELD_CLS}
+                  value={audioOptionValue(rate.audio)}
+                  onChange={(e) =>
+                    updateRate(index, {
+                      audio: audioFromOption(e.target.value),
+                    })
+                  }
+                >
+                  <option value="any">Any audio</option>
+                  <option value="yes">With audio</option>
+                  <option value="no">Without audio</option>
+                </select>
+                <input
+                  aria-label="Rate amount"
+                  type="number"
+                  step="0.000001"
+                  min="0"
+                  className="font-body text-text bg-bg-glass border-border-glass focus:border-primary w-28 rounded-sm border px-2 py-1 text-[12px] leading-none outline-none"
+                  value={rate.amount}
+                  onChange={(e) =>
+                    updateRate(index, {
+                      amount: parseFloat(e.target.value) || 0,
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  aria-label="Remove rate"
+                  className="text-text-muted hover:text-danger"
+                  onClick={() => setRates(rates.filter((_, i) => i !== index))}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="font-body text-primary flex w-fit items-center gap-1 text-[11px]"
+              onClick={() => setRates([...rates, { amount: mCfg.pricing?.amount || 0 }])}
+            >
+              <Plus size={12} /> Add rate
+            </button>
+          </div>
+          <span className="font-body text-text-muted text-[11px] italic">
+            Per-second price in USD. Rate overrides apply to requests matching their resolution and
+            audio.
           </span>
         </div>
       )}

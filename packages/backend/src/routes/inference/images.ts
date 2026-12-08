@@ -18,6 +18,12 @@ import { getClientIp } from '../../utils/ip';
 import { logger } from '../../utils/logger';
 import { sanitizeHeaders } from '../../utils/sanitize-headers';
 import { wireEarlyDisconnectDetection, wireUpstreamTimeout } from '../../utils/timeout';
+import {
+  hasAttachedMultipartFields,
+  isMultipartFileEntry,
+  isMultipartValueEntry,
+  readMultipartFileBuffer,
+} from './_multipart';
 
 /**
  * Normalised view of a multipart image-edit upload, shared by both ingress
@@ -32,51 +38,6 @@ type MultipartEditUpload = {
   maskMimeType?: string;
   formFields: Record<string, any>;
 };
-
-/** Repeated field names arrive as arrays (`MultipartFields`); the first entry wins. */
-function firstMultipartEntry(raw: any): any {
-  return Array.isArray(raw) ? raw[0] : raw;
-}
-
-/** `MultipartFile`: `{ type: 'file', fieldname, filename, mimetype, file, _buf, toBuffer() }`. */
-function isMultipartFileEntry(entry: any): boolean {
-  return (
-    !!entry &&
-    typeof entry === 'object' &&
-    (entry.type === 'file' || typeof entry.toBuffer === 'function')
-  );
-}
-
-/** `MultipartValue`: `{ type: 'field', fieldname, value, ... }`. */
-function isMultipartValueEntry(entry: any): boolean {
-  return !!entry && typeof entry === 'object' && (entry.type === 'field' || 'value' in entry);
-}
-
-/**
- * `@fastify/multipart` is registered with `attachFieldsToBody: true`, so its
- * preValidation hook drains the request and hangs the parsed parts off
- * `request.body` (a `MultipartFields` record) before the route handler runs.
- * Detect that shape so the handler reads the upload from the body instead of an
- * already-exhausted `request.parts()` iterator.
- */
-function hasAttachedMultipartFields(body: any): boolean {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
-  return Object.values(body).some((raw) => {
-    const entry = firstMultipartEntry(raw);
-    return isMultipartFileEntry(entry) || isMultipartValueEntry(entry);
-  });
-}
-
-/**
- * `MultipartFile.toBuffer()` caches into `_buf`; the attach hook already awaited
- * it, so this resolves from cache rather than re-reading the `file` stream.
- */
-async function readMultipartFileBuffer(entry: any): Promise<Buffer | undefined> {
-  if (!entry) return undefined;
-  if (typeof entry.toBuffer === 'function') return await entry.toBuffer();
-  if (Buffer.isBuffer(entry._buf)) return entry._buf;
-  return undefined;
-}
 
 /**
  * Collapse either multipart ingress shape into a single record so the edits

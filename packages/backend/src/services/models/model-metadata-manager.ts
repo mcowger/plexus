@@ -83,6 +83,15 @@ export interface NormalizedModelMetadata {
     context_length?: number;
     max_completion_tokens?: number;
   };
+  /** Video generation capabilities (OpenRouter `/videos/models` catalog). */
+  video?: {
+    supported_durations?: number[];
+    supported_resolutions?: string[];
+    supported_aspect_ratios?: string[];
+    supported_sizes?: string[];
+    supported_frame_images?: string[];
+    generate_audio?: boolean | null;
+  };
 }
 
 export interface ResolvedModelMetadata {
@@ -141,6 +150,10 @@ interface OpenRouterRawModel {
     context_length?: number;
     max_completion_tokens?: number;
   };
+  supported_durations?: number[];
+  supported_resolutions?: string[];
+  supported_aspect_ratios?: string[];
+  supported_sizes?: string[];
   supported_frame_images?: string[];
   generate_audio?: boolean | null;
 }
@@ -288,6 +301,16 @@ function normalizeOpenRouterModel(
       raw.top_provider?.context_length,
       raw.top_provider?.max_completion_tokens
     ),
+    ...(kind === 'videos' && {
+      video: {
+        supported_durations: raw.supported_durations,
+        supported_resolutions: raw.supported_resolutions,
+        supported_aspect_ratios: raw.supported_aspect_ratios,
+        supported_sizes: raw.supported_sizes,
+        supported_frame_images: raw.supported_frame_images,
+        generate_audio: raw.generate_audio,
+      },
+    }),
   };
 }
 
@@ -888,6 +911,7 @@ export function mergeOverrides(
       supported_parameters: [...base.supported_parameters],
     }),
     ...(base?.top_provider !== undefined && { top_provider: { ...base.top_provider } }),
+    ...(base?.video !== undefined && { video: { ...base.video } }),
   };
 
   if (overrides.name !== undefined) merged.name = overrides.name;

@@ -9,6 +9,7 @@ import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { DebugManager } from '../../../services/observability/debug-manager';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { SelectorFactory } from '../../../services/routing/selectors/factory';
+import { VideoJobStorageService } from '../../../services/videos/video-job-storage';
 import { registerInferenceRoutes } from '../index';
 
 // Helper to create multipart form-data payload using form-data package
@@ -147,7 +148,12 @@ describe('Transcriptions Endpoint', () => {
     DebugManager.getInstance().setStorage(mockUsageStorage);
     SelectorFactory.setUsageStorage(mockUsageStorage);
 
-    await registerInferenceRoutes(fastify, mockDispatcher, mockUsageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      mockDispatcher,
+      mockUsageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 
@@ -365,7 +371,9 @@ describe('Transcriptions Endpoint', () => {
   });
 
   it('should reject request without file', async () => {
-    const { boundary, payload } = createMultipartPayload({ model: 'transcription-model' });
+    const { boundary, payload } = createMultipartPayload({
+      model: 'transcription-model',
+    });
 
     const response = await fastify.inject({
       method: 'POST',

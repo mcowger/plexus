@@ -20,6 +20,7 @@ export const modelTypeEnum = pgEnum('model_type', [
   'image',
   'responses',
   'decisions',
+  'video',
 ]);
 
 export const providerModels = pgTable(
@@ -31,7 +32,7 @@ export const providerModels = pgTable(
       .references(() => providers.id, { onDelete: 'cascade' }),
     modelName: text('model_name').notNull(),
     pricingConfig: jsonb('pricing_config'),
-    modelType: modelTypeEnum('model_type'),
+    modelType: modelTypeEnum('model_type'), // 'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image' | 'responses' | 'decisions' | 'video'
     accessVia: jsonb('access_via'), // string[]
     extraBody: jsonb('extra_body'), // Record<string, any>
     adapter: jsonb('adapter'), // string[] — model-level adapter names

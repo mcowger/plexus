@@ -9,6 +9,7 @@ export * from './sqlite/quota-snapshots';
 export * from './sqlite/responses';
 export * from './sqlite/mcp';
 export * from './sqlite/quota-state';
+export * from './sqlite/video-jobs';
 export {
   requestUsageRelations,
   debugLogsRelations,
@@ -33,6 +34,7 @@ export {
   mcpDebugLogs as pgMcpDebugLogs,
 } from './postgres/mcp';
 export { quotaState as pgQuotaState } from './postgres/quota-state';
+export { videoJobs as pgVideoJobs } from './postgres/video-jobs';
 
 // Config tables (SQLite default exports)
 export * from './sqlite/providers';

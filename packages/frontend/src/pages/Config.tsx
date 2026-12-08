@@ -34,6 +34,7 @@ import type {
   StallConfig,
   TimeoutConfig,
 } from '../components/config/types';
+import { VideoSettings } from '../components/config/VideoSettings';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useToast } from '../contexts/ToastContext';
@@ -944,6 +945,8 @@ export const Config = () => {
             onDefaultChange={setTimeoutDefaultInput}
             onSave={handleSaveTimeout}
           />
+
+          <VideoSettings />
 
           <StallDetectionSettings
             loaded={stallLoaded}

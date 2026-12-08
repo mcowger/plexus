@@ -56,6 +56,8 @@ properties:
       - transcriptions
       - speech
       - images
+      - videos:openrouter
+      - videos:openai
       - oauth
     description: >
       API format received from the client.
@@ -69,6 +71,8 @@ properties:
       - **speech** — OpenAI Audio Speech (`/v1/audio/speech`).
       - **images** — OpenAI Images (`/v1/images/*`).
       - **oauth** — OAuth-authenticated provider session.
+      - **videos:openrouter** — Async video generation, OpenRouter dialect (`/v1/videos`).
+      - **videos:openai** — Async video generation, OpenAI dialect (`/v1/videos`).
   provider:
     type:
       - string
@@ -215,6 +219,7 @@ properties:
       - openrouter
       - defined
       - per_request
+      - per_second
       - null
     description: >
       Pricing method used to calculate cost fields.
@@ -227,6 +232,7 @@ properties:
         config.
       - **per_request** — Flat fee per call; full amount in `costInput`,
         others zero.
+      - **per_second** — Per-second video rate; the amount is the rate-card price times the clip length (and per-resolution or per-audio rate when one matches). A provider-reported cost replaces it.
       - **null** — Cost source not yet resolved; record is still in-flight
         or pricing information was unavailable at recording time.
   costMetadata:

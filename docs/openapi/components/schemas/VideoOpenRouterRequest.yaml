@@ -1,0 +1,121 @@
+type: object
+description: >
+  OpenRouter video request (`videos:openrouter` dialect). Unknown keys are
+  rejected. `callback_url`, `task`, `previous_job_id`, `upscale_factor`,
+  `creativity`, and `provider.sort` return 400.
+required:
+  - model
+  - prompt
+additionalProperties: false
+properties:
+  model:
+    type: string
+    description: 'Video model alias ID (`type: video`).'
+  prompt:
+    type: string
+    minLength: 1
+  duration:
+    type: integer
+    minimum: 1
+    description: Clip length in seconds.
+  resolution:
+    type: string
+    description: Resolution label such as `720p`. Matched against `per_second` rates.
+  aspect_ratio:
+    type: string
+    description: Aspect ratio such as `16:9`.
+  size:
+    type: string
+    description: Explicit frame size `WIDTHxHEIGHT`.
+  frame_images:
+    type: array
+    description: Start and end frames.
+    items:
+      type: object
+      required:
+        - type
+        - image_url
+        - frame_type
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          const: image_url
+        image_url:
+          type: object
+          required:
+            - url
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+              description: HTTP(S) URL or data URL. Plexus fetches HTTP(S) URLs and uploads them as base64 for OpenRouter.
+        frame_type:
+          type: string
+          enum:
+            - first_frame
+            - last_frame
+  input_references:
+    type: array
+    description: Reference media. Image bytes are sent to OpenRouter as base64 data URLs. Video and audio uploads return 400.
+    items:
+      type: object
+      required:
+        - type
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum:
+            - image_url
+            - video_url
+        image_url:
+          type: object
+          required:
+            - url
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+        video_url:
+          type: object
+          required:
+            - url
+          additionalProperties: false
+          properties:
+            url:
+              type: string
+  generate_audio:
+    type: boolean
+    description: Ask the model to generate a soundtrack when it supports one.
+  seed:
+    type: integer
+  provider:
+    type: object
+    description: Provider routing preferences.
+    additionalProperties: false
+    properties:
+      only:
+        type: array
+        items:
+          type: string
+      ignore:
+        type: array
+        items:
+          type: string
+      order:
+        type: array
+        items:
+          type: string
+      options:
+        type: object
+        additionalProperties: true
+        description: Provider-specific options keyed by provider slug.
+  user:
+    type: string
+  session_id:
+    type: string
+  trace:
+    type: object
+    additionalProperties: true
+    description: Accepted for compatibility. Not forwarded upstream.

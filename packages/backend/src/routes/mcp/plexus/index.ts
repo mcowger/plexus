@@ -3,8 +3,8 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { ConfigService } from '../../../services/configuration/config-service';
-import { getRequestBaseUrl } from '../../../services/mcp-oauth/url';
 import { McpUsageStorageService } from '../../../services/mcp-proxy/mcp-usage-storage';
+import { getRequestBaseUrl } from '../../../utils/public-origin';
 import {
   acceptBearerAdminKey,
   authenticate,

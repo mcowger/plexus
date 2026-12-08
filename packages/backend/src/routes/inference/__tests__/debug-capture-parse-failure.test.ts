@@ -8,6 +8,7 @@ import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { DebugManager } from '../../../services/observability/debug-manager';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { SelectorFactory } from '../../../services/routing/selectors/factory';
+import { VideoJobStorageService } from '../../../services/videos/video-job-storage';
 import {
   AnthropicTransformer,
   GeminiTransformer,
@@ -24,19 +25,29 @@ const CASES = [
     name: 'responses',
     transformer: ResponsesTransformer,
     url: '/v1/responses',
-    payload: { model: 'test-model', input: [{ type: 'message', role: 'user', content: [null] }] },
+    payload: {
+      model: 'test-model',
+      input: [{ type: 'message', role: 'user', content: [null] }],
+    },
   },
   {
     name: 'chat',
     transformer: OpenAITransformer,
     url: '/v1/chat/completions',
-    payload: { model: 'test-model', messages: [{ role: 'user', content: 'hi' }] },
+    payload: {
+      model: 'test-model',
+      messages: [{ role: 'user', content: 'hi' }],
+    },
   },
   {
     name: 'messages',
     transformer: AnthropicTransformer,
     url: '/v1/messages',
-    payload: { model: 'test-model', max_tokens: 10, messages: [{ role: 'user', content: 'hi' }] },
+    payload: {
+      model: 'test-model',
+      max_tokens: 10,
+      messages: [{ role: 'user', content: 'hi' }],
+    },
   },
   {
     name: 'completions',
@@ -87,7 +98,12 @@ describe('Debug capture when request parsing fails', () => {
     SelectorFactory.setUsageStorage(usageStorage);
 
     fastify = Fastify();
-    await registerInferenceRoutes(fastify, {} as Dispatcher, usageStorage);
+    await registerInferenceRoutes(
+      fastify,
+      {} as Dispatcher,
+      usageStorage,
+      new VideoJobStorageService()
+    );
     await fastify.ready();
   });
 
@@ -104,7 +120,10 @@ describe('Debug capture when request parsing fails', () => {
     const response = await fastify.inject({
       method: 'POST',
       url,
-      headers: { authorization: 'Bearer sk-valid-key', 'content-type': 'application/json' },
+      headers: {
+        authorization: 'Bearer sk-valid-key',
+        'content-type': 'application/json',
+      },
       payload,
     });
 

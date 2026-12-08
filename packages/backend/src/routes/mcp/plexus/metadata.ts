@@ -143,7 +143,7 @@ export function getToolDescription(toolName: string) {
     case 'plexus_mcp_gateway':
       return 'Inspect and manage Plexus upstream MCP gateway configuration. Operations: servers_list, list, get, put, create, update, delete, status, start, stop, restart, logs, tools. update merges nested objects and a null field clears it; array fields replace. With category "set", operations list, get, put, create, delete, and tools manage MCP server sets: a set re-exports the tools, prompts, and resources of its member servers as one MCP server at /mcp/<setName>. Set body is { enabled, description?, members: [{ server, prefix?, tools? }] }; tools is an allowlist of upstream tool names and applies to tools only.';
     case 'plexus_settings':
-      return 'Inspect Plexus settings by category. Operations: get. Valid category values: all (or omitted), failover, cooldown, timeout, stall, trusted_proxies, vision_fallthrough, background_exploration, exploration (or exploration_rate).';
+      return 'Inspect Plexus settings by category. Operations: get. Valid category values: all (or omitted), failover, cooldown, timeout, video, stall, trusted_proxies, vision_fallthrough, background_exploration, exploration (or exploration_rate).';
     case 'plexus_system_logs':
       return 'Inspect recent Plexus system logs and control runtime log verbosity. Operations: recent, level, set_level (body: { level } or query: { level }), reset_level.';
     case 'plexus_operations':
