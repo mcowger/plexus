@@ -23,10 +23,14 @@ const COMPRESSIBLE_EXTENSIONS: Record<string, true> = {
 
 const MIN_COMPRESS_BYTES = 1024;
 
-// Latest compressed variants per asset, keyed by cacheKey and validated by
-// content hash, so a dev-mode rebuild (same path, new bytes) never serves
-// a stale variant.
-const compressedCache = new Map<string, { hash: string; br?: Buffer; gzip?: Buffer }>();
+// Latest hash and compressed variants per asset, keyed by cacheKey and
+// validated by fingerprint (size + mtime on disk, size for embedded blobs),
+// so a dev-mode rebuild (same path, new bytes) never serves a stale variant
+// and an unchanged asset never rehashes — including on 304 revalidations.
+const compressedCache = new Map<
+  string,
+  { hash: string; fingerprint?: string; br?: Buffer; gzip?: Buffer }
+>();
 
 /** Pick br over gzip from Accept-Encoding, honoring q=0 and `*`. */
 export function negotiateEncoding(header: string | string[] | undefined): ContentEncoding | null {
@@ -58,6 +62,20 @@ function etagMatches(header: string | string[] | undefined, etag: string): boole
     .some((candidate) => candidate === '*' || candidate === etag);
 }
 
+function hashFor(cacheKey: string, raw: Buffer, fingerprint: string | undefined): string {
+  const entry = compressedCache.get(cacheKey);
+  if (fingerprint !== undefined && entry?.fingerprint === fingerprint) {
+    return entry.hash;
+  }
+  const hash = createHash('sha256').update(raw).digest('hex');
+  if (entry && entry.hash === hash) {
+    entry.fingerprint = fingerprint;
+  } else {
+    compressedCache.set(cacheKey, { hash, fingerprint });
+  }
+  return hash;
+}
+
 async function compressedVariant(
   cacheKey: string,
   hash: string,
@@ -66,7 +84,7 @@ async function compressedVariant(
 ): Promise<Buffer> {
   let entry = compressedCache.get(cacheKey);
   if (!entry || entry.hash !== hash) {
-    entry = { hash };
+    entry = { hash, fingerprint: entry?.fingerprint };
     compressedCache.set(cacheKey, entry);
   }
   entry[encoding] ??=
@@ -84,6 +102,12 @@ export interface ServeAssetOptions {
   mimeType: string;
   /** `no-cache` assets carry an ETag and revalidate; `no-store` never caches. */
   cacheControl: 'no-store' | 'no-cache';
+  /**
+   * Identifies the current bytes without hashing them (e.g. `size:mtime`
+   * from `Bun.file`, or the blob size for embedded assets). When it matches
+   * the cached entry, the memoized hash is reused instead of rehashing.
+   */
+  fingerprint?: string;
 }
 
 /**
@@ -97,7 +121,7 @@ export async function serveAssetBytes(
   reply: FastifyReply,
   body: Buffer,
   ext: string,
-  { cacheKey, mimeType, cacheControl }: ServeAssetOptions
+  { cacheKey, mimeType, cacheControl, fingerprint }: ServeAssetOptions
 ) {
   const compressible = COMPRESSIBLE_EXTENSIONS[ext] === true && body.length >= MIN_COMPRESS_BYTES;
   if (compressible) reply.header('Vary', 'Accept-Encoding');
@@ -108,7 +132,7 @@ export async function serveAssetBytes(
   let encoding: ContentEncoding | null = null;
 
   if (cacheControl === 'no-cache') {
-    const hash = createHash('sha256').update(body).digest('hex');
+    const hash = hashFor(cacheKey, body, fingerprint);
     encoding = compressible ? negotiateEncoding(request.headers['accept-encoding']) : null;
     etag = `"${encoding ? `${hash}-${encoding}` : hash}"`;
     reply.header('ETag', etag);
@@ -121,7 +145,7 @@ export async function serveAssetBytes(
   } else {
     encoding = compressible ? negotiateEncoding(request.headers['accept-encoding']) : null;
     if (encoding) {
-      const hash = createHash('sha256').update(body).digest('hex');
+      const hash = hashFor(cacheKey, body, fingerprint);
       payload = await compressedVariant(cacheKey, hash, body, encoding);
     }
   }

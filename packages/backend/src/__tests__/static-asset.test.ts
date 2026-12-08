@@ -23,6 +23,15 @@ function buildApp() {
       cacheControl: 'no-store',
     })
   );
+  app.get('/asset-fp.js', async (request, reply) => {
+    const marker = (request.headers['x-marker'] as string | undefined) ?? 'a';
+    return serveAssetBytes(request, reply, Buffer.from(marker.repeat(4096)), '.js', {
+      cacheKey: 'test-asset-fp',
+      mimeType: 'application/javascript',
+      cacheControl: 'no-cache',
+      fingerprint: request.headers['x-fp'] as string | undefined,
+    });
+  });
   return app;
 }
 
@@ -98,5 +107,31 @@ describe('serveAssetBytes', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['etag']).toBeUndefined();
+  });
+  it('memoizes the hash by fingerprint and rehashes when it changes', async () => {
+    const app = buildApp();
+    const first = await app.inject({
+      url: '/asset-fp.js',
+      headers: { 'x-fp': 'v1', 'x-marker': 'a' },
+    });
+    expect(first.statusCode).toBe(200);
+    const etag = first.headers['etag'] as string;
+
+    // Same fingerprint: the memoized hash is reused, so the old ETag still
+    // revalidates even though the supplied bytes differ.
+    const memoized = await app.inject({
+      url: '/asset-fp.js',
+      headers: { 'x-fp': 'v1', 'x-marker': 'b', 'if-none-match': etag },
+    });
+    expect(memoized.statusCode).toBe(304);
+
+    // New fingerprint: bytes are rehashed and served fresh.
+    const changed = await app.inject({
+      url: '/asset-fp.js',
+      headers: { 'x-fp': 'v2', 'x-marker': 'b' },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.headers['etag']).not.toBe(etag);
+    expect(changed.rawPayload.equals(Buffer.from('b'.repeat(4096)))).toBe(true);
   });
 });

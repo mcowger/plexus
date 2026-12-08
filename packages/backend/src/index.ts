@@ -443,13 +443,15 @@ const serveAsset = async (
   ext: string
 ) => {
   const mimeType = mimeTypes[ext] ?? 'application/octet-stream';
-  const body = Buffer.from(await Bun.file(filePath).arrayBuffer());
+  const file = Bun.file(filePath);
+  const body = Buffer.from(await file.arrayBuffer());
   return serveAssetBytes(request, reply, body, ext, {
     cacheKey: filePath,
     mimeType,
     // index.html must never be cached, so a new deploy is seen immediately;
     // versioned-by-hash assets revalidate with an ETag instead.
     cacheControl: ext === '.html' ? 'no-store' : 'no-cache',
+    fingerprint: `${file.size}:${file.lastModified ?? 0}`,
   });
 };
 
@@ -474,6 +476,7 @@ fastify.get('/ui/:filename', async (request, reply) => {
       cacheKey: filename,
       mimeType: mimeTypes[ext] ?? 'application/octet-stream',
       cacheControl: 'no-cache',
+      fingerprint: `embedded:${embedded.size}`,
     });
   }
   // Dev mode: serve from the dist directory on disk
