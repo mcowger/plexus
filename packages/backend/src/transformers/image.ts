@@ -37,7 +37,7 @@ const IMAGE_OUTPUT_FORMATS = new Set(['png', 'jpeg', 'webp', 'svg']);
 const IMAGE_BACKGROUNDS = new Set(['auto', 'transparent', 'opaque']);
 const MAX_IMAGE_REFERENCES = 16;
 export { MAX_IMAGE_REFERENCES };
-const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_REMOTE_IMAGE_BYTES = 20 * 1024 * 1024;
 const REMOTE_IMAGE_TIMEOUT_MS = 15_000;
 const PIXEL_SIZE_PATTERN = /^\d+x\d+$/;
 export const TIER_SIZE_PATTERN = /^(?:512|1K|2K|4K)$/;
@@ -92,7 +92,7 @@ export function parseImageDataUrl(url: string): { mimeType: string; data: Buffer
   return { mimeType: match[1]!, data };
 }
 
-function isUnsafeRemoteImageHost(hostname: string): boolean {
+export function isUnsafeRemoteImageHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.local') || host === '::1') return true;
   if (host.startsWith('10.') || host.startsWith('192.168.') || host.startsWith('127.')) return true;
@@ -482,7 +482,11 @@ async function buildOpenAIReferenceRequest(
   appendFormValue(formData, 'prompt', request.prompt);
   appendFormValue(formData, 'n', request.n);
   appendFormValue(formData, 'size', resolveOpenAISize(request));
-  appendFormValue(formData, 'response_format', request.response_format);
+  appendFormValue(
+    formData,
+    'response_format',
+    request.response_format === 'url' ? 'url' : undefined
+  );
   appendFormValue(formData, 'quality', request.quality === 'auto' ? undefined : request.quality);
   appendFormValue(formData, 'user', request.user);
   appendFormValue(formData, 'output_format', request.output_format);
@@ -609,7 +613,11 @@ function buildOpenAIGenerationRequest(request: UnifiedImageGenerationRequest): R
   const size = resolveOpenAISize(request);
   if (size !== undefined) payload.size = size;
   if (request.n !== undefined) payload.n = request.n;
-  if (request.response_format !== undefined) payload.response_format = request.response_format;
+  // b64_json is a Plexus boundary concern, not a wire field: gpt-image targets
+  // reject response_format entirely (and always return b64), while others
+  // default to url — the dispatcher inlines those URLs when the client asked
+  // for b64_json. Forwarding an explicit 'url' preserves that request.
+  if (request.response_format === 'url') payload.response_format = 'url';
   if (request.quality !== undefined && request.quality !== 'auto')
     payload.quality = request.quality;
   if (request.style !== undefined) payload.style = request.style;

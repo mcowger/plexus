@@ -1,4 +1,5 @@
 import { getConfig, getProviderTypes } from '../../config';
+import { isUnsafeRemoteImageHost, MAX_REMOTE_IMAGE_BYTES } from '../../transformers/image';
 import {
   OPENROUTER_DECISIONS_API_TYPE,
   parseDecisionsUpstreamResponse,
@@ -363,6 +364,73 @@ function mergeImagePayload(payload: any, extraBody: Record<string, any> | undefi
     payload.set(key, typeof value === 'string' ? value : JSON.stringify(value));
   }
   return payload;
+}
+
+/**
+ * Upstream image URLs are not always browser-loadable: aggregators such as
+ * MartLLM return same-origin artifact URLs that require the provider's
+ * Authorization header, which an <img> tag cannot send (401 → broken image).
+ * When the client asked for b64_json, download those URLs server-side and
+ * inline them. Provider auth headers are forwarded only to the provider's
+ * own origin; foreign (signed) URLs are fetched anonymously. Any failure
+ * leaves the URL untouched rather than failing a generation that already
+ * succeeded upstream.
+ */
+async function inlineImageUrlsAsBase64(
+  response: UnifiedImageGenerationResponse,
+  request: UnifiedImageGenerationRequest,
+  headers: Record<string, string>,
+  baseUrl: string,
+  signal?: AbortSignal
+): Promise<void> {
+  if (request.response_format !== 'b64_json') return;
+  let providerOrigin: string;
+  try {
+    providerOrigin = new URL(baseUrl).origin;
+  } catch {
+    return;
+  }
+  for (const item of response.data) {
+    if (item.b64_json || !item.url) continue;
+    let url: URL;
+    try {
+      url = new URL(item.url);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+    // Same guards as resolveImageReference (transformers/image.ts): the URL
+    // comes from a third-party upstream response, so treat it as untrusted.
+    if (url.username || url.password || isUnsafeRemoteImageHost(url.hostname)) continue;
+    const fetchHeaders: Record<string, string> = { Accept: 'image/*' };
+    if (url.origin === providerOrigin) {
+      for (const [name, value] of Object.entries(headers)) {
+        if (['authorization', 'x-goog-api-key', 'x-api-key'].includes(name.toLowerCase())) {
+          fetchHeaders[name] = value;
+        }
+      }
+    }
+    try {
+      const res = await fetch(url, { signal, headers: fetchHeaders, redirect: 'error' });
+      if (!res.ok) {
+        logger.warn(`Image URL inlining skipped: upstream returned ${res.status}`);
+        continue;
+      }
+      const contentLength = Number(res.headers.get('content-length'));
+      if (Number.isFinite(contentLength) && contentLength > MAX_REMOTE_IMAGE_BYTES) continue;
+      const contentType = res.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+      if (!contentType?.startsWith('image/')) continue;
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > MAX_REMOTE_IMAGE_BYTES) continue;
+      item.b64_json = bytes.toString('base64');
+      item.media_type = contentType;
+      delete item.url;
+    } catch (err) {
+      logger.warn(
+        `Image URL inlining failed, keeping URL: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
 }
 
 const RESERVED_IMAGE_PROVIDER_OPTION_KEYS = new Set([
@@ -1465,6 +1533,13 @@ export class MediaDispatcher {
         const unifiedResponse = await transformer.transformGenerationResponse(
           responseBody,
           requestWithModel
+        );
+        await inlineImageUrlsAsBase64(
+          unifiedResponse,
+          requestWithModel,
+          headers,
+          baseUrl,
+          attemptTimeout.signal
         );
 
         attemptTimeout.signal.throwIfAborted();

@@ -143,6 +143,189 @@ describe('Dispatcher image translation', () => {
     expect(options.body.get('size')).toBe('1792x1024');
   });
 
+  test('inlines same-origin image URLs as b64_json with provider auth when the client asked for b64', async () => {
+    setConfigForTesting(
+      baseConfig(
+        'mart',
+        {
+          api_base_url: 'https://api.example.com/v1',
+          api_key: 'mart-key',
+          models: {
+            'gemini-image': {
+              type: 'image',
+              access_via: ['openai-images'],
+            },
+          },
+        },
+        'gemini-image'
+      )
+    );
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            created: 1,
+            data: [{ url: 'https://api.example.com/v1/media/artifacts/abc' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        })
+      );
+
+    const response = await new Dispatcher().dispatchImageGenerations({
+      ...request,
+      input_references: undefined,
+      response_format: 'b64_json',
+    });
+
+    expect(response.data).toEqual([
+      {
+        b64_json: Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64'),
+        media_type: 'image/jpeg',
+      },
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, generationOptions] = fetchMock.mock.calls[0]!;
+    expect('response_format' in JSON.parse(generationOptions.body)).toBe(false);
+    const [artifactUrl, artifactOptions] = fetchMock.mock.calls[1]!;
+    expect(artifactUrl.toString()).toBe('https://api.example.com/v1/media/artifacts/abc');
+    expect(artifactOptions.headers.Authorization).toBe('Bearer mart-key');
+    expect(artifactOptions.redirect).toBe('error');
+  });
+
+  test('inlines foreign image URLs without forwarding provider auth', async () => {
+    setConfigForTesting(
+      baseConfig(
+        'mart',
+        {
+          api_base_url: 'https://api.example.com/v1',
+          api_key: 'mart-key',
+          models: {
+            'gemini-image': {
+              type: 'image',
+              access_via: ['openai-images'],
+            },
+          },
+        },
+        'gemini-image'
+      )
+    );
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            created: 1,
+            data: [{ url: 'https://cdn.example.net/signed/img.jpg' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        })
+      );
+
+    const response = await new Dispatcher().dispatchImageGenerations({
+      ...request,
+      input_references: undefined,
+      response_format: 'b64_json',
+    });
+
+    expect(response.data[0]?.b64_json).toBe(
+      Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64')
+    );
+    const [, artifactOptions] = fetchMock.mock.calls[1]!;
+    expect(artifactOptions.headers.Authorization).toBeUndefined();
+  });
+
+  test('leaves private-host image URLs alone instead of fetching them', async () => {
+    setConfigForTesting(
+      baseConfig(
+        'mart',
+        {
+          api_base_url: 'https://api.example.com/v1',
+          api_key: 'mart-key',
+          models: {
+            'gemini-image': {
+              type: 'image',
+              access_via: ['openai-images'],
+            },
+          },
+        },
+        'gemini-image'
+      )
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          created: 1,
+          data: [{ url: 'http://169.254.169.254/latest/meta-data/' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    const response = await new Dispatcher().dispatchImageGenerations({
+      ...request,
+      input_references: undefined,
+      response_format: 'b64_json',
+    });
+
+    expect(response.data).toEqual([{ url: 'http://169.254.169.254/latest/meta-data/' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test('leaves non-image URL responses alone instead of inlining them', async () => {
+    setConfigForTesting(
+      baseConfig(
+        'mart',
+        {
+          api_base_url: 'https://api.example.com/v1',
+          api_key: 'mart-key',
+          models: {
+            'gemini-image': {
+              type: 'image',
+              access_via: ['openai-images'],
+            },
+          },
+        },
+        'gemini-image'
+      )
+    );
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            created: 1,
+            data: [{ url: 'https://cdn.example.net/signed/img.jpg' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response('<html>not an image</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        })
+      );
+
+    const response = await new Dispatcher().dispatchImageGenerations({
+      ...request,
+      input_references: undefined,
+      response_format: 'b64_json',
+    });
+
+    expect(response.data).toEqual([{ url: 'https://cdn.example.net/signed/img.jpg' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   test('prefers the dedicated OpenAI Images base URL over chat', async () => {
     setConfigForTesting(
       baseConfig(

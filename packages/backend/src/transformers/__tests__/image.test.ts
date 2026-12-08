@@ -346,6 +346,17 @@ describe('ImageTransformer', () => {
       expect(result.get('response_format')).toBeNull();
     });
 
+    it('omits response_format from the edit form when the client asked for b64_json', async () => {
+      const result = (await transformer.transformGenerationRequest({
+        model: 'gpt-image-1',
+        prompt: 'Add sunglasses',
+        response_format: 'b64_json',
+        input_references: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,iVBO' } }],
+      })) as FormData;
+
+      expect(result.get('response_format')).toBeNull();
+    });
+
     it('forwards response_format when the client supplied one', async () => {
       const result = (await transformer.transformGenerationRequest({
         model: 'dall-e-2',
@@ -355,6 +366,26 @@ describe('ImageTransformer', () => {
       })) as FormData;
 
       expect(result.get('response_format')).toBe('url');
+    });
+
+    it('omits response_format from the generation payload when the client asked for b64_json', async () => {
+      const result = await transformer.transformGenerationRequest({
+        model: 'gpt-image-1',
+        prompt: 'A dog in a field',
+        response_format: 'b64_json',
+      });
+
+      expect(result.response_format).toBeUndefined();
+    });
+
+    it('forwards an explicit url response_format in the generation payload', async () => {
+      const result = await transformer.transformGenerationRequest({
+        model: 'dall-e-3',
+        prompt: 'A dog in a field',
+        response_format: 'url',
+      });
+
+      expect(result.response_format).toBe('url');
     });
 
     it('appends a single image field named image for one reference (N=1 shape unchanged)', async () => {

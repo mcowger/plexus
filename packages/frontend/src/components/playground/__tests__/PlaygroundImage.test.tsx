@@ -92,7 +92,7 @@ afterEach(() => {
 describe('PlaygroundImage', () => {
   it('sends only the set fields and renders the returned image', async () => {
     fetchSpy.mockImplementation(
-      asFetch(async () => jsonResponse({ data: [{ b64_json: 'QUJD' }] }))
+      asFetch(async () => jsonResponse({ data: [{ b64_json: 'QUJD', media_type: 'image/jpeg' }] }))
     );
 
     await generate('a red fox');
@@ -105,8 +105,9 @@ describe('PlaygroundImage', () => {
     expect(JSON.parse(init.body as string)).toEqual({
       model: 'img-alias',
       prompt: 'a red fox',
+      response_format: 'b64_json',
     });
-    expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,QUJD');
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,QUJD');
   });
 
   it('shows the gateway error message and no image on failure', async () => {
