@@ -708,6 +708,13 @@
       "when": 1796715821349,
       "tag": "0100_add_video_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796748706934,
+      "tag": "0101_add_video_model_type",
+      "breakpoints": true
     }
   ]
 }
