@@ -20,27 +20,17 @@
  *   PLEXUS_STAGING_URL          URL of staging instance (for --save/--live)
  *   PLEXUS_STAGING_ADMIN_KEY    Admin API key for staging
  *   PLEXUS_DEV_DATA_PATH        Path for saved data (default: .dev-data/)
- *   PLEXUS_URL                  Base URL for local instance (default: http://localhost)
- *   PLEXUS_PORT                 Port for local instance (auto-derived from cwd)
- *   PLEXUS_ADMIN_KEY            Admin key for local instance (default: $ADMIN_KEY, else password)
+ *   PLEXUS_PORT                 Port of the local dev server (auto-derived from cwd)
+ *   ADMIN_KEY                   Admin key of the local dev server (default: password)
  *   PLEXUS_EXCLUDE_OAUTH        Exclude OAuth providers (default: true)
  */
 
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  unlinkSync,
-} from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';
 import readline from 'readline';
-import { pipeline } from 'stream/promises';
 
-import { deriveDevPort } from './dev-port-allocator';
+import { getPort } from './dev-config';
 
 // ---------------------------------------------------------------------------
 // Config from environment
@@ -74,9 +64,8 @@ Environment variables:
   PLEXUS_STAGING_URL          URL of staging instance (for --save/--live)
   PLEXUS_STAGING_ADMIN_KEY    Admin API key for staging
   PLEXUS_DEV_DATA_PATH        Path for saved data (default: .dev-data/)
-  PLEXUS_URL                  Base URL for local instance
-  PLEXUS_PORT                 Port for local instance (auto-derived from cwd)
-  PLEXUS_ADMIN_KEY            Admin key for local (default: $ADMIN_KEY, else password)
+  PLEXUS_PORT                 Port of the local dev server (auto-derived from cwd)
+  ADMIN_KEY                   Admin key of the local dev server (default: password)
   PLEXUS_EXCLUDE_OAUTH        Exclude OAuth providers (default: true)
 `);
   process.exit(0);
@@ -92,26 +81,12 @@ const STAGING_KEY = process.env.PLEXUS_STAGING_ADMIN_KEY;
 const DEV_DATA_PATH = process.env.PLEXUS_DEV_DATA_PATH ?? '.dev-data';
 const SAVED_BACKUP_FILE = join(DEV_DATA_PATH, 'backup.tar.gz');
 
-const LOCAL_BASE_URL = process.env.PLEXUS_URL ?? 'http://localhost';
-// When run under Paseo, the dev service binds to $PASEO_PORT and is exposed to
-// peers as $PASEO_SERVICE_DEV_PORT. Honor those before falling back to the
-// cwd-derived port so prep-dev targets the correct worktree instance whether
-// it is launched as a peer service or spawned internally by `dev:full`.
-const LOCAL_PORT =
-  process.env.PLEXUS_PORT ??
-  process.env.PASEO_SERVICE_DEV_PORT ??
-  process.env.PASEO_PORT ??
-  deriveDevPort(process.cwd(), 'dev');
-const LOCAL_URL = `${LOCAL_BASE_URL}:${LOCAL_PORT}`;
-// PLEXUS_ADMIN_KEY is the explicit override; ADMIN_KEY is what dev.ts/dev-agent.ts
-// actually set (and pass through) for the running local instance, so honor it
-// before falling back to the shared 'password' default.
-const LOCAL_KEY = process.env.PLEXUS_ADMIN_KEY ?? process.env.ADMIN_KEY ?? 'password';
-const LOCAL_KEY_SOURCE = process.env.PLEXUS_ADMIN_KEY
-  ? 'PLEXUS_ADMIN_KEY'
-  : process.env.ADMIN_KEY
-    ? 'ADMIN_KEY'
-    : 'default (password)';
+// Restores and clears only ever target this worktree's local dev server.
+// PLEXUS_URL / PLEXUS_ADMIN_KEY are deliberately ignored: they commonly point
+// at a real (e.g. staging) instance for plexus-cli, which must never be wiped.
+const LOCAL_PORT = process.env.PLEXUS_PORT ?? getPort();
+const LOCAL_URL = `http://localhost:${LOCAL_PORT}`;
+const LOCAL_KEY = process.env.ADMIN_KEY ?? 'password';
 const EXCLUDE_OAUTH = (process.env.PLEXUS_EXCLUDE_OAUTH ?? 'true').toLowerCase() !== 'false';
 
 // ---------------------------------------------------------------------------
@@ -238,7 +213,7 @@ async function clearDevData() {
   console.log('\n✓ Local dev data cleared.');
 }
 
-async function downloadFromStaging(): Promise<Buffer> {
+async function downloadFromStaging(): Promise<Buffer<ArrayBuffer>> {
   const stagingUrl = requireEnv('PLEXUS_STAGING_URL', STAGING_URL).replace(/\/$/, '');
   const stagingKey = requireEnv('PLEXUS_STAGING_ADMIN_KEY', STAGING_KEY);
 
@@ -256,14 +231,12 @@ async function downloadFromStaging(): Promise<Buffer> {
     process.exit(1);
   }
 
-  // @ts-expect-error — Bun's ReadableStream is compatible with Node's stream pipeline
-  await pipeline(backupRes.body, createWriteStream(tmpFile));
+  await Bun.write(tmpFile, backupRes);
 
   const stats = await Bun.file(tmpFile).stat();
   console.log(`Downloaded ${formatBytes(stats.size)} backup`);
 
-  let restoreBody: Buffer = Buffer.from(await Bun.file(tmpFile).arrayBuffer());
-  let removedOAuthProviders: string[] = [];
+  let restoreBody = Buffer.from(await Bun.file(tmpFile).arrayBuffer());
 
   if (EXCLUDE_OAUTH) {
     console.log('Excluding OAuth providers from restore...');
@@ -276,7 +249,6 @@ async function downloadFromStaging(): Promise<Buffer> {
     if (configBuf) {
       const config = JSON.parse(configBuf.toString('utf8'));
       const { config: stripped, removed } = stripOAuthProviders(config);
-      removedOAuthProviders = removed;
       files['config.json'] = Buffer.from(JSON.stringify(stripped, null, 2), 'utf8');
       const archive = new Bun.Archive(files, { compress: 'gzip' });
       restoreBody = Buffer.from(await archive.bytes());
@@ -294,7 +266,7 @@ async function downloadFromStaging(): Promise<Buffer> {
   return restoreBody;
 }
 
-async function restoreToLocal(data: Buffer) {
+async function restoreToLocal(data: Buffer<ArrayBuffer>) {
   const localUrl = LOCAL_URL.replace(/\/$/, '');
   console.log(`\nRestoring to local instance at ${localUrl}...`);
 
@@ -331,7 +303,7 @@ async function saveBackup(data: Buffer) {
   console.log(`✓ Saved backup to ${SAVED_BACKUP_FILE}`);
 }
 
-async function getSavedBackup(): Promise<Buffer | null> {
+async function getSavedBackup(): Promise<Buffer<ArrayBuffer> | null> {
   if (!existsSync(SAVED_BACKUP_FILE)) {
     return null;
   }
@@ -400,9 +372,9 @@ async function main() {
   console.log(`  Data path:     ${DEV_DATA_PATH}`);
   console.log(`  Live mode:     ${shouldUseLive ? 'yes' : 'no'}`);
   console.log(`  Save mode:     ${shouldSave ? 'yes' : 'no'}`);
-  console.log(`  Admin key from: ${LOCAL_KEY_SOURCE}\n`);
+  console.log(`  Admin key from: ${process.env.ADMIN_KEY ? 'ADMIN_KEY' : 'default (password)'}\n`);
 
-  let backupData: Buffer | null = null;
+  let backupData: Buffer<ArrayBuffer> | null = null;
 
   // Determine source of data
   if (shouldUseLive) {
@@ -413,7 +385,8 @@ async function main() {
       // Save locally for future use (no restore)
       await saveBackup(backupData);
       console.log('\n✓ Done. Saved backup to local file.');
-      console.log('  Run "bun run prep-dev" to restore it to your dev DB.');
+      console.log('  The dev server loads it on its next start; run "bun run prep-dev"');
+      console.log('  to load it into a running dev server now.');
       return;
     }
   } else {

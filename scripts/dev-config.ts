@@ -22,27 +22,15 @@ import {
 import { getPaseoScriptStatus } from './lib/paseo';
 
 const dirName = basename(process.cwd());
-export const DEFAULT_DEV_TARGET = 'dev';
 
-// --- Port (check Paseo status first, fallback to deriveDevPort) ---
-export function getPaseoPort(
-  target = DEFAULT_DEV_TARGET,
-  statusFor: (scriptName: string) => { port?: number | null } | null = getPaseoScriptStatus
-): string | undefined {
-  const targets = [...new Set([target, 'dev', 'dev:full', 'dev:pglite'])];
-  for (const scriptName of targets) {
-    const port = statusFor(scriptName)?.port;
-    if (port) return String(port);
-  }
-}
-
-export function getPort(target = DEFAULT_DEV_TARGET): string {
-  if (process.env.PORT) return process.env.PORT;
-
-  const paseoPort = getPaseoPort(target);
-  if (paseoPort) return paseoPort;
-
-  return deriveDevPort(process.cwd(), target);
+// --- Port: explicit PORT, else the port of a running Paseo `dev` service (an
+// older daemon may not have re-run servicePorts.portScript), else the
+// worktree-derived port that dev.ts and Paseo's portScript use.
+export function getPort(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
+  if (env.PORT) return env.PORT;
+  const paseoDev = getPaseoScriptStatus('dev', cwd);
+  if (paseoDev?.lifecycle === 'running' && paseoDev.port) return String(paseoDev.port);
+  return deriveDevPort(cwd, 'dev');
 }
 
 // --- DB path (same logic as dev.ts) ---

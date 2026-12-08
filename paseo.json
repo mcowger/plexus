@@ -1,40 +1,35 @@
 {
   "worktree": {
     "setup": ["cp \"$PASEO_SOURCE_CHECKOUT_PATH/.env\" .env", "sh scripts/init_worktree.sh"],
-    "teardown": "bun run dev:stop"
+    "teardown": "bun run dev:stop",
+    "servicePorts": {
+      "portScript": "scripts/dev-port-allocator.ts"
+    }
   },
   "scripts": {
     "dev": {
       "type": "service",
-      "command": "bun run dev --no-open"
-    },
-    "dev:full": {
-      "type": "service",
-      "command": "bun run dev:full --no-open"
-    },
-    "dev:pglite": {
-      "type": "service",
-      "command": "bun run dev:pglite --no-open"
+      "command": "PORT=$PASEO_PORT bun run dev --no-open"
     },
     "prep-dev": {
       "type": "task",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev"
+      "command": "bun run prep-dev"
     },
     "prep-dev:save": {
       "type": "task",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --save"
+      "command": "bun run prep-dev --save"
     },
     "prep-dev:live": {
       "type": "task",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --live"
+      "command": "bun run prep-dev --live"
     },
     "prep-dev:clear": {
       "type": "task",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --clear"
+      "command": "bun run prep-dev --clear"
     },
     "prep-dev:reset": {
       "type": "task",
-      "command": "PLEXUS_URL=http://localhost bun run prep-dev --reset"
+      "command": "bun run prep-dev --reset"
     },
     "rebase-on-main": {
       "type": "task",

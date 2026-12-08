@@ -31,15 +31,14 @@ export function deriveDevPort(cwd = process.cwd(), scriptName = ''): string {
 }
 
 if (import.meta.main) {
-  // Paseo passes positional args: [scriptName, workspaceId, branchName, worktreePath]
-  // process.argv[2] is scriptName
-  const scriptName =
-    process.env.PASEO_SCRIPTNAME || (process.argv.length >= 3 ? process.argv[2] : '');
+  // Paseo passes positional args: [scriptName, workspaceId, branchName, worktreePath].
+  // Every dev target shares one server per worktree, so the port is keyed to
+  // 'dev' (as in dev.ts) regardless of which service Paseo is allocating for.
   const worktreePath =
     process.env.PASEO_WORKTREE_PATH ||
     (process.argv.length >= 6 ? process.argv[5] : undefined) ||
     process.cwd();
 
-  const port = deriveDevPort(worktreePath, scriptName);
+  const port = deriveDevPort(worktreePath, 'dev');
   console.log(port);
 }

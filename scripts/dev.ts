@@ -2,7 +2,7 @@ import { type ChildProcess, spawn as nodeSpawn } from 'child_process';
 import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { createServer } from 'net';
 import { tmpdir } from 'os';
-import { basename, join } from 'path';
+import { basename, join, resolve } from 'path';
 
 import { deriveDevPort } from './dev-port-allocator';
 import {
@@ -19,11 +19,11 @@ import {
 
 const dirName = basename(process.cwd());
 
-// Tracks the mtime of the saved backup we last restored, so `--full` can
+// Tracks the mtime of the saved backup we last restored, so startup can
 // detect a fresher backup (e.g. after `bun run prep-dev:save`) and re-restore
 // it even when the dev DB already exists.
 const DEV_DATA_PATH = process.env.PLEXUS_DEV_DATA_PATH ?? '.dev-data';
-const SAVED_BACKUP_FILE = join(process.cwd(), DEV_DATA_PATH, 'backup.tar.gz');
+const SAVED_BACKUP_FILE = resolve(DEV_DATA_PATH, 'backup.tar.gz');
 const RESTORE_MARKER_FILE = join(tmpdir(), `plexus-${dirName}.restored-backup`);
 
 function savedBackupIsNewerThanLastRestore(): boolean {
@@ -47,7 +47,6 @@ function readOptionValue(args: string[], index: number, option: string) {
   return value;
 }
 
-let fullMode = false;
 let profileMode = false;
 let noOpen = false;
 
@@ -56,31 +55,38 @@ function sqlitePathFromDatabaseUrl(databaseUrl: string): string | null {
   return databaseUrl.slice('sqlite://'.length);
 }
 
-function shouldLoadFullData(): boolean {
-  if (!fullMode) return false;
-
-  let dbMissing: boolean;
+function devDatabaseMissing(): boolean {
   if (process.env.PLEXUS_POSTGRES_DRIVER === 'pglite') {
-    dbMissing = process.env.PLEXUS_PGLITE_DATA_DIR
-      ? !existsSync(process.env.PLEXUS_PGLITE_DATA_DIR)
-      : true;
-  } else {
-    const dbPath = sqlitePathFromDatabaseUrl(process.env.DATABASE_URL!);
-    dbMissing = dbPath ? !existsSync(dbPath) : false;
+    return !existsSync(process.env.PLEXUS_PGLITE_DATA_DIR!);
   }
+  const dbPath = sqlitePathFromDatabaseUrl(process.env.DATABASE_URL!);
+  return dbPath ? !existsSync(dbPath) : false;
+}
 
-  return dbMissing || savedBackupIsNewerThanLastRestore();
+type DevDataSource = 'saved-backup' | 'staging';
+
+// Auto-populate: a fresh dev DB is loaded from the saved backup, else from
+// staging (downloaded and saved first). An existing DB is only reloaded when the
+// saved backup is newer than the last restore. Only the per-worktree database
+// this script creates is ever populated; a user-supplied DATABASE_URL or
+// PLEXUS_PGLITE_DATA_DIR is left alone.
+function pickDevDataSource(usingDefaultDb: boolean): DevDataSource | null {
+  if (!usingDefaultDb) return null;
+  if (devDatabaseMissing()) {
+    if (existsSync(SAVED_BACKUP_FILE)) return 'saved-backup';
+    return process.env.PLEXUS_STAGING_URL && process.env.PLEXUS_STAGING_ADMIN_KEY
+      ? 'staging'
+      : null;
+  }
+  return savedBackupIsNewerThanLastRestore() ? 'saved-backup' : null;
 }
 
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i];
+  if (arg === undefined) break;
 
   if (arg === '--profile') {
     profileMode = true;
-  } else if (arg === '--pglite') {
-    process.env.PLEXUS_POSTGRES_DRIVER = 'pglite';
-  } else if (arg === '--full') {
-    fullMode = true;
   } else if (arg === '--no-open') {
     noOpen = true;
   } else if (arg.startsWith('DATABASE_URL=')) {
@@ -108,7 +114,7 @@ for (let i = 2; i < process.argv.length; i++) {
     console.error(`Unknown option: ${arg}`);
     console.error('Usage: bun run dev [DATABASE_URL=...] [PORT=...] [ADMIN_KEY=...]');
     console.error(
-      '   or: bun run dev [--database-url ...] [--port ...] [--admin-key ...] [--pglite] [--full] [--no-open] [--profile]'
+      '   or: bun run dev [--database-url ...] [--port ...] [--admin-key ...] [--no-open] [--profile]'
     );
     process.exit(1);
   }
@@ -122,8 +128,9 @@ if (!process.env.PORT) {
 }
 
 // Per-worktree database — persists across restarts, isolated per branch.
-// PGlite mode: bun run dev --pglite  (or PLEXUS_POSTGRES_DRIVER=pglite)
-// Postgres mode: DATABASE_URL=postgresql://... bun run dev
+// PGlite: PLEXUS_POSTGRES_DRIVER=pglite bun run dev
+// Postgres: DATABASE_URL=postgresql://... bun run dev
+const usingDefaultDb = !process.env.DATABASE_URL && !process.env.PLEXUS_PGLITE_DATA_DIR;
 if (!process.env.DATABASE_URL) {
   if (process.env.PLEXUS_POSTGRES_DRIVER === 'pglite') {
     if (!process.env.PLEXUS_PGLITE_DATA_DIR) {
@@ -136,7 +143,7 @@ if (!process.env.DATABASE_URL) {
   }
 }
 
-const shouldLoadFullDevData = shouldLoadFullData();
+const devDataSource = pickDevDataSource(usingDefaultDb);
 
 // Dev-only admin key.
 // Override with: ADMIN_KEY=secret bun run dev
@@ -155,7 +162,7 @@ await new Promise<void>((resolve, reject) => {
       )
     )
   );
-  probe.once('listening', () => probe.close(resolve));
+  probe.once('listening', () => probe.close(() => resolve()));
   probe.listen(parseInt(process.env.PORT!));
 }).catch((err) => {
   console.error(err.message);
@@ -372,21 +379,71 @@ function openBrowser(url: string) {
   }
 }
 
-if (!noOpen) {
-  (async () => {
-    console.log(`\n[dev] Waiting for server at http://localhost:${process.env.PORT}...`);
-    try {
-      await waitForServer();
-      const url = `http://localhost:${process.env.PORT}/ui/login?token=${encodeURIComponent(process.env.ADMIN_KEY!)}`;
-      console.log(`[dev] Server ready. Opening browser: ${url}`);
-      openBrowser(url);
-    } catch (err) {
-      console.error(`[dev] ${err instanceof Error ? err.message : err}. Not opening browser.`);
-    }
-  })();
+async function runPrepDev(args: string[]): Promise<void> {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  const proc = nodeSpawn('bun', ['run', 'prep-dev', ...args], {
+    cwd: process.cwd(),
+    // Target *this* server explicitly; Bun reloads .env fresh per process.
+    env: { ...process.env, PLEXUS_PORT: process.env.PORT },
+    stdio: 'inherit',
+  });
+  proc.on('close', (code) =>
+    code === 0
+      ? resolve()
+      : reject(new Error(`${['prep-dev', ...args].join(' ')} exited with code ${code}`))
+  );
+  proc.on('error', reject);
+  return promise;
 }
 
-// --- Full mode: wait for server ready, then run prep-dev ---
+async function populateDevData(source: DevDataSource): Promise<void> {
+  console.log(`\n[populate] Waiting for server at http://localhost:${process.env.PORT}...`);
+  await waitForServer();
+  if (source === 'staging') {
+    console.log('[populate] No saved backup. Downloading one from staging...\n');
+    await runPrepDev(['--save']);
+  } else {
+    console.log('[populate] Loading dev data from the saved backup...\n');
+  }
+  await runPrepDev([]);
+  writeRestoreMarker();
+  // The restore restarts the backend, so wait for it to come back up.
+  console.log('[populate] Waiting for server to restart after restore...');
+  await waitForServer();
+  console.log('[populate] Dev data loaded.\n');
+}
+
+(async () => {
+  if (devDataSource) {
+    try {
+      await populateDevData(devDataSource);
+    } catch (err) {
+      console.error(`[populate] ${err instanceof Error ? err.message : err}`);
+    }
+  } else if (!usingDefaultDb) {
+    console.log(
+      '[populate] Using a user-supplied database (DATABASE_URL / PLEXUS_PGLITE_DATA_DIR). Skipping auto-populate.'
+    );
+  } else if (devDatabaseMissing()) {
+    console.log(
+      `[populate] No dev data source (${SAVED_BACKUP_FILE}, or PLEXUS_STAGING_URL + PLEXUS_STAGING_ADMIN_KEY). Starting with an empty database.`
+    );
+  } else {
+    console.log('[populate] Existing dev database is up to date. Skipping restore.');
+  }
+
+  if (noOpen) return;
+  try {
+    await waitForServer();
+    const url = `http://localhost:${process.env.PORT}/ui/login?token=${encodeURIComponent(process.env.ADMIN_KEY!)}`;
+    console.log(`[dev] Server ready. Opening browser: ${url}`);
+    openBrowser(url);
+  } catch (err) {
+    console.error(`[dev] ${err instanceof Error ? err.message : err}. Not opening browser.`);
+  }
+})();
+
+// --- Wait for server ready (populate, browser, tunnel) ---
 
 async function waitForServer(timeout = 30000): Promise<void> {
   const url = `http://localhost:${process.env.PORT}`;
@@ -405,7 +462,7 @@ async function waitForServer(timeout = 30000): Promise<void> {
     } catch {
       consecutiveOk = 0;
     }
-    await new Promise((r) => setTimeout(r, 500));
+    await Bun.sleep(500);
   }
   throw new Error(`Server did not become ready within ${timeout / 1000}s`);
 }
@@ -420,62 +477,6 @@ async function waitForServer(timeout = 30000): Promise<void> {
     );
   }
 })();
-
-if (fullMode) {
-  (async () => {
-    if (!shouldLoadFullDevData) {
-      console.log('[full] Existing dev database found. Skipping prep-dev restore.');
-      return;
-    }
-    if (savedBackupIsNewerThanLastRestore()) {
-      console.log('[full] Saved backup is newer than last restore. Reloading dev data...');
-    }
-
-    console.log(`\n[full] Waiting for server at http://localhost:${process.env.PORT}...`);
-    try {
-      await waitForServer();
-      console.log('[full] Server ready. Loading dev data...\n');
-    } catch (err) {
-      console.error(`[full] ${err instanceof Error ? err.message : err}. Skipping prep-dev.`);
-      return;
-    }
-    await new Promise<void>((resolve, reject) => {
-      const proc = nodeSpawn('bun', ['run', 'prep-dev'], {
-        cwd: process.cwd(),
-        // Force prep-dev to target *this* server: override PLEXUS_PORT/PLEXUS_ADMIN_KEY
-        // rather than letting prep-dev re-derive them (Bun reloads .env fresh per
-        // process, so a stale PLEXUS_ADMIN_KEY in .env would otherwise take priority
-        // over the port/key this server actually started with).
-        env: {
-          ...process.env,
-          PLEXUS_PORT: process.env.PORT,
-          PLEXUS_ADMIN_KEY: process.env.ADMIN_KEY,
-        },
-        stdio: 'inherit',
-      });
-      proc.on('close', (code) =>
-        code === 0 ? resolve() : reject(new Error(`prep-dev exited with code ${code}`))
-      );
-      proc.on('error', reject);
-    })
-      .then(writeRestoreMarker)
-      .catch((err) => console.error(`[full] ${err instanceof Error ? err.message : err}`));
-
-    // prep-dev triggers a server restart after restore, so wait for it to come back up
-    console.log('[full] Waiting for server to restart after restore...');
-    try {
-      await waitForServer();
-      console.log('[full] Server restarted and ready.\n');
-      if (!noOpen) {
-        const url = `http://localhost:${process.env.PORT}/ui/login?token=${encodeURIComponent(process.env.ADMIN_KEY!)}`;
-        console.log(`[full] Opening browser: ${url}`);
-        openBrowser(url);
-      }
-    } catch (err) {
-      console.error(`[full] ${err instanceof Error ? err.message : err}.`);
-    }
-  })();
-}
 
 // Keep the event loop alive. The child handles already do this, but
 // the interval acts as a safety net in case Bun optimises them away.

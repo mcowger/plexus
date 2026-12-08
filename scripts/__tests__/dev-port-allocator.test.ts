@@ -1,8 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'child_process';
 import { join } from 'path';
 
-import { getPaseoPort } from '../dev-config';
 import { deriveDevPort } from '../dev-port-allocator';
 
 // deriveDevPort respects process.env.PORT, so scrub it for every test in
@@ -75,17 +74,7 @@ describe('dev-port-allocator executable', () => {
       env: childEnv({ PASEO_WORKTREE_PATH: '/workspace/my-app-env' }),
     }).trim();
 
-    const expected = deriveDevPort('/workspace/my-app-env');
+    const expected = deriveDevPort('/workspace/my-app-env', 'dev');
     expect(output).toBe(expected);
-  });
-});
-
-describe('Paseo port selection', () => {
-  it('uses a running dev service instead of a stopped preferred service', () => {
-    expect(
-      getPaseoPort('dev:full', (scriptName) =>
-        scriptName === 'dev' ? { port: 11735 } : { port: null }
-      )
-    ).toBe('11735');
   });
 });
