@@ -176,6 +176,13 @@ const modeForModel = (
   return 'chat';
 };
 
+const modelsForMode = (
+  mode: PlaygroundMode,
+  models: string[],
+  imageModels: Set<string>,
+  videoModels: Set<string>
+): string[] => models.filter((model) => modeForModel(model, imageModels, videoModels) === mode);
+
 export const Playground = () => {
   const [preferences] = useState(loadPlaygroundPreferences);
   const [keys, setKeys] = useState<KeyConfig[]>([]);
@@ -201,12 +208,23 @@ export const Playground = () => {
   );
   const [mode, setMode] = useState<PlaygroundMode>('chat');
 
-  // Follow the selected model's type once loaded and whenever the model changes. Refreshing the
-  // model list must not reset a manual mode choice, so the model sets are deliberately not deps.
+  // Mode follows the selected model's type whenever the selection or the
+  // loaded model types change. Choosing a mode re-selects a model of that
+  // type (see handleModeChange), so mode and model never disagree.
   useEffect(() => {
     if (loading) return;
     setMode(modeForModel(selectedModel, imageModels, videoModels));
-  }, [loading, selectedModel]);
+  }, [loading, selectedModel, imageModels, videoModels]);
+
+  const visibleModels = modelsForMode(mode, models, imageModels, videoModels);
+
+  const handleModeChange = (nextMode: PlaygroundMode) => {
+    setMode(nextMode);
+    const candidates = modelsForMode(nextMode, models, imageModels, videoModels);
+    if (!candidates.includes(selectedModel)) {
+      setSelectedModel(candidates[0] ?? '');
+    }
+  };
 
   const keyAllowsSelectedModel =
     !selectedKey?.allowedModels?.length || selectedKey.allowedModels.includes(selectedModel);
@@ -473,9 +491,9 @@ export const Playground = () => {
                   id="playground-model"
                   value={selectedModel}
                   onChange={setSelectedModel}
-                  options={models.map((model) => ({ value: model, label: model }))}
+                  options={visibleModels.map((model) => ({ value: model, label: model }))}
                   placeholder="Select a model"
-                  disabled={models.length === 0}
+                  disabled={visibleModels.length === 0}
                   className="h-8 truncate py-1 text-xs"
                 />
               </div>
@@ -491,7 +509,10 @@ export const Playground = () => {
                       size="sm"
                       variant={mode === option.value ? 'primary' : 'secondary'}
                       aria-pressed={mode === option.value}
-                      onClick={() => setMode(option.value)}
+                      disabled={
+                        modelsForMode(option.value, models, imageModels, videoModels).length === 0
+                      }
+                      onClick={() => handleModeChange(option.value)}
                     >
                       {option.label}
                     </Button>
