@@ -16068,28 +16068,67 @@
               "supported_parameters": {
                 "type": "object",
                 "additionalProperties": {
-                  "type": "object",
-                  "properties": {
-                    "type": {
-                      "type": "string",
-                      "enum": [
-                        "enum",
-                        "range",
-                        "boolean"
-                      ]
-                    },
-                    "values": {
-                      "type": "array",
-                      "items": {
-                        "type": "string"
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "values"
+                      ],
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "enum"
+                          ]
+                        },
+                        "values": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
                       }
                     },
-                    "min": {
-                      "type": "number"
+                    {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "min",
+                        "max"
+                      ],
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "range"
+                          ]
+                        },
+                        "min": {
+                          "type": "number"
+                        },
+                        "max": {
+                          "type": "number"
+                        }
+                      }
                     },
-                    "max": {
-                      "type": "number"
+                    {
+                      "type": "object",
+                      "required": [
+                        "type"
+                      ],
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "boolean"
+                          ]
+                        }
+                      }
                     }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type"
                   }
                 }
               },
