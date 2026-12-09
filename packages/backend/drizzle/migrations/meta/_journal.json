@@ -575,6 +575,13 @@
       "when": 1796715821026,
       "tag": "0081_add_video_jobs",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "6",
+      "when": 1796774382798,
+      "tag": "0082_add_alias_image_metadata_overrides",
+      "breakpoints": true
     }
   ]
 }

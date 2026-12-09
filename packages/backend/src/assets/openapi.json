@@ -16060,6 +16060,43 @@
                 "description": "Maximum output tokens the provider allows per request."
               }
             }
+          },
+          "image": {
+            "type": "object",
+            "description": "Image generation capabilities override (e.g. for models absent from the external catalogs): `supported_parameters` maps each unified request field to an enum (`{type: enum, values: [...]}`), range (`{type: range, min, max}`), or boolean (`{type: boolean}`) capability descriptor; an absent key means unsupported.\n",
+            "properties": {
+              "supported_parameters": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "enum",
+                        "range",
+                        "boolean"
+                      ]
+                    },
+                    "values": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "min": {
+                      "type": "number"
+                    },
+                    "max": {
+                      "type": "number"
+                    }
+                  }
+                }
+              },
+              "supports_streaming": {
+                "type": "boolean"
+              }
+            }
           }
         }
       },

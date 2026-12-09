@@ -640,6 +640,17 @@ const MetadataTopProviderOverridesSchema = z
   })
   .partial();
 
+const ImageParameterDescriptorSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('enum'), values: z.array(z.string()) }),
+  z.object({ type: z.literal('range'), min: z.number(), max: z.number() }),
+  z.object({ type: z.literal('boolean') }),
+]);
+
+const MetadataImageOverridesSchema = z.object({
+  supported_parameters: z.record(z.string(), ImageParameterDescriptorSchema).optional(),
+  supports_streaming: z.boolean().optional(),
+});
+
 const MetadataOverridesSchema = z.object({
   name: z.string().optional(),
   short_name: z.string().trim().min(1).max(64).optional(),
@@ -649,6 +660,7 @@ const MetadataOverridesSchema = z.object({
   architecture: MetadataArchitectureOverridesSchema.optional(),
   supported_parameters: z.array(z.string()).optional(),
   top_provider: MetadataTopProviderOverridesSchema.optional(),
+  image: MetadataImageOverridesSchema.optional(),
 });
 
 const ModelMetadataSchema = z.discriminatedUnion('source', [

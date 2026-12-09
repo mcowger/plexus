@@ -1,4 +1,13 @@
-import { bigint, integer, jsonb, pgTable, serial, text, unique } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  integer,
+  jsonb,
+  pgTable,
+  serial,
+  text,
+  unique,
+} from 'drizzle-orm/pg-core';
 
 import { modelAliases } from './model-aliases';
 
@@ -32,6 +41,15 @@ export const aliasMetadataOverrides = pgTable(
     supportedParameters: jsonb('supported_parameters').$type<string[]>(),
     topProviderContextLength: integer('top_provider_context_length'),
     topProviderMaxCompletionTokens: integer('top_provider_max_completion_tokens'),
+    imageSupportedParameters: jsonb('image_supported_parameters').$type<
+      Record<
+        string,
+        | { type: 'enum'; values: string[] }
+        | { type: 'range'; min: number; max: number }
+        | { type: 'boolean' }
+      >
+    >(),
+    imageSupportsStreaming: boolean('image_supports_streaming'),
     updatedAt: bigint('updated_at', { mode: 'number' }).notNull(),
   },
   (table) => ({

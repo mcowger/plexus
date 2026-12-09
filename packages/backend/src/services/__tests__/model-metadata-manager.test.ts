@@ -780,6 +780,28 @@ describe('mergeOverrides', () => {
     expect(out.supported_parameters).toEqual(['reasoning']);
   });
 
+  test('image overrides build capabilities and merge partially', () => {
+    const image = {
+      supported_parameters: {
+        size: { type: 'enum' as const, values: ['1536x1536', '2048x2048'] },
+        n: { type: 'range' as const, min: 1, max: 1 },
+      },
+      supports_streaming: true,
+    };
+    const built = mergeOverrides(base, { image })!;
+    expect(built.image).toEqual(image);
+
+    const withBaseImage: NormalizedModelMetadata = {
+      ...base,
+      image: { supported_parameters: { size: { type: 'enum', values: ['1024x1024'] } } },
+    };
+    const merged = mergeOverrides(withBaseImage, { image: { supports_streaming: false } })!;
+    expect(merged.image).toEqual({
+      supported_parameters: { size: { type: 'enum', values: ['1024x1024'] } },
+      supports_streaming: false,
+    });
+  });
+
   test('modality arrays replace entirely when present', () => {
     const out = mergeOverrides(base, {
       architecture: { input_modalities: ['text', 'image', 'audio'] },
@@ -961,6 +983,34 @@ describe('resolveModelMetadata', () => {
     expect(resolved?.metadata.name).toBe('Internal Model');
     expect(resolved?.metadata.context_length).toBe(32000);
     expect(resolved?.metadata.architecture?.output_modalities).toEqual(['text']);
+  });
+
+  test('applies image overrides on the heuristic path for non-catalog image models', () => {
+    ModelMetadataManager.resetForTesting();
+    const image = {
+      supported_parameters: {
+        size: { type: 'enum' as const, values: ['1536x1536', '2048x2048'] },
+        n: { type: 'range' as const, min: 1, max: 1 },
+      },
+      supports_streaming: true,
+    };
+    const modelConfig = {
+      type: 'image',
+      target_groups: [
+        {
+          name: 'default',
+          selector: 'random',
+          targets: [{ provider: 'wokey', model: 'jimeng-seedream-5.5' }],
+        },
+      ],
+      metadata: { source: 'auto', overrides: { image } },
+    } as unknown as ModelConfig;
+
+    const resolved = resolveModelMetadata('sd5.5', modelConfig);
+
+    expect(resolved?.source).toBe('heuristic');
+    expect(resolved?.metadata.image).toEqual(image);
+    expect(resolved?.metadata.architecture?.output_modalities).toEqual(['image']);
   });
 
   test('returns no metadata when automatic enrichment is disabled', () => {
