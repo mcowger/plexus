@@ -23,6 +23,13 @@ function buildApp() {
       cacheControl: 'no-store',
     })
   );
+  app.get('/chunk.js', async (request, reply) =>
+    serveAssetBytes(request, reply, Buffer.from(BODY), '.js', {
+      cacheKey: 'test-chunk',
+      mimeType: 'application/javascript',
+      cacheControl: 'immutable',
+    })
+  );
   app.get('/asset-fp.js', async (request, reply) => {
     const marker = (request.headers['x-marker'] as string | undefined) ?? 'a';
     return serveAssetBytes(request, reply, Buffer.from(marker.repeat(4096)), '.js', {
@@ -107,6 +114,19 @@ describe('serveAssetBytes', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.headers['etag']).toBeUndefined();
+  });
+
+  it('serves immutable chunks with long-lived caching and no ETag', async () => {
+    const app = buildApp();
+    const response = await app.inject({
+      url: '/chunk.js',
+      headers: { 'accept-encoding': 'gzip', 'if-none-match': '*' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+    expect(response.headers['etag']).toBeUndefined();
+    expect(response.headers['content-encoding']).toBe('gzip');
   });
   it('memoizes the hash by fingerprint and rehashes when it changes', async () => {
     const app = buildApp();

@@ -8,6 +8,7 @@ import {
   hasBlockingForm,
   hashText,
   isServerVersionNewer,
+  parseBuildId,
   parseHealthzVersion,
   VERSION_POLL_INTERVAL_MS,
 } from '../lib/versionCheck';
@@ -16,8 +17,13 @@ import { Button } from './ui/Button';
 /** sessionStorage key for the once-per-version reload guard. */
 const RELOAD_GUARD_KEY = 'plexus:reloadedForVersion';
 
-/** Dev-mode bundle URL polled for content changes (build ids are all `dev`). */
-const DEV_BUNDLE_URL = '/ui/main.js';
+/**
+ * Dev-mode URL polled for rebuilds (build ids are all `dev`). index.html is
+ * no-store and carries a `plexus-build-id` meta hashing every emitted JS
+ * file, so chunk-only rebuilds are detected — polling main.js alone misses
+ * those under code splitting.
+ */
+const DEV_INDEX_URL = '/ui/index.html';
 
 interface PendingUpdate {
   /** Identity used for the reload guard and Later-dismissal. */
@@ -75,7 +81,7 @@ export const VersionReloader: React.FC = () => {
   const checkDevBundle = useCallback(async () => {
     let text: string;
     try {
-      const res = await fetch(DEV_BUNDLE_URL, {
+      const res = await fetch(DEV_INDEX_URL, {
         cache: 'no-store',
         signal: AbortSignal.timeout(10000),
       });
@@ -84,7 +90,9 @@ export const VersionReloader: React.FC = () => {
     } catch {
       return; // Unreachable mid-restart — try again next poll.
     }
-    const hash = hashText(text);
+    // Prefer the stamped build-id (covers lazy chunks); fall back to hashing
+    // the HTML itself for builds without the meta tag.
+    const hash = parseBuildId(text) ?? hashText(text);
     if (bundleHashRef.current === null) {
       bundleHashRef.current = hash; // Baseline — the bundle we loaded with.
       return;
