@@ -39,6 +39,23 @@ describe('ModelConfigSchema metadata modes', () => {
     });
   });
 
+  it('accepts image capability overrides', () => {
+    const image = {
+      supported_parameters: {
+        size: { type: 'enum' as const, values: ['1536x1536', '2048x2048'] },
+        n: { type: 'range' as const, min: 1, max: 1 },
+        stream: { type: 'boolean' as const },
+      },
+      supports_streaming: true,
+    };
+    const config = validateConfig(configWithMetadata({ source: 'auto', overrides: { image } }));
+
+    expect(config.models['test-alias']?.metadata).toEqual({
+      source: 'auto',
+      overrides: { image },
+    });
+  });
+
   it('accepts disabled metadata without a source path', () => {
     const config = validateConfig(configWithMetadata({ source: 'disabled' }));
 

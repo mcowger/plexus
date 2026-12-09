@@ -103,6 +103,13 @@ export function hasAnyOverrideField(overrides: MetadataOverrides): boolean {
   ) {
     return true;
   }
+  if (
+    overrides.image &&
+    (overrides.image.supported_parameters !== undefined ||
+      overrides.image.supports_streaming !== undefined)
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -122,6 +129,8 @@ interface MetadataOverrideRow {
   supportedParameters: unknown;
   topProviderContextLength: number | null;
   topProviderMaxCompletionTokens: number | null;
+  imageSupportedParameters: unknown;
+  imageSupportsStreaming: unknown;
 }
 
 export function overrideRowToOverrides(row: MetadataOverrideRow): MetadataOverrides {
@@ -163,6 +172,22 @@ export function overrideRowToOverrides(row: MetadataOverrideRow): MetadataOverri
     topProvider.max_completion_tokens = row.topProviderMaxCompletionTokens;
   }
   if (Object.keys(topProvider).length > 0) overrides.top_provider = topProvider;
+
+  const image: NonNullable<MetadataOverrides['image']> = {};
+  const imageSupportedParams = parseJson<
+    NonNullable<MetadataOverrides['image']>['supported_parameters']
+  >(row.imageSupportedParameters);
+  if (
+    imageSupportedParams &&
+    typeof imageSupportedParams === 'object' &&
+    !Array.isArray(imageSupportedParams)
+  ) {
+    image.supported_parameters = imageSupportedParams;
+  }
+  if (row.imageSupportsStreaming != null) {
+    image.supports_streaming = toBool(row.imageSupportsStreaming);
+  }
+  if (Object.keys(image).length > 0) overrides.image = image;
 
   return overrides;
 }

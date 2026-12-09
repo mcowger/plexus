@@ -1046,6 +1046,17 @@ export function mergeOverrides(
   if (overrides.supported_parameters !== undefined) {
     merged.supported_parameters = overrides.supported_parameters;
   }
+  if (overrides.image) {
+    merged.image = {
+      ...(merged.image ?? {}),
+      ...(overrides.image.supported_parameters !== undefined && {
+        supported_parameters: { ...overrides.image.supported_parameters },
+      }),
+      ...(overrides.image.supports_streaming !== undefined && {
+        supports_streaming: overrides.image.supports_streaming,
+      }),
+    };
+  }
 
   // If nothing meaningful ended up in merged, signal "no metadata".
   if (

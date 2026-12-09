@@ -13,6 +13,8 @@ export const selectorStrategyEnum = pgEnum('selector_strategy', [
 export const aliasPriorityEnum = pgEnum('alias_priority', ['selector', 'api_match']);
 
 export const metadataSourceEnum = pgEnum('metadata_source', [
+  'auto',
+  'disabled',
   'openrouter',
   'models.dev',
   'catwalk',

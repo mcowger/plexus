@@ -715,6 +715,20 @@
       "when": 1796748706934,
       "tag": "0101_add_video_model_type",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796774383100,
+      "tag": "0102_add_alias_image_metadata_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796774445228,
+      "tag": "0103_add_alias_image_metadata_overrides",
+      "breakpoints": true
     }
   ]
 }

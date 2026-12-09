@@ -107,3 +107,35 @@ properties:
         type: integer
         minimum: 1
         description: Maximum output tokens the provider allows per request.
+  image:
+    type: object
+    description: >
+      Image generation capabilities override (e.g. for models absent from
+      the external catalogs): `supported_parameters` maps each unified
+      request field to an enum (`{type: enum, values: [...]}`), range
+      (`{type: range, min, max}`), or boolean (`{type: boolean}`)
+      capability descriptor; an absent key means unsupported.
+    properties:
+      supported_parameters:
+        type: object
+        additionalProperties:
+          oneOf:
+            - type: object
+              required: [type, values]
+              properties:
+                type: { type: string, enum: [enum] }
+                values: { type: array, items: { type: string } }
+            - type: object
+              required: [type, min, max]
+              properties:
+                type: { type: string, enum: [range] }
+                min: { type: number }
+                max: { type: number }
+            - type: object
+              required: [type]
+              properties:
+                type: { type: string, enum: [boolean] }
+          discriminator:
+            propertyName: type
+      supports_streaming:
+        type: boolean

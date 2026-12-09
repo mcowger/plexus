@@ -89,6 +89,8 @@ interface AliasMetadataOverrideRow {
   supportedParameters: unknown;
   topProviderContextLength: number | null;
   topProviderMaxCompletionTokens: number | null;
+  imageSupportedParameters: unknown;
+  imageSupportsStreaming: unknown;
   updatedAt: number;
 }
 
@@ -441,6 +443,13 @@ export class AliasRepository {
             : null,
           topProviderContextLength: overrides.top_provider?.context_length ?? null,
           topProviderMaxCompletionTokens: overrides.top_provider?.max_completion_tokens ?? null,
+          imageSupportedParameters: overrides.image?.supported_parameters
+            ? toJson(overrides.image.supported_parameters)
+            : null,
+          imageSupportsStreaming:
+            overrides.image?.supports_streaming !== undefined
+              ? fromBool(overrides.image.supports_streaming)
+              : null,
           updatedAt: timestamp,
         });
       }

@@ -24,6 +24,8 @@ export const aliasMetadataOverrides = sqliteTable(
     supportedParameters: text('supported_parameters'), // JSON: string[]
     topProviderContextLength: integer('top_provider_context_length'),
     topProviderMaxCompletionTokens: integer('top_provider_max_completion_tokens'),
+    imageSupportedParameters: text('image_supported_parameters'), // JSON: Record<string, ImageParameterDescriptor>
+    imageSupportsStreaming: integer('image_supports_streaming'), // 0/1
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => ({
