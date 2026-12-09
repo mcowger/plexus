@@ -28,7 +28,6 @@ ignorePatterns = [
   # Vendored skills, refreshed weekly by .github/workflows/vendored-skills.yml
   ".agents/",
   ".claude/",
-  ".cora/",
   # Build output
   "**/dist/",
   "**/build/",
