@@ -1,11 +1,15 @@
 import { describe, expect, it, test } from 'bun:test';
 
 import {
+  createStrictToolSchemaStripState,
   createUnsupportedParamStripState,
   deleteDottedPath,
+  matchStrictToolSchemaMissingProperty,
   matchUnsupportedParameter,
   MAX_UNSUPPORTED_PARAM_STRIP_RETRIES,
+  planStrictToolSchemaStrip,
   planUnsupportedParamStrip,
+  stripOptionalToolSchemaProperty,
 } from '../dispatch/dispatcher-auto-compat';
 import {
   ARRAY_FIELD_PAYLOAD,
@@ -78,6 +82,105 @@ describe('matchUnsupportedParameter', () => {
 
   test('returns undefined for an empty body', () => {
     expect(matchUnsupportedParameter('')).toBeUndefined();
+  });
+
+  test('extracts the field from an unsupported-value error', () => {
+    expect(
+      matchUnsupportedParameter(
+        '{"error":{"message":"unsupported `thinking.display` value `updates`"}}'
+      )
+    ).toBe('thinking.display');
+  });
+
+  test('ignores generic unsupported text without a named field', () => {
+    expect(
+      matchUnsupportedParameter('{"error":{"message":"unsupported request"}}')
+    ).toBeUndefined();
+  });
+});
+
+describe('strict tool schema auto-compat', () => {
+  const strictError =
+    '{"error":{"message":"\'required\' is required to be supplied and to be an array ' +
+    "including every key in properties. Missing 'max_results'.\"}}";
+
+  test('extracts the property named as missing from required', () => {
+    expect(matchStrictToolSchemaMissingProperty(strictError)).toBe('max_results');
+    expect(matchStrictToolSchemaMissingProperty('{"error":{"message":"invalid schema"}}')).toBe(
+      undefined
+    );
+  });
+
+  test('plans at most one retry per missing property', () => {
+    const state = createStrictToolSchemaStripState();
+    expect(planStrictToolSchemaStrip(strictError, state)).toBe('max_results');
+    expect(planStrictToolSchemaStrip(strictError, state)).toBeUndefined();
+  });
+
+  test('removes only the optional property from the matching tool schema', () => {
+    const readTool = {
+      name: 'Read',
+      input_schema: {
+        type: 'object',
+        properties: { file_path: { type: 'string' }, offset: { type: 'number' } },
+        required: ['file_path'],
+      },
+    };
+    const toolSearch = {
+      name: 'ToolSearch',
+      input_schema: {
+        type: 'object',
+        properties: { query: { type: 'string' }, max_results: { type: 'number', default: 5 } },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    };
+    const payload = { model: 'm', tools: [readTool, toolSearch] };
+
+    const result = stripOptionalToolSchemaProperty(payload, 'max_results');
+
+    expect(result.strippedCount).toBe(1);
+    expect(result.payload).toEqual({
+      model: 'm',
+      tools: [
+        readTool,
+        {
+          name: 'ToolSearch',
+          input_schema: {
+            type: 'object',
+            properties: { query: { type: 'string' } },
+            required: ['query'],
+            additionalProperties: false,
+          },
+        },
+      ],
+    });
+    // Copy-on-write: the original payload and the untouched tool are shared.
+    expect(payload.tools[1]).toBe(toolSearch);
+    expect(result.payload.tools).not.toBe(payload.tools);
+    const retriedTools = result.payload.tools;
+    if (!Array.isArray(retriedTools)) throw new Error('tools should remain an array');
+    expect(retriedTools[0]).toBe(readTool);
+  });
+
+  test('does not remove a property that required already lists', () => {
+    const payload = {
+      tools: [
+        {
+          name: 'ToolSearch',
+          input_schema: {
+            type: 'object',
+            properties: { query: { type: 'string' }, max_results: { type: 'number' } },
+            required: ['query', 'max_results'],
+          },
+        },
+      ],
+    };
+
+    const result = stripOptionalToolSchemaProperty(payload, 'max_results');
+
+    expect(result.strippedCount).toBe(0);
+    expect(result.payload).toBe(payload);
   });
 });
 
