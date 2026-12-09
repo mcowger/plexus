@@ -89,6 +89,14 @@ const PiAiCompatSchema = z
      */
     requiresReasoningContentOnAssistantMessages: z.boolean().optional(),
     /**
+     * Send prior assistant turns' `reasoning_content` back verbatim. OMP
+     * defaults this off for remote base URLs, which breaks prefix-cache reuse on
+     * llama.cpp-style engines (Strata, vLLM, LM Studio, Ollama) served remotely.
+     */
+    replayReasoningContent: z.boolean().optional(),
+    /** Qwen chat templates render `<think>` for older turns (pairs with replay). */
+    qwenPreserveThinking: z.boolean().optional(),
+    /**
      * Wire shape used to project a canonical service tier onto this API:
      * `service-tier` writes the provider's `service_tier` body field (OpenAI,
      * OpenRouter); `anthropic-speed` writes `speed` plus the

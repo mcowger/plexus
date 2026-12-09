@@ -177,6 +177,12 @@
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
+                      "replayReasoningContent": {
+                        "type": "boolean"
+                      },
+                      "qwenPreserveThinking": {
+                        "type": "boolean"
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -283,6 +289,12 @@
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
+                              "type": "boolean"
+                            },
+                            "replayReasoningContent": {
+                              "type": "boolean"
+                            },
+                            "qwenPreserveThinking": {
                               "type": "boolean"
                             },
                             "serviceTierFormat": {
@@ -427,6 +439,12 @@
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
+                      "replayReasoningContent": {
+                        "type": "boolean"
+                      },
+                      "qwenPreserveThinking": {
+                        "type": "boolean"
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -533,6 +551,12 @@
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
+                              "type": "boolean"
+                            },
+                            "replayReasoningContent": {
+                              "type": "boolean"
+                            },
+                            "qwenPreserveThinking": {
                               "type": "boolean"
                             },
                             "serviceTierFormat": {
@@ -677,6 +701,12 @@
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
+                      "replayReasoningContent": {
+                        "type": "boolean"
+                      },
+                      "qwenPreserveThinking": {
+                        "type": "boolean"
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -783,6 +813,12 @@
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
+                              "type": "boolean"
+                            },
+                            "replayReasoningContent": {
+                              "type": "boolean"
+                            },
+                            "qwenPreserveThinking": {
                               "type": "boolean"
                             },
                             "serviceTierFormat": {
@@ -927,6 +963,12 @@
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
+                      "replayReasoningContent": {
+                        "type": "boolean"
+                      },
+                      "qwenPreserveThinking": {
+                        "type": "boolean"
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -1033,6 +1075,12 @@
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
+                              "type": "boolean"
+                            },
+                            "replayReasoningContent": {
+                              "type": "boolean"
+                            },
+                            "qwenPreserveThinking": {
                               "type": "boolean"
                             },
                             "serviceTierFormat": {
@@ -1177,6 +1225,12 @@
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
+                      "replayReasoningContent": {
+                        "type": "boolean"
+                      },
+                      "qwenPreserveThinking": {
+                        "type": "boolean"
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -1283,6 +1337,12 @@
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
+                              "type": "boolean"
+                            },
+                            "replayReasoningContent": {
+                              "type": "boolean"
+                            },
+                            "qwenPreserveThinking": {
                               "type": "boolean"
                             },
                             "serviceTierFormat": {

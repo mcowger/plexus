@@ -675,6 +675,46 @@ describe('GET /v1/models – inline compatibility metadata', () => {
     await fastify.close();
   });
 
+  it('advertises replay compat flags from inline quirks without a pi-ai provider', async () => {
+    const fastify = Fastify();
+    await registerModelsRoute(fastify);
+    setConfigForTesting({
+      providers: {
+        remote: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+          pi_ai_quirks: {
+            chat: {
+              api: 'openai-completions',
+              reasoning: true,
+              compat: { replayReasoningContent: true, qwenPreserveThinking: true },
+            },
+          },
+        },
+      },
+      models: {
+        'remote-reasoner': {
+          preferred_api: ['chat_completions'],
+          target_groups: [
+            {
+              name: 'primary',
+              selector: 'in_order',
+              targets: [{ provider: 'remote', model: 'qwen-remote' }],
+            },
+          ],
+        },
+      },
+    } as unknown as PlexusConfig);
+
+    const response = await fastify.inject({ method: 'GET', url: '/v1/models' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data[0].pi_options).toMatchObject({
+      replayReasoningContent: true,
+      qwenPreserveThinking: true,
+    });
+    await fastify.close();
+  });
+
   it('selects the quirks block matching the resolved builtin when preferred APIs are ambiguous', async () => {
     const fastify = Fastify();
     await registerModelsRoute(fastify);
