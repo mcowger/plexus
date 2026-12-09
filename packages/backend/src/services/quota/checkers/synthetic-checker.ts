@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface SyntheticWeeklyPercentLimit {
   nextRegenAt?: string;
@@ -56,6 +56,7 @@ export default defineChecker({
     const endpoint = ctx.getOption<string>('endpoint', 'https://api.synthetic.new/v2/quotas');
 
     const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'GET',
       headers: {
         ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),

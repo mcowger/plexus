@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface RoutingRunRequestsResponse {
   requests_used_today: number;
@@ -33,6 +33,7 @@ export default defineChecker({
     const endpoint = ctx.getOption<string>('endpoint', 'https://api.routing.run/v1/user/requests');
 
     const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'GET',
       headers: {
         Authorization: `Bearer ${apiKey}`,

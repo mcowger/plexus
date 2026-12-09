@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../../../utils/logger';
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 // Cline balances are denominated in microcredits; 1,000,000 microcredits = 1 USD credit.
 const MICROCREDITS_PER_USD = 1_000_000;
@@ -43,6 +43,7 @@ interface ClineApiEnvelope<T> {
 async function clineRequest<T>(endpoint: string, apiKey: string, init?: RequestInit): Promise<T> {
   const response = await fetch(endpoint, {
     ...init,
+    signal: init?.signal ?? AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
     method: init?.method ?? 'GET',
     headers: {
       Authorization: `Bearer ${apiKey}`,

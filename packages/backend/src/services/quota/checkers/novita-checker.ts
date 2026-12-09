@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../../../utils/logger';
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface NovitaBalanceResponse {
   availableBalance: string;
@@ -23,6 +23,7 @@ export default defineChecker({
 
     logger.silly(`Calling ${endpoint}`);
     const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'GET',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     });

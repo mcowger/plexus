@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../../../utils/logger';
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface KiloBalanceResponse {
   balance?: number;
@@ -28,7 +28,11 @@ export default defineChecker({
     };
     if (organizationId) headers['x-kilocode-organizationid'] = organizationId;
 
-    const response = await fetch(endpoint, { method: 'GET', headers });
+    const response = await fetch(endpoint, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
+    });
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
 
     const data: KiloBalanceResponse = await response.json();

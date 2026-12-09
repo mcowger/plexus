@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface NagaBalanceResponse {
   balance: string;
@@ -19,6 +19,7 @@ export default defineChecker({
     const endpoint = ctx.getOption<string>('endpoint', 'https://api.naga.ac/v1/account/balance');
 
     const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'GET',
       headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
     });

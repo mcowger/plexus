@@ -11,6 +11,9 @@ import {
 
 // ── Context passed to each checker's check() method ─────────────────────────
 
+/** Upper bound for a quota checker's upstream HTTP call, so a hung endpoint cannot stall the check queue. */
+export const CHECKER_FETCH_TIMEOUT_MS = 15_000;
+
 export interface MeterContext {
   checkerId: string;
   provider: string;
