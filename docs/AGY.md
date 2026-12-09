@@ -28,7 +28,7 @@ All of this was tested against agy 1.5.22 on Bun 1.4.5, using `gemini-4-hydrogen
 
 ## Bun facts the design depends on
 
-- `Bun.serve({ http2: true })` negotiates HTTP/2 over TLS through ALPN. Supported since 1.4.1 ([release notes](https://bun.com/blog/bun-v1.4.1)). Plexus pins 1.4.4.
+- `Bun.serve({ http2: true })` negotiates HTTP/2 over TLS through ALPN. Supported since 1.4.1 ([release notes](https://bun.com/blog/bun-v1.4.1)). Plexus pins 1.4.5.
 - `Bun.serve` takes per-host SNI certs as `tls: [{ serverName, key, cert }]`, but only at startup. `server.reload()` swaps handlers only ("Passing other options … has no effect" in `bun-types` `serve.d.ts`), and there's no SNI callback.
 - `server.stop()` without arguments stops accepting connections, closes idle keep-alive connections right away, and closes the rest once their in-flight response completes.
 - `server.requestIP(req)` returns the peer address and port.

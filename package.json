@@ -72,17 +72,21 @@
     "@earendil-works/pi-ai": "1.8.0"
   },
   "devDependencies": {
-    "@redocly/cli": "^2.85.0",
+    "@redocly/cli": "^2.88.0",
     "agent-browser": "^0.45.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "bun-types": "1.4.5",
-    "lefthook": "^2.2.4",
-    "octokit": "^5.0.5",
+    "lefthook": "^2.3.2",
+    "octokit": "^5.0.7",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.4"
+    },
+    "dompurify": "^3.5.0",
     "zod": "^4.6.7"
   }
 }
