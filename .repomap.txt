@@ -1941,7 +1941,7 @@ packages/backend/src/services/vision/vision-descriptor-service.ts:47 [method] Vi
 packages/backend/src/services/vision/vision-descriptor-service.ts:61 [method] VisionDescriptorService.process
 packages/backend/src/services/vision/vision-descriptor-service.ts:91 [method] VisionDescriptorService.hasImages
 packages/backend/src/services/vision/vision-request-preprocessor.ts:10 [function] preprocessVisionRequest
-packages/backend/src/static-asset.ts:119 [function] serveAssetBytes
+packages/backend/src/static-asset.ts:123 [function] serveAssetBytes
 packages/backend/src/static-asset.ts:36 [function] negotiateEncoding
 packages/backend/src/static-asset.ts:56 [function] etagMatches
 packages/backend/src/static-asset.ts:65 [function] hashFor
@@ -2806,7 +2806,7 @@ packages/frontend/src/lib/sessions.ts:64 [interface] SessionTurn
 packages/frontend/src/lib/sessions.ts:77 [interface] ToolAggregate
 packages/frontend/src/lib/sessions.ts:84 [interface] SessionStats
 packages/frontend/src/lib/sessions.ts:99 [interface] SessionAnalysis
-packages/frontend/src/lib/versionCheck.ts:133 [interface] BlockingFormDocument
+packages/frontend/src/lib/versionCheck.ts:141 [interface] BlockingFormDocument
 packages/frontend/src/lib/versionCheck.ts:42 [interface] ParsedVersion
 packages/frontend/src/pages/detailed-usage/types.ts:18 [interface] MetricConfig
 packages/frontend/src/pages/detailed-usage/types.ts:26 [interface] AggregatedPoint
