@@ -1,11 +1,19 @@
-# OpenCodeReview PR Review (primary reviewer; Cora is a manual-only fallback, see cora-review.yml)
+# OpenCodeReview PR Review
 #
 # Decisions behind this workflow (grilled and agreed):
 # - Reusable action floats on `alibaba/open-code-review@main` with `ocr_version: latest`.
 #   Pinning only the action does NOT freeze the CLI, so floating both is the
 #   accepted trade-off: zero maintenance, review behavior may drift with releases.
-# - Model is claude-opus-5-5 via the existing LLM_API_HOST / LLM_API_KEY secrets (same
-#   gateway Cora used, but over the Anthropic Messages API at /v1/messages).
+# - Model is the `code-review` Plexus alias (via the existing LLM_API_HOST /
+#   LLM_API_KEY secrets, Anthropic Messages API at /v1/messages). Retarget the
+#   alias in Plexus to change models — no workflow edit needed. Currently
+#   backed by ember-1.1 (meta/muse-ember-1.1, 1,048,576 context).
+# - The action has no max_tokens input, so the seed step below pre-writes
+#   `max_tokens` into ~/.opencodereview/config.json (per-subtask prompt
+#   ceiling; template default is 200000). The action's per-key `ocr config
+#   set` calls preserve it. Keep it in step with the alias's context window:
+#   900000 leaves headroom under 1048576 for the 16384 output cap and token
+#   estimation error. Lower it if the alias is retargeted to a smaller model.
 # - `llm_extra_body` sets `output_config.effort: high` (Anthropic thinking level).
 #   `llm_reasoning_effort` is NOT used: the action rejects it on the Anthropic
 #   protocol, since the Anthropic API drops unknown body fields.
@@ -76,7 +84,7 @@ jobs:
     # Must stay >= review_task_timeout below: the job timeout killed a review
     # that still had task budget left. Keep the two in step.
     timeout-minutes: 15
-    # Drafts are skipped until ready for review (Cora parity). On-demand
+    # Drafts are skipped until ready for review. On-demand
     # /open-code-review comments from collaborators always run (explicit request).
     if: |
       (github.event_name == 'pull_request_target' && github.event.pull_request.draft == false)
@@ -205,9 +213,17 @@ jobs:
             */v1) ;;
             *) base="$base/v1" ;;
           esac
-          # Unlike Cora (which takes a base URL), OCR wants the full
-          # endpoint URL. The Anthropic protocol speaks /v1/messages.
+          # OCR wants the full endpoint URL. The Anthropic protocol
+          # speaks /v1/messages.
           echo "url=$base/messages" >> "$GITHUB_OUTPUT"
+
+      # Pre-seed OCR's per-subtask prompt ceiling (see header). Must run
+      # before the action, whose configure step only sets llm.* keys.
+      - name: Seed OCR max_tokens
+        if: steps.review-gate.outputs.should_run == 'true'
+        run: |
+          mkdir -p "$HOME/.opencodereview"
+          printf '{"max_tokens": 900000}\n' > "$HOME/.opencodereview/config.json"
 
       - name: Run OpenCodeReview
         id: ocr
@@ -216,7 +232,7 @@ jobs:
         with:
           llm_url: ${{ steps.llm.outputs.url }}
           llm_auth_token: ${{ secrets.LLM_API_KEY }}
-          llm_model: claude-opus-5-5
+          llm_model: code-review
           llm_use_anthropic: 'true'
           llm_extra_body: '{"output_config": {"effort": "high"}}'
           route_severity_below: low

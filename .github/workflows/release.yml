@@ -278,7 +278,7 @@ jobs:
         with:
           anthropic_api_key: ${{ env.LLM_API_KEY }}
           claude_args: |
-            --model ${{ vars.LLM_MODEL_ID }}
+            --model rel-notes
             --effort medium
             --max-turns 10
             --allowedTools "Read,Write"
@@ -288,6 +288,11 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.setup.outputs.tag }}
           ANTHROPIC_BASE_URL: ${{ secrets.LLM_API_HOST }}
+          # `rel-notes` is an unrecognized model ID to Claude Code, which
+          # otherwise assumes a window that may not match the alias's real
+          # one. The alias is backed by ember-1.1 (context_length 1048576);
+          # keep this in step if it is retargeted to a smaller-context model.
+          CLAUDE_CODE_MAX_CONTEXT_TOKENS: '1048576'
 
       - name: Check agent-generated notes
         id: read_notes
