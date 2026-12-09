@@ -25,6 +25,7 @@ describe('Ollama quota checker', () => {
     const meters = await checker.check(ctx());
 
     expect(fetchSpy).toHaveBeenCalledWith('https://ollama.com/api/balance', {
+      signal: expect.any(AbortSignal),
       method: 'GET',
       headers: { Authorization: 'Bearer ollama-api-key', Accept: 'application/json' },
     });

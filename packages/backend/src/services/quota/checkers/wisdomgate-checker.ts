@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../../../utils/logger';
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface WisdomGateBalanceResponse {
   available_balance: number;
@@ -24,6 +24,7 @@ export default defineChecker({
 
     logger.silly(`Calling ${BALANCE_ENDPOINT}`);
     const response = await fetch(BALANCE_ENDPOINT, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'GET',
       headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
     });

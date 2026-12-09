@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../../../utils/logger';
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface NanoGPTUsageWindow {
   used?: number;
@@ -64,7 +64,11 @@ export default defineChecker({
     let lastError: string | null = null;
 
     for (const headers of authStrategies) {
-      const response = await fetch(endpoint, { method: 'GET', headers });
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
+      });
       if (response.ok) {
         data = await response.json();
         break;

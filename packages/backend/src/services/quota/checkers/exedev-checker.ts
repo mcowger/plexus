@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../../../utils/logger';
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface ExeDevCreditsResponse {
   monthly_allowance_usd: number;
@@ -58,6 +58,7 @@ export default defineChecker({
     logger.silly(`[exedev] Calling ${endpoint}`);
 
     const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

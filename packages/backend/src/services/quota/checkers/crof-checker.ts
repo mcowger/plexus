@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 interface CrofUsageResponse {
   credits: number;
@@ -19,6 +19,7 @@ export default defineChecker({
     const endpoint = ctx.getOption<string>('endpoint', 'https://crof.ai/usage_api/');
 
     const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'GET',
       headers: {
         Authorization: `Bearer ${apiKey}`,

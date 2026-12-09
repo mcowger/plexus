@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { logger } from '../../../utils/logger';
 import { OAuthAuthManager } from '../../oauth/oauth-auth-manager';
 import type { OAuthProvider } from '../../oauth/oauth-providers';
-import { defineChecker } from '../checker-registry';
+import { CHECKER_FETCH_TIMEOUT_MS, defineChecker } from '../checker-registry';
 
 const ClaudeUsageWindowSchema = z.object({
   utilization: z.number(),
@@ -221,6 +221,7 @@ export default defineChecker({
 
     logger.silly(`Fetching usage from ${endpoint}`);
     const response = await fetch(endpoint, {
+      signal: AbortSignal.timeout(CHECKER_FETCH_TIMEOUT_MS),
       method: 'GET',
       headers: {
         Authorization: `Bearer ${apiKey}`,
