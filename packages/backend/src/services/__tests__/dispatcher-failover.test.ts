@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn, test } from '
 import { mockLogger } from '../../../test/mocks';
 import { setConfigForTesting } from '../../config';
 import type { UnifiedChatRequest } from '../../types/unified';
+import { isRecord } from '../../utils/is-record';
 // Globally mocked in test/bun-test.setup.ts — imported here only to assert on
 // the warn calls the strip-and-retry paths emit.
 import { logger } from '../../utils/logger';
@@ -16,6 +17,23 @@ const fetchMock: any = mock(async (): Promise<any> => {
 beforeEach(() => {
   spyOn(globalThis, 'fetch').mockImplementation(fetchMock as any);
 });
+
+/** Parses the JSON body sent on the Nth fetch call, validated at the boundary. */
+function sentJsonBody(callIndex: number): Record<string, unknown> {
+  const call = fetchMock.mock.calls[callIndex];
+  const init: unknown = Array.isArray(call) ? call[1] : undefined;
+  if (
+    typeof init !== 'object' ||
+    init === null ||
+    !('body' in init) ||
+    typeof init.body !== 'string'
+  ) {
+    throw new Error(`fetch call ${callIndex} has no string body`);
+  }
+  const parsed: unknown = JSON.parse(init.body);
+  if (!isRecord(parsed)) throw new Error(`fetch call ${callIndex} body is not a JSON object`);
+  return parsed;
+}
 
 function makeConfig(options?: { failoverEnabled?: boolean; targetCount?: number }) {
   const failoverEnabled = options?.failoverEnabled ?? true;
@@ -920,6 +938,91 @@ describe('Dispatcher Failover', () => {
     // the SAME already-stripped param, so the loop stops there instead of
     // spinning until the retry bound is exhausted.
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('same-target retry: strips an unsupported thinking.display value and retries', async () => {
+    setConfigForTesting(makeAnthropicMessagesConfig({ targetCount: 1 }));
+    fetchMock
+      .mockImplementationOnce(async () =>
+        errorResponse(400, 'unsupported `thinking.display` value `updates`')
+      )
+      .mockImplementationOnce(async () => successMessagesResponse('model-1'));
+
+    const dispatcher = new Dispatcher();
+    const request = makeMessagesRequest([{ role: 'user', content: 'hi' }], {
+      thinking: { type: 'adaptive', display: 'updates' },
+    });
+    const response = await dispatcher.dispatch(request);
+
+    expect((response as any).plexus?.finalAttemptProvider).toBe('p1');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const retriedBody = sentJsonBody(1);
+    expect(retriedBody.thinking).toEqual({ type: 'adaptive' });
+    // The rejection is value-level: only the unsupported display is removed.
+    expect(retriedBody.model).toBe('model-1');
+
+    // Copy-on-write: the caller's original body keeps its requested value.
+    expect(request.originalBody.thinking.display).toBe('updates');
+  });
+
+  test('same-target retry: satisfies strict tool schemas by dropping every optional property', async () => {
+    setConfigForTesting(makeAnthropicMessagesConfig({ targetCount: 1 }));
+    fetchMock
+      .mockImplementationOnce(async () =>
+        errorResponse(
+          400,
+          "'required' is required to be supplied and to be an array including every key in " +
+            "properties. Missing 'max_results'."
+        )
+      )
+      .mockImplementationOnce(async () => successMessagesResponse('model-1'));
+
+    const readTool = {
+      name: 'Read',
+      input_schema: {
+        type: 'object',
+        properties: { file_path: { type: 'string' }, offset: { type: 'number' } },
+        required: ['file_path'],
+      },
+    };
+    const toolSearch = {
+      name: 'ToolSearch',
+      input_schema: {
+        type: 'object',
+        properties: { query: { type: 'string' }, max_results: { type: 'number', default: 5 } },
+        required: ['query'],
+        additionalProperties: false,
+      },
+    };
+
+    const dispatcher = new Dispatcher();
+    const response = await dispatcher.dispatch(
+      makeMessagesRequest([{ role: 'user', content: 'hi' }], { tools: [readTool, toolSearch] })
+    );
+
+    expect((response as any).plexus?.finalAttemptProvider).toBe('p1');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    expect(sentJsonBody(1).tools).toEqual([
+      {
+        name: 'Read',
+        input_schema: {
+          type: 'object',
+          properties: { file_path: { type: 'string' } },
+          required: ['file_path'],
+        },
+      },
+      {
+        name: 'ToolSearch',
+        input_schema: {
+          type: 'object',
+          properties: { query: { type: 'string' } },
+          required: ['query'],
+          additionalProperties: false,
+        },
+      },
+    ]);
   });
 
   test('same-target retry: strips stale thinking-block signatures and retries instead of failing over', async () => {

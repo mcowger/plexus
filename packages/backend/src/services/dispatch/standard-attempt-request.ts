@@ -11,25 +11,30 @@ import {
   createAdvisorResultStripState,
   createEncryptedReasoningStripState,
   createLiteToolStripState,
+  createStrictToolSchemaStripState,
   createThinkingSignatureStripState,
   createUnsupportedParamStripState,
   deleteDottedPath,
   MAX_ADVISOR_RESULT_STRIP_RETRIES,
   MAX_ENCRYPTED_REASONING_STRIP_RETRIES,
   MAX_LITE_TOOL_STRIP_RETRIES,
+  MAX_STRICT_TOOL_SCHEMA_STRIP_RETRIES,
   MAX_THINKING_SIGNATURE_STRIP_RETRIES,
   MAX_UNSUPPORTED_PARAM_STRIP_RETRIES,
   planAdvisorResultStrip,
   planEncryptedReasoningStrip,
   planLiteToolStrip,
+  planStrictToolSchemaStrip,
   planThinkingSignatureStrip,
   planUnsupportedParamStrip,
   refundAdvisorResultStrip,
   refundEncryptedReasoningStrip,
+  refundStrictToolSchemaStrip,
   refundThinkingSignatureStrip,
   stripAdvisorResultBlocks,
   stripEncryptedReasoningItems,
   stripLiteUnsupportedTools,
+  stripOptionalToolSchemaProperties,
   stripThinkingSignatureBlocks,
 } from './dispatcher-auto-compat';
 import type { RetryAttemptRecord } from './dispatcher-types';
@@ -211,6 +216,7 @@ async function runStandardAttempt(
   // dispatcher-auto-compat.ts for the matching/bound logic). Independent
   // budgets bound each mechanism even when retries interleave.
   const paramStripState = createUnsupportedParamStripState();
+  const strictToolSchemaStripState = createStrictToolSchemaStripState();
   const thinkingStripState = createThinkingSignatureStripState();
   const advisorStripState = createAdvisorResultStripState();
   const liteToolStripState = createLiteToolStripState();
@@ -503,6 +509,25 @@ async function runStandardAttempt(
           // resending the SAME payload would just repeat the identical
           // upstream rejection, so fall through to normal failover/error
           // handling below instead of retrying this target again.
+        }
+
+        const strictSchemaProperty = planStrictToolSchemaStrip(
+          errorText,
+          strictToolSchemaStripState
+        );
+        if (strictSchemaProperty) {
+          const stripResult = stripOptionalToolSchemaProperties(providerPayload);
+          if (stripResult.strippedCount > 0) {
+            providerPayload = stripResult.payload;
+            logger.warn(
+              `Auto-compat: ${route.provider}/${route.model} rejected strict-mode tool schema ` +
+                `property '${strictSchemaProperty}' — removed ${stripResult.strippedCount} ` +
+                `optional tool parameter(s) across all schemas and retrying the same target ` +
+                `(attempt ${strictToolSchemaStripState.attempts}/${MAX_STRICT_TOOL_SCHEMA_STRIP_RETRIES})`
+            );
+            continue;
+          }
+          refundStrictToolSchemaStrip(strictToolSchemaStripState, strictSchemaProperty);
         }
 
         // Gated on targetApiType so an unrelated 400 that happens to match

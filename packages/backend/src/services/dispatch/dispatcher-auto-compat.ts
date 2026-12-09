@@ -5,6 +5,7 @@ import { clampAnthropicEffortAndThinking } from '../../transformers/anthropic/th
 import { projectReasoningForResponses } from '../../transformers/utils';
 import type { UnifiedChatRequest } from '../../types/unified';
 import { getApiBaseType } from '../../utils/api-format';
+import { isRecord } from '../../utils/is-record';
 import { logger } from '../../utils/logger';
 import type { GenerationIntent } from '../pi-ai/generation';
 import { normalizeVerbosity } from '../pi-ai/generation';
@@ -982,6 +983,16 @@ const UNSUPPORTED_PARAMETER_PATTERN =
   /(?:unsupported|unknown) parameter[:\s]+['"`]?([\w.[\]]+)['"`]?/i;
 
 /**
+ * Matches value-level rejections that name the field instead of calling it a
+ * "parameter", e.g. Meta's
+ * ``unsupported `thinking.display` value `updates` ``. Stripping the named
+ * field lets the upstream apply its own default for that value (for thinking
+ * display, Meta documents `summarized`/`omitted`; dropping a client's newer
+ * `updates` falls back to the default).
+ */
+const UNSUPPORTED_VALUE_PATTERN = /unsupported\s+['"`]([\w.[\]]+)['"`]\s+value\b/i;
+
+/**
  * Canonicalizes bracket-notation segments to dotted form
  * (`messages[0].name` → `messages.0.name`) so `deleteDottedPath` — which
  * only understands dot-separated segments — receives the path in the form
@@ -999,7 +1010,9 @@ function normalizeBracketSegments(path: string): string {
  */
 export function matchUnsupportedParameter(responseBody: string): string | undefined {
   if (!responseBody) return undefined;
-  const paramName = UNSUPPORTED_PARAMETER_PATTERN.exec(responseBody)?.[1];
+  const paramName =
+    UNSUPPORTED_PARAMETER_PATTERN.exec(responseBody)?.[1] ??
+    UNSUPPORTED_VALUE_PATTERN.exec(responseBody)?.[1];
   return paramName === undefined ? undefined : normalizeBracketSegments(paramName);
 }
 
@@ -1234,6 +1247,147 @@ export function planUnsupportedParamStrip(
   state.attempts++;
   state.strippedParams.add(paramName);
   return paramName;
+}
+
+/**
+ * Matches strict-mode schema validation failures that name a property missing
+ * from `required`, e.g. Meta's
+ * `'required' is required to be supplied and to be an array including every
+ * key in properties. Missing 'max_results'.` Under the strict subset EVERY
+ * declared property must appear in `required`, so a single pass removes every
+ * optional property from the tool schemas rather than burning one round-trip
+ * per property.
+ */
+const STRICT_TOOL_SCHEMA_MISSING_PROPERTY_PATTERN =
+  /including every key in properties[\s\S]*?Missing\s+['"`]([\w.[\]]+)['"`]/i;
+
+/** Extracts the optional tool-schema property named by a strict-mode 400. */
+export function matchStrictToolSchemaMissingProperty(responseBody: string): string | undefined {
+  if (!responseBody) return undefined;
+  const property = STRICT_TOOL_SCHEMA_MISSING_PROPERTY_PATTERN.exec(responseBody)?.[1];
+  return property === undefined ? undefined : normalizeBracketSegments(property);
+}
+
+/** Tracks strict tool-schema strip-and-retry progress for one target. */
+export interface StrictToolSchemaStripState {
+  attempts: number;
+  strippedProperties: Set<string>;
+}
+
+export function createStrictToolSchemaStripState(): StrictToolSchemaStripState {
+  return { attempts: 0, strippedProperties: new Set() };
+}
+
+/** Per-target, per-request bound, matching the unsupported-param budget. */
+export const MAX_STRICT_TOOL_SCHEMA_STRIP_RETRIES = 2;
+
+/**
+ * Decides whether a strict-schema 400 should trigger another same-target
+ * retry, recording the attempt when it does. Returns the optional property to
+ * remove from matching tool schemas, or `undefined` when the body is not a
+ * strict-schema rejection, the property was already stripped, or the retry
+ * bound is reached.
+ */
+export function planStrictToolSchemaStrip(
+  responseBody: string,
+  state: StrictToolSchemaStripState
+): string | undefined {
+  if (state.attempts >= MAX_STRICT_TOOL_SCHEMA_STRIP_RETRIES) return undefined;
+  const property = matchStrictToolSchemaMissingProperty(responseBody);
+  if (!property || state.strippedProperties.has(property)) return undefined;
+  state.attempts++;
+  state.strippedProperties.add(property);
+  return property;
+}
+
+/**
+ * Refunds a planned strict-schema strip when the payload contained nothing to
+ * remove, mirroring the other reactive-compat refunds. The call site must not
+ * retry in that case; refunding keeps the budget available for a later,
+ * genuinely strippable strict-schema 400.
+ */
+export function refundStrictToolSchemaStrip(
+  state: StrictToolSchemaStripState,
+  property: string
+): void {
+  if (state.strippedProperties.delete(property)) state.attempts--;
+}
+
+interface ToolSchemaContainer {
+  schema: Record<string, unknown>;
+  replace: (nextSchema: Record<string, unknown>) => Record<string, unknown>;
+}
+
+/** Locates the parameters schema on each supported tool wire shape. */
+function toolSchemaContainer(tool: unknown): ToolSchemaContainer | undefined {
+  if (!isRecord(tool)) return undefined;
+
+  if (isRecord(tool.input_schema)) {
+    return {
+      schema: tool.input_schema,
+      replace: (nextSchema) => ({ ...tool, input_schema: nextSchema }),
+    };
+  }
+  const fn = tool.function;
+  if (isRecord(fn) && isRecord(fn.parameters)) {
+    return {
+      schema: fn.parameters,
+      replace: (nextSchema) => ({
+        ...tool,
+        function: { ...fn, parameters: nextSchema },
+      }),
+    };
+  }
+  if (isRecord(tool.parameters)) {
+    return {
+      schema: tool.parameters,
+      replace: (nextSchema) => ({ ...tool, parameters: nextSchema }),
+    };
+  }
+  return undefined;
+}
+
+export interface StripOptionalToolSchemaPropertiesResult {
+  payload: Record<string, unknown>;
+  /** Number of optional properties removed across all tool schemas. */
+  strippedCount: number;
+}
+
+/**
+ * Removes EVERY optional tool-schema property (one absent from `required`)
+ * from every tool in one pass. Strict-mode validation requires `required` to
+ * list every key in `properties`; dropping the optional keys satisfies that
+ * without forcing clients/models to supply parameters they intentionally made
+ * optional. Copy-on-write: the input payload and untouched tools/schemas are
+ * shared, never mutated. Returns the input reference when nothing changed.
+ */
+export function stripOptionalToolSchemaProperties(
+  payload: Record<string, unknown>
+): StripOptionalToolSchemaPropertiesResult {
+  const tools = payload.tools;
+  if (!Array.isArray(tools)) return { payload, strippedCount: 0 };
+
+  let strippedCount = 0;
+  const nextTools = tools.map((tool: unknown) => {
+    const container = toolSchemaContainer(tool);
+    if (!container) return tool;
+
+    const { schema } = container;
+    const properties = schema.properties;
+    if (!isRecord(properties)) return tool;
+
+    const required = Array.isArray(schema.required) ? schema.required : [];
+    const optionalKeys = Object.keys(properties).filter((key) => !required.includes(key));
+    if (optionalKeys.length === 0) return tool;
+
+    const nextProperties = { ...properties };
+    for (const key of optionalKeys) delete nextProperties[key];
+    strippedCount += optionalKeys.length;
+    return container.replace({ ...schema, properties: nextProperties });
+  });
+
+  if (strippedCount === 0) return { payload, strippedCount: 0 };
+  return { payload: { ...payload, tools: nextTools }, strippedCount };
 }
 
 // A rejected encrypted item can indicate an account change. Remove all
