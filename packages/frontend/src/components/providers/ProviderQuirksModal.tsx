@@ -119,6 +119,8 @@ interface CompatDraft {
   supportsTemperature: TriState;
   supportsReasoningEffort: TriState;
   requiresReasoningContentOnAssistantMessages: TriState;
+  replayReasoningContent: TriState;
+  qwenPreserveThinking: TriState;
   forceAdaptiveThinking: TriState;
   thinkingFormat: '' | ThinkingFormatValue;
   maxTokensField: '' | MaxTokensFieldValue;
@@ -199,6 +201,8 @@ function blankCompat(): CompatDraft {
     supportsTemperature: 'unset',
     supportsReasoningEffort: 'unset',
     requiresReasoningContentOnAssistantMessages: 'unset',
+    replayReasoningContent: 'unset',
+    qwenPreserveThinking: 'unset',
     forceAdaptiveThinking: 'unset',
     thinkingFormat: '',
     maxTokensField: '',
@@ -251,6 +255,8 @@ function compatToDraft(compat: QuirksCompat | undefined): CompatDraft {
     requiresReasoningContentOnAssistantMessages: toTri(
       compat?.requiresReasoningContentOnAssistantMessages
     ),
+    replayReasoningContent: toTri(compat?.replayReasoningContent),
+    qwenPreserveThinking: toTri(compat?.qwenPreserveThinking),
     forceAdaptiveThinking: toTri(compat?.forceAdaptiveThinking),
     thinkingFormat: compat?.thinkingFormat ?? '',
     maxTokensField: compat?.maxTokensField ?? '',
@@ -347,6 +353,18 @@ function draftToCompat(compat: CompatDraft): QuirksCompat | undefined {
   const reasoningContent = triToBool(compat.requiresReasoningContentOnAssistantMessages);
   if (reasoningContent !== undefined) {
     out.requiresReasoningContentOnAssistantMessages = reasoningContent;
+    any = true;
+  }
+
+  const replay = triToBool(compat.replayReasoningContent);
+  if (replay !== undefined) {
+    out.replayReasoningContent = replay;
+    any = true;
+  }
+
+  const qwenPreserve = triToBool(compat.qwenPreserveThinking);
+  if (qwenPreserve !== undefined) {
+    out.qwenPreserveThinking = qwenPreserve;
     any = true;
   }
 
@@ -632,6 +650,24 @@ function CompatEditor({
             <TriSelect
               value={compat.requiresReasoningContentOnAssistantMessages}
               onChange={(value) => set({ requiresReasoningContentOnAssistantMessages: value })}
+            />
+          </label>
+        )}
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Replay reasoning_content</span>
+            <TriSelect
+              value={compat.replayReasoningContent}
+              onChange={(value) => set({ replayReasoningContent: value })}
+            />
+          </label>
+        )}
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Qwen preserve thinking</span>
+            <TriSelect
+              value={compat.qwenPreserveThinking}
+              onChange={(value) => set({ qwenPreserveThinking: value })}
             />
           </label>
         )}

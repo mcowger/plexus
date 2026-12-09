@@ -273,6 +273,17 @@ and override the common traits. Model-specific maps replace the common
 thinking-level map; individual `compat` flags merge. No `pi_ai_model_id` is
 needed. Unknown traits remain unknown and are not advertised or rewritten.
 
+Reasoning models on engines with prefix caching (llama.cpp, Strata, vLLM,
+LM Studio, Ollama) reuse their KV cache only when the new prompt starts with
+exactly the tokens already cached, including the previous turn's reasoning.
+The oh-my-pi client defaults `replayReasoningContent` to on for loopback and
+private base URLs but off for remote ones, so a remotely hosted engine loses
+its cache on most turns. Set `compat.replayReasoningContent: true` (send prior
+`reasoning_content` back verbatim) and, for Qwen templates,
+`compat.qwenPreserveThinking: true` (render `<think>` for older turns) under
+`pi_ai_quirks.<api>.compat` or `models.<id>.compat`. Both are advertised to
+clients in `pi_options` on `GET /v1/models` and override the client heuristic.
+
 Separately, when a Responses target rejects replayed encrypted reasoning as
 unverifiable, Plexus removes encrypted reasoning and strips optional item IDs
 from the outputs generated after it before retrying once. Tool results keep
