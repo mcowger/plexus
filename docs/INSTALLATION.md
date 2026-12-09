@@ -4,7 +4,7 @@ Plexus can be run via Docker, as a standalone binary, or from source using Bun.
 
 ## Prerequisites
 
-- **Bun 1.4.4+**: Plexus is built with [Bun](https://bun.sh/). If you are running from source or building binaries, you will need Bun 1.4.4 or newer installed (`mise install` installs the pinned 1.4.4; Docker and CI pin `oven/bun:1.4.4`).
+- **Bun 1.4.5+**: Plexus is built with [Bun](https://bun.sh/). If you are running from source or building binaries, you will need Bun 1.4.5 or newer installed (`mise install` installs the pinned 1.4.5; Docker and CI pin `oven/bun:1.4.5`).
 
 ## Docker (Preferred)
 
