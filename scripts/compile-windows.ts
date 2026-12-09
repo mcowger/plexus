@@ -15,6 +15,7 @@ function buildFrontendIfNeeded() {
     'packages/frontend/dist/index.html',
     'packages/frontend/dist/main.js',
     'packages/frontend/dist/main.css',
+    'packages/frontend/dist/chunk-manifest.js',
   ];
 
   if (frontendDistFiles.every((file) => existsSync(resolve(file)))) return;

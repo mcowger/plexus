@@ -14,8 +14,8 @@ import { Login } from './pages/Login';
 // only when its route is first visited (hashed, immutable-cached). The
 // shell (layout, contexts, login) stays in the entry bundle so first paint
 // never waits on Playground/Monaco/Recharts code.
-const lazyPage = (load: () => Promise<Record<string, React.ComponentType<any>>>, name: string) =>
-  lazy(async () => ({ default: (await load())[name] }));
+const lazyPage = <M, K extends keyof M>(load: () => Promise<M>, name: K) =>
+  lazy(async () => ({ default: (await load())[name] as React.ComponentType }));
 
 const Dashboard = lazyPage(() => import('./pages/Dashboard'), 'Dashboard');
 const Logs = lazyPage(() => import('./pages/Logs'), 'Logs');

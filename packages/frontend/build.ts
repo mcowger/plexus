@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import { existsSync, watch } from 'fs';
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises';
+import { basename } from 'path';
 
 import { build } from 'bun';
 
@@ -63,13 +64,6 @@ const runBuild = async () => {
     await mkdir('./dist');
   }
 
-  // Split builds emit content-hashed chunks; drop stale ones from previous
-  // builds so dist (and compiled binaries embedding dist/*.js) don't grow
-  // unboundedly in watch mode.
-  for (const file of await readdir('./dist')) {
-    if (file.endsWith('.js')) await rm(`./dist/${file}`, { force: true });
-  }
-
   try {
     await buildCSS();
     await copyAssets();
@@ -104,6 +98,18 @@ const runBuild = async () => {
     return;
   }
 
+  // Stale-chunk cleanup runs only after a successful build, diffed against
+  // what this build emitted: a failed rebuild leaves the last good bundle
+  // (entry + manifest) intact for the backend watcher and browsers, and
+  // dist/compiled binaries don't accumulate orphaned hashed chunks.
+  // chunk-manifest.js is kept until it is rewritten below.
+  const emitted = new Set(result.outputs.map((o) => basename(o.path)));
+  for (const file of await readdir('./dist')) {
+    if (file.endsWith('.js') && file !== 'chunk-manifest.js' && !emitted.has(file)) {
+      await rm(`./dist/${file}`, { force: true });
+    }
+  }
+
   // HTML Injection. The built entry keeps type="module" (deferred by
   // default, fetched in parallel with parsing) — do not strip it.
   let html = await readFile('index.html', 'utf-8');
@@ -113,7 +119,9 @@ const runBuild = async () => {
   // VersionReloader polls this meta tag instead of /ui/main.js alone, so a
   // rebuild touching only a lazy chunk is still detected.
   const buildHash = createHash('sha256');
-  const jsFiles = (await readdir('./dist')).filter((f) => f.endsWith('.js')).sort();
+  const jsFiles = (await readdir('./dist'))
+    .filter((f) => f.endsWith('.js') && f !== 'chunk-manifest.js')
+    .sort();
   for (const file of jsFiles) {
     buildHash.update(file);
     buildHash.update(await readFile(`./dist/${file}`));
