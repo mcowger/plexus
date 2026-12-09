@@ -29,11 +29,12 @@ import {
   planUnsupportedParamStrip,
   refundAdvisorResultStrip,
   refundEncryptedReasoningStrip,
+  refundStrictToolSchemaStrip,
   refundThinkingSignatureStrip,
   stripAdvisorResultBlocks,
   stripEncryptedReasoningItems,
   stripLiteUnsupportedTools,
-  stripOptionalToolSchemaProperty,
+  stripOptionalToolSchemaProperties,
   stripThinkingSignatureBlocks,
 } from './dispatcher-auto-compat';
 import type { RetryAttemptRecord } from './dispatcher-types';
@@ -515,20 +516,18 @@ async function runStandardAttempt(
           strictToolSchemaStripState
         );
         if (strictSchemaProperty) {
-          const stripResult = stripOptionalToolSchemaProperty(
-            providerPayload,
-            strictSchemaProperty
-          );
+          const stripResult = stripOptionalToolSchemaProperties(providerPayload);
           if (stripResult.strippedCount > 0) {
             providerPayload = stripResult.payload;
             logger.warn(
               `Auto-compat: ${route.provider}/${route.model} rejected strict-mode tool schema ` +
-                `property '${strictSchemaProperty}' — removed it from ` +
-                `${stripResult.strippedCount} optional tool parameter schema(s) and retrying the ` +
-                `same target (attempt ${strictToolSchemaStripState.attempts}/${MAX_STRICT_TOOL_SCHEMA_STRIP_RETRIES})`
+                `property '${strictSchemaProperty}' — removed ${stripResult.strippedCount} ` +
+                `optional tool parameter(s) across all schemas and retrying the same target ` +
+                `(attempt ${strictToolSchemaStripState.attempts}/${MAX_STRICT_TOOL_SCHEMA_STRIP_RETRIES})`
             );
             continue;
           }
+          refundStrictToolSchemaStrip(strictToolSchemaStripState, strictSchemaProperty);
         }
 
         // Gated on targetApiType so an unrelated 400 that happens to match

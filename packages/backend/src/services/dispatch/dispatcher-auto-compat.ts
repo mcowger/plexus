@@ -1253,10 +1253,10 @@ export function planUnsupportedParamStrip(
  * Matches strict-mode schema validation failures that name a property missing
  * from `required`, e.g. Meta's
  * `'required' is required to be supplied and to be an array including every
- * key in properties. Missing 'max_results'.` Under the strict subset the
- * upstream refuses optional tool properties, so the safe conversion is to
- * drop the named optional property rather than forcing every client to
- * supply it.
+ * key in properties. Missing 'max_results'.` Under the strict subset EVERY
+ * declared property must appear in `required`, so a single pass removes every
+ * optional property from the tool schemas rather than burning one round-trip
+ * per property.
  */
 const STRICT_TOOL_SCHEMA_MISSING_PROPERTY_PATTERN =
   /including every key in properties[\s\S]*?Missing\s+['"`]([\w.[\]]+)['"`]/i;
@@ -1300,6 +1300,19 @@ export function planStrictToolSchemaStrip(
   return property;
 }
 
+/**
+ * Refunds a planned strict-schema strip when the payload contained nothing to
+ * remove, mirroring the other reactive-compat refunds. The call site must not
+ * retry in that case; refunding keeps the budget available for a later,
+ * genuinely strippable strict-schema 400.
+ */
+export function refundStrictToolSchemaStrip(
+  state: StrictToolSchemaStripState,
+  property: string
+): void {
+  if (state.strippedProperties.delete(property)) state.attempts--;
+}
+
 interface ToolSchemaContainer {
   schema: Record<string, unknown>;
   replace: (nextSchema: Record<string, unknown>) => Record<string, unknown>;
@@ -1334,23 +1347,23 @@ function toolSchemaContainer(tool: unknown): ToolSchemaContainer | undefined {
   return undefined;
 }
 
-export interface StripOptionalToolSchemaPropertyResult {
+export interface StripOptionalToolSchemaPropertiesResult {
   payload: Record<string, unknown>;
-  /** Number of tool schemas whose optional property was removed. */
+  /** Number of optional properties removed across all tool schemas. */
   strippedCount: number;
 }
 
 /**
- * Removes `property` from every tool schema where it is declared but OPTIONAL
- * (absent from `required`), satisfying strict-mode schema validation without
- * forcing clients/models to supply a parameter they intentionally made
+ * Removes EVERY optional tool-schema property (one absent from `required`)
+ * from every tool in one pass. Strict-mode validation requires `required` to
+ * list every key in `properties`; dropping the optional keys satisfies that
+ * without forcing clients/models to supply parameters they intentionally made
  * optional. Copy-on-write: the input payload and untouched tools/schemas are
  * shared, never mutated. Returns the input reference when nothing changed.
  */
-export function stripOptionalToolSchemaProperty(
-  payload: Record<string, unknown>,
-  property: string
-): StripOptionalToolSchemaPropertyResult {
+export function stripOptionalToolSchemaProperties(
+  payload: Record<string, unknown>
+): StripOptionalToolSchemaPropertiesResult {
   const tools = payload.tools;
   if (!Array.isArray(tools)) return { payload, strippedCount: 0 };
 
@@ -1362,14 +1375,14 @@ export function stripOptionalToolSchemaProperty(
     const { schema } = container;
     const properties = schema.properties;
     if (!isRecord(properties)) return tool;
-    if (!Object.prototype.hasOwnProperty.call(properties, property)) return tool;
 
     const required = Array.isArray(schema.required) ? schema.required : [];
-    if (required.includes(property)) return tool;
+    const optionalKeys = Object.keys(properties).filter((key) => !required.includes(key));
+    if (optionalKeys.length === 0) return tool;
 
     const nextProperties = { ...properties };
-    delete nextProperties[property];
-    strippedCount++;
+    for (const key of optionalKeys) delete nextProperties[key];
+    strippedCount += optionalKeys.length;
     return container.replace({ ...schema, properties: nextProperties });
   });
 

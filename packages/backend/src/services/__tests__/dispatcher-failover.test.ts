@@ -966,7 +966,7 @@ describe('Dispatcher Failover', () => {
     expect(request.originalBody.thinking.display).toBe('updates');
   });
 
-  test('same-target retry: satisfies strict tool schemas by dropping the named optional property', async () => {
+  test('same-target retry: satisfies strict tool schemas by dropping every optional property', async () => {
     setConfigForTesting(makeAnthropicMessagesConfig({ targetCount: 1 }));
     fetchMock
       .mockImplementationOnce(async () =>
@@ -1005,7 +1005,14 @@ describe('Dispatcher Failover', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
 
     expect(sentJsonBody(1).tools).toEqual([
-      readTool,
+      {
+        name: 'Read',
+        input_schema: {
+          type: 'object',
+          properties: { file_path: { type: 'string' } },
+          required: ['file_path'],
+        },
+      },
       {
         name: 'ToolSearch',
         input_schema: {

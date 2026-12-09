@@ -9,7 +9,8 @@ import {
   MAX_UNSUPPORTED_PARAM_STRIP_RETRIES,
   planStrictToolSchemaStrip,
   planUnsupportedParamStrip,
-  stripOptionalToolSchemaProperty,
+  refundStrictToolSchemaStrip,
+  stripOptionalToolSchemaProperties,
 } from '../dispatch/dispatcher-auto-compat';
 import {
   ARRAY_FIELD_PAYLOAD,
@@ -111,13 +112,18 @@ describe('strict tool schema auto-compat', () => {
     );
   });
 
-  test('plans at most one retry per missing property', () => {
+  test('plans at most one retry per missing property and refunds a no-op', () => {
     const state = createStrictToolSchemaStripState();
     expect(planStrictToolSchemaStrip(strictError, state)).toBe('max_results');
     expect(planStrictToolSchemaStrip(strictError, state)).toBeUndefined();
+
+    // A caller that found nothing to strip refunds the attempt, so a later
+    // strict-schema 400 can still use the budget.
+    refundStrictToolSchemaStrip(state, 'max_results');
+    expect(planStrictToolSchemaStrip(strictError, state)).toBe('max_results');
   });
 
-  test('removes only the optional property from the matching tool schema', () => {
+  test('removes every optional property from every tool schema in one pass', () => {
     const readTool = {
       name: 'Read',
       input_schema: {
@@ -137,13 +143,20 @@ describe('strict tool schema auto-compat', () => {
     };
     const payload = { model: 'm', tools: [readTool, toolSearch] };
 
-    const result = stripOptionalToolSchemaProperty(payload, 'max_results');
+    const result = stripOptionalToolSchemaProperties(payload);
 
-    expect(result.strippedCount).toBe(1);
+    expect(result.strippedCount).toBe(2);
     expect(result.payload).toEqual({
       model: 'm',
       tools: [
-        readTool,
+        {
+          name: 'Read',
+          input_schema: {
+            type: 'object',
+            properties: { file_path: { type: 'string' } },
+            required: ['file_path'],
+          },
+        },
         {
           name: 'ToolSearch',
           input_schema: {
@@ -155,15 +168,17 @@ describe('strict tool schema auto-compat', () => {
         },
       ],
     });
-    // Copy-on-write: the original payload and the untouched tool are shared.
-    expect(payload.tools[1]).toBe(toolSearch);
+    // Copy-on-write: the original tools are untouched and fully shared.
     expect(result.payload.tools).not.toBe(payload.tools);
     const retriedTools = result.payload.tools;
     if (!Array.isArray(retriedTools)) throw new Error('tools should remain an array');
-    expect(retriedTools[0]).toBe(readTool);
+    expect(retriedTools[0]).not.toBe(readTool);
+    expect(retriedTools[1]).not.toBe(toolSearch);
+    expect(payload.tools[0]).toBe(readTool);
+    expect(payload.tools[1]).toBe(toolSearch);
   });
 
-  test('does not remove a property that required already lists', () => {
+  test('does not change schemas whose properties are all required', () => {
     const payload = {
       tools: [
         {
@@ -177,7 +192,7 @@ describe('strict tool schema auto-compat', () => {
       ],
     };
 
-    const result = stripOptionalToolSchemaProperty(payload, 'max_results');
+    const result = stripOptionalToolSchemaProperties(payload);
 
     expect(result.strippedCount).toBe(0);
     expect(result.payload).toBe(payload);
