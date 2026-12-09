@@ -221,6 +221,20 @@
   }
 }
 
+/*
+ * iOS Safari zooms the viewport when a focused form control computes to a
+ * font-size below 16px. The compact desktop sizing (12-14px) triggers that on
+ * phones, including controls that set the size inline, so raise every control
+ * on touch devices and narrow viewports.
+ */
+@media (pointer: coarse), (max-width: 47.99rem) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
 /* Keyframes */
 @keyframes pulse-fade {
   0% {
