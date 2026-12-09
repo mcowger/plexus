@@ -32,7 +32,9 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 
+import { frontendChunkPaths } from '../../frontend/dist/chunk-manifest.js';
 import indexHtmlPath from '../../frontend/dist/index.html' with { type: 'file' };
+// @ts-expect-error -- ESM entry resolves as a JS module under allowJs; at runtime with {type:'file'} this is the asset path string (cast at use site).
 import mainJsPath from '../../frontend/dist/main.js' with { type: 'file' };
 import { getConfig } from './config';
 import { closeDatabase, initializeDatabase } from './db/client';
@@ -424,6 +426,8 @@ const frontendAssetPaths: Record<string, string> = {
   'index.html': indexHtmlStr,
   'main.js': mainJsStr,
   'main.css': mainCssStr,
+  // Hashed lazy chunks from the split frontend build (generated manifest).
+  ...(frontendChunkPaths as unknown as Record<string, string>),
 };
 
 // For any other assets in the dist dir (favicons, images, etc.), fall back to
@@ -435,6 +439,10 @@ const embeddedByName = new Map<string, EmbeddedFile>(
 );
 
 logger.debug(`Serving frontend from: ${frontendDistDir}`);
+
+// Bun splitting emits content-hashed lazy chunks (`chunk-<8-char hash>.js`):
+// the name changes exactly when the bytes do, so they cache immutably.
+const HASHED_CHUNK_RE = /-[a-z0-9]{8}\.js$/i;
 
 const serveAsset = async (
   request: FastifyRequest,
@@ -449,8 +457,14 @@ const serveAsset = async (
     cacheKey: filePath,
     mimeType,
     // index.html must never be cached, so a new deploy is seen immediately;
-    // versioned-by-hash assets revalidate with an ETag instead.
-    cacheControl: ext === '.html' ? 'no-store' : 'no-cache',
+    // stable names (main.js/main.css) revalidate with an ETag; content-hashed
+    // lazy chunks are immutable — their name changes when their bytes do.
+    cacheControl:
+      ext === '.html'
+        ? 'no-store'
+        : HASHED_CHUNK_RE.test(path.basename(filePath))
+          ? 'immutable'
+          : 'no-cache',
     fingerprint: `${file.size}:${file.lastModified ?? 0}`,
   });
 };
@@ -475,7 +489,7 @@ fastify.get('/ui/:filename', async (request, reply) => {
     return serveAssetBytes(request, reply, Buffer.from(await embedded.arrayBuffer()), ext, {
       cacheKey: filename,
       mimeType: mimeTypes[ext] ?? 'application/octet-stream',
-      cacheControl: 'no-cache',
+      cacheControl: HASHED_CHUNK_RE.test(filename) ? 'immutable' : 'no-cache',
       fingerprint: `embedded:${embedded.size}`,
     });
   }

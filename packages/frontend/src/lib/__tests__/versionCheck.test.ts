@@ -5,6 +5,7 @@ import {
   hasBlockingForm,
   hashText,
   isServerVersionNewer,
+  parseBuildId,
   parseHealthzVersion,
   parseVersion,
 } from '../versionCheck';
@@ -111,6 +112,17 @@ describe('hashText', () => {
 
   it('returns a hex string', () => {
     expect(hashText('x')).toMatch(/^[0-9a-f]+$/);
+  });
+});
+
+describe('parseBuildId', () => {
+  it('extracts the plexus-build-id meta value', () => {
+    const html = '<html><head><meta name="plexus-build-id" content="abc123def456"></head></html>';
+    expect(parseBuildId(html)).toBe('abc123def456');
+  });
+
+  it('returns null when the meta tag is absent', () => {
+    expect(parseBuildId('<html><head><title>x</title></head></html>')).toBeNull();
   });
 });
 

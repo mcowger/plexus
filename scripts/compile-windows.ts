@@ -15,6 +15,7 @@ function buildFrontendIfNeeded() {
     'packages/frontend/dist/index.html',
     'packages/frontend/dist/main.js',
     'packages/frontend/dist/main.css',
+    'packages/frontend/dist/chunk-manifest.js',
   ];
 
   if (frontendDistFiles.every((file) => existsSync(resolve(file)))) return;
@@ -48,6 +49,10 @@ const args = [
   ...files('packages/frontend/dist', '.ico'),
   ...files('packages/frontend/dist', '.svg'),
   ...files('packages/frontend/dist', '.webmanifest'),
+  // NOTE: frontend JS chunks are embedded via backend's import of
+  // dist/chunk-manifest.js (type:'file'), not CLI args — passing .js files
+  // to bun build --compile makes Bun bundle them as entries and fail on
+  // their absolute /ui/ chunk imports.
   '--compile',
   '--minify',
   '--sourcemap',

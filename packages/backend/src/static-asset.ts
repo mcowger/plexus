@@ -100,8 +100,12 @@ export interface ServeAssetOptions {
   /** Stable identity for the compression cache (file path or asset name). */
   cacheKey: string;
   mimeType: string;
-  /** `no-cache` assets carry an ETag and revalidate; `no-store` never caches. */
-  cacheControl: 'no-store' | 'no-cache';
+  /**
+   * `no-cache` assets carry an ETag and revalidate; `no-store` never caches;
+   * `immutable` is for content-hashed chunks (name changes with bytes, so
+   * the entry bundle's revalidation is sufficient — no per-chunk 304 RTTs).
+   */
+  cacheControl: 'no-store' | 'no-cache' | 'immutable';
   /**
    * Identifies the current bytes without hashing them (e.g. `size:mtime`
    * from `Bun.file`, or the blob size for embedded assets). When it matches
@@ -125,7 +129,10 @@ export async function serveAssetBytes(
 ) {
   const compressible = COMPRESSIBLE_EXTENSIONS[ext] === true && body.length >= MIN_COMPRESS_BYTES;
   if (compressible) reply.header('Vary', 'Accept-Encoding');
-  reply.header('Cache-Control', cacheControl);
+  reply.header(
+    'Cache-Control',
+    cacheControl === 'immutable' ? 'public, max-age=31536000, immutable' : cacheControl
+  );
 
   let etag: string | undefined;
   let payload = body;

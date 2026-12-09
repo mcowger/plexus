@@ -129,6 +129,14 @@ export const hashText = (text: string): string => {
   return (hash >>> 0).toString(16);
 };
 
+/**
+ * Extract the build-time `plexus-build-id` meta tag from served index.html.
+ * build.ts stamps it with a hash over every emitted JS file (entry + lazy
+ * chunks), so dev-mode polling detects rebuilds that touch only a chunk.
+ */
+export const parseBuildId = (html: string): string | null =>
+  html.match(/<meta name="plexus-build-id" content="([^"]+)"/)?.[1] ?? null;
+
 /** Minimal DOM surface `hasBlockingForm` needs — keeps unit tests DOM-free. */
 export interface BlockingFormDocument {
   querySelector: (selectors: string) => unknown | null;
