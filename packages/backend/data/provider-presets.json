@@ -919,6 +919,20 @@
       "notes": "Get a key at https://synap402.com/account.html#keys (keys start with sk-pool-) and send it as a Bearer token. Model ids are bare names such as qwen3-coder-30b, gpt-oss-20b or synap-v1 (an auto-router that picks the cheapest model that can do the job). Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages; Claude Code points ANTHROPIC_BASE_URL at the bare https://synap402.com host instead. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "iteracompute",
+      "name": "IteraCompute",
+      "description": "IteraCompute model gateway, OpenAI-compatible chat completions plus responses and Anthropic-compatible messages endpoints on one base.",
+      "docsUrl": "https://iteracompute.com/docs",
+      "suggestedProviderId": "iteracompute",
+      "suggestedName": "IteraCompute",
+      "apiBaseUrl": {
+        "chat": "https://api.iteracompute.com/v1",
+        "responses": "https://api.iteracompute.com/v1",
+        "messages": "https://api.iteracompute.com/v1"
+      },
+      "notes": "Get a key at https://iteracompute.com/console/api-keys (pay-as-you-go, no monthly subscription required) and send it as a Bearer token on chat/responses or x-api-key on /v1/messages. Model ids keep the vendor prefix, such as anthropic/claude-sonnet-5-5, openai/gpt-6.2-sol, deepseek/deepseek-v4.1-flash or z-ai/glm-5.3-flash; per-model pricing and limits are at https://iteracompute.com/models/. Fetch Models reads GET /v1/models on the same base, which is public and returns per-model pricing and gateway_endpoints. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — chat, responses, and Anthropic-compatible messages.",
