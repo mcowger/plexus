@@ -763,6 +763,96 @@ describe('GET /v1/models – inline compatibility metadata', () => {
     expect(model.pi_options).not.toHaveProperty('maxTokensField');
     await fastify.close();
   });
+
+  it('advertises the first enabled target quirks when multiple targets are enabled (#1174)', async () => {
+    const fastify = Fastify();
+    await registerModelsRoute(fastify);
+    setConfigForTesting({
+      providers: {
+        strata: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+          pi_ai_quirks: {
+            chat: {
+              api: 'openai-completions',
+              reasoning: true,
+              compat: { replayReasoningContent: true, qwenPreserveThinking: true },
+            },
+          },
+        },
+        remote: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+        },
+      },
+      models: {
+        'multi-target-reasoner': {
+          preferred_api: ['chat_completions'],
+          target_groups: [
+            {
+              name: 'primary',
+              selector: 'in_order',
+              targets: [
+                { provider: 'strata', model: 'strata-model' },
+                { provider: 'remote', model: 'remote-model' },
+              ],
+            },
+          ],
+        },
+      },
+    } as unknown as PlexusConfig);
+
+    const response = await fastify.inject({ method: 'GET', url: '/v1/models' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data[0].pi_options).toMatchObject({
+      replayReasoningContent: true,
+      qwenPreserveThinking: true,
+    });
+    await fastify.close();
+  });
+
+  it('still suppresses advertisement when the first enabled target has no quirks', async () => {
+    const fastify = Fastify();
+    await registerModelsRoute(fastify);
+    setConfigForTesting({
+      providers: {
+        plain: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+        },
+        quirky: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+          pi_ai_quirks: {
+            chat: {
+              api: 'openai-completions',
+              compat: { replayReasoningContent: true },
+            },
+          },
+        },
+      },
+      models: {
+        'quirks-on-second-target': {
+          preferred_api: ['chat_completions'],
+          target_groups: [
+            {
+              name: 'primary',
+              selector: 'in_order',
+              targets: [
+                { provider: 'plain', model: 'plain-model' },
+                { provider: 'quirky', model: 'quirky-model' },
+              ],
+            },
+          ],
+        },
+      },
+    } as unknown as PlexusConfig);
+
+    const response = await fastify.inject({ method: 'GET', url: '/v1/models' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data[0]).not.toHaveProperty('pi_options');
+    await fastify.close();
+  });
 });
 
 // ─── Vision fallthrough modality injection ──────────────
