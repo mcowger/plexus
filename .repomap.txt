@@ -263,10 +263,10 @@ packages/backend/src/routes/inference/images.ts:95 [function] registerImagesRout
 packages/backend/src/routes/inference/index.ts:22 [function] registerInferenceRoutes
 packages/backend/src/routes/inference/messages.ts:24 [function] registerMessagesRoute
 packages/backend/src/routes/inference/models-ui.ts:25 [function] renderModelsUiPage
-packages/backend/src/routes/inference/models.ts:116 [function] resolveAliasInlineTarget
-packages/backend/src/routes/inference/models.ts:140 [function] registerModelsRoute
+packages/backend/src/routes/inference/models.ts:123 [function] resolveAliasInlineTarget
+packages/backend/src/routes/inference/models.ts:156 [function] registerModelsRoute
 packages/backend/src/routes/inference/models.ts:55 [interface] AliasInlineTarget
-packages/backend/src/routes/inference/models.ts:571 [function] registerMuseCodeModelsRoute
+packages/backend/src/routes/inference/models.ts:587 [function] registerMuseCodeModelsRoute
 packages/backend/src/routes/inference/models.ts:75 [function] toSupportedEfforts
 packages/backend/src/routes/inference/models.ts:89 [function] quirksTargetForBuiltinApi
 packages/backend/src/routes/inference/responses.ts:45 [function] isResponsesResponse
