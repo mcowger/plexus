@@ -761,6 +761,109 @@ describe('GET /v1/models – inline compatibility metadata', () => {
     await fastify.close();
   });
 
+  it('suppresses compat for a dynamic selector with multiple enabled targets', async () => {
+    const fastify = Fastify();
+    await registerModelsRoute(fastify);
+    setConfigForTesting({
+      providers: {
+        primary: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+          pi_ai_quirks: {
+            chat: {
+              api: 'openai-completions',
+              compat: { replayReasoningContent: true },
+            },
+          },
+        },
+        secondary: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+        },
+      },
+      models: {
+        'random-reasoner': {
+          preferred_api: ['chat_completions'],
+          target_groups: [
+            {
+              name: 'primary',
+              selector: 'random',
+              targets: [
+                { provider: 'primary', model: 'qwen-remote' },
+                { provider: 'secondary', model: 'qwen-other' },
+              ],
+            },
+          ],
+        },
+      },
+    } as unknown as PlexusConfig);
+
+    const response = await fastify.inject({ method: 'GET', url: '/v1/models' });
+    expect(response.statusCode).toBe(200);
+    // A dynamic selector picks among the targets at request time, so the first
+    // declared target's quirks are not a reliable advertisement source.
+    expect(response.json().data[0]).not.toHaveProperty('pi_options');
+    await fastify.close();
+  });
+
+  it('suppresses compat when the first serving group holds only an alias ref', async () => {
+    const fastify = Fastify();
+    await registerModelsRoute(fastify);
+    setConfigForTesting({
+      providers: {
+        nested: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+        },
+        quirksProvider: {
+          api_base_url: { chat: 'https://example.test/v1' },
+          api_key: 'sk-test',
+          pi_ai_quirks: {
+            chat: {
+              api: 'openai-completions',
+              compat: { replayReasoningContent: true },
+            },
+          },
+        },
+      },
+      models: {
+        'nested-reasoner': {
+          preferred_api: ['chat_completions'],
+          target_groups: [
+            {
+              name: 'primary',
+              selector: 'in_order',
+              targets: [{ alias: 'nested-child' }],
+            },
+            {
+              name: 'fallback',
+              selector: 'in_order',
+              targets: [{ provider: 'quirksProvider', model: 'qwen-remote' }],
+            },
+          ],
+        },
+        'nested-child': {
+          preferred_api: ['chat_completions'],
+          target_groups: [
+            {
+              name: 'primary',
+              selector: 'in_order',
+              targets: [{ provider: 'nested', model: 'qwen-nested' }],
+            },
+          ],
+        },
+      },
+    } as unknown as PlexusConfig);
+
+    const response = await fastify.inject({ method: 'GET', url: '/v1/models' });
+    expect(response.statusCode).toBe(200);
+    const listed = new Map(response.json().data.map((model: { id: string }) => [model.id, model]));
+    // The first serving group expands to the nested alias, whose quirks are not
+    // resolvable from the parent; the fallback group's quirks must not leak.
+    expect(listed.get('nested-reasoner')).not.toHaveProperty('pi_options');
+    await fastify.close();
+  });
+
   it('selects the quirks block matching the resolved builtin when preferred APIs are ambiguous', async () => {
     const fastify = Fastify();
     await registerModelsRoute(fastify);
