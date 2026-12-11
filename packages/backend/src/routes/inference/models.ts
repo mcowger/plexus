@@ -105,9 +105,16 @@ function quirksTargetForBuiltinApi(api: string | undefined): string | undefined 
 }
 
 /**
- * The single target + wire API an alias points at, when it points at exactly
- * one, along with that provider's explicit quirks. Used to overlay quirks onto
- * a resolved pi-ai builtin (or to advertise quirks inline when there is none).
+ * The target + wire API an alias advertises quirks from, along with that
+ * provider's explicit quirks. Used to overlay quirks onto a resolved pi-ai
+ * builtin (or to advertise quirks inline when there is none).
+ *
+ * The source is the first target that serves requests: groups are tried in
+ * order, concrete targets precede alias-ref expansions within a group, and
+ * `in_order` serves concrete targets in declaration order. An alias-ref-only
+ * first group (nested quirks unresolvable here) or a dynamic selector with
+ * multiple concrete targets (first target unreliable) suppresses the
+ * advertisement instead of misrepresenting capabilities.
  *
  * The quirks block is selected from the alias's single preferred API when
  * unambiguous; otherwise the resolved builtin's wire shape decides it, rather
@@ -119,22 +126,31 @@ function resolveAliasInlineTarget(
   preferredApi: string[] | undefined,
   builtinApi: string | undefined
 ): AliasInlineTarget | undefined {
-  const targets = (modelConfig.target_groups ?? [])
-    .flatMap((group) => group.targets)
-    .filter((target) => target.enabled !== false && target.provider && target.model);
-  const unique = new Map(targets.map((target) => [`${target.provider}\0${target.model}`, target]));
-  if (unique.size !== 1) return undefined;
-  const target = [...unique.values()][0]!;
-  const quirks = providers[target.provider!]?.pi_ai_quirks;
-  if (!quirks) return undefined;
-  let apiType: string | undefined;
-  if (preferredApi?.length === 1) {
-    apiType = preferredApi[0] === 'chat_completions' ? 'chat' : preferredApi[0];
-  } else {
-    apiType = quirksTargetForBuiltinApi(builtinApi);
+  for (const group of modelConfig.target_groups ?? []) {
+    const concrete = group.targets.filter(
+      (target) => target.enabled !== false && target.provider && target.model
+    );
+    const hasAliasRef = group.targets.some((target) => target.enabled !== false && target.alias);
+    if (concrete.length === 0 && !hasAliasRef) continue;
+    // The first serving group is alias-ref-only: the nested alias serves, and
+    // its quirks aren't resolvable from this alias's provider map.
+    if (concrete.length === 0) return undefined;
+    // A dynamic selector picks among the concrete targets at request time, so
+    // the first declared one isn't a reliable advertisement source.
+    if (concrete.length > 1 && group.selector !== 'in_order') return undefined;
+    const target = concrete[0]!;
+    const quirks = providers[target.provider!]?.pi_ai_quirks;
+    if (!quirks) return undefined;
+    let apiType: string | undefined;
+    if (preferredApi?.length === 1) {
+      apiType = preferredApi[0] === 'chat_completions' ? 'chat' : preferredApi[0];
+    } else {
+      apiType = quirksTargetForBuiltinApi(builtinApi);
+    }
+    if (!apiType) return undefined;
+    return { provider: target.provider!, model: target.model!, apiType, quirks };
   }
-  if (!apiType) return undefined;
-  return { provider: target.provider!, model: target.model!, apiType, quirks };
+  return undefined;
 }
 
 export async function registerModelsRoute(fastify: FastifyInstance) {
