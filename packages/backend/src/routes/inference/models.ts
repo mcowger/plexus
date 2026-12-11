@@ -105,9 +105,13 @@ function quirksTargetForBuiltinApi(api: string | undefined): string | undefined 
 }
 
 /**
- * The single target + wire API an alias points at, when it points at exactly
- * one, along with that provider's explicit quirks. Used to overlay quirks onto
- * a resolved pi-ai builtin (or to advertise quirks inline when there is none).
+ * The target + wire API an alias advertises quirks from, along with that
+ * provider's explicit quirks. Used to overlay quirks onto a resolved pi-ai
+ * builtin (or to advertise quirks inline when there is none).
+ *
+ * With multiple enabled targets, the first in declaration order is the
+ * in_order primary and serves most requests, so its quirks govern the
+ * advertisement instead of suppressing compat entirely.
  *
  * The quirks block is selected from the alias's single preferred API when
  * unambiguous; otherwise the resolved builtin's wire shape decides it, rather
@@ -122,9 +126,8 @@ function resolveAliasInlineTarget(
   const targets = (modelConfig.target_groups ?? [])
     .flatMap((group) => group.targets)
     .filter((target) => target.enabled !== false && target.provider && target.model);
-  const unique = new Map(targets.map((target) => [`${target.provider}\0${target.model}`, target]));
-  if (unique.size !== 1) return undefined;
-  const target = [...unique.values()][0]!;
+  if (targets.length === 0) return undefined;
+  const target = targets[0]!;
   const quirks = providers[target.provider!]?.pi_ai_quirks;
   if (!quirks) return undefined;
   let apiType: string | undefined;
