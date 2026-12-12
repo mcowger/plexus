@@ -933,6 +933,20 @@
       "notes": "Get a key at https://iteracompute.com/console/api-keys (pay-as-you-go, no monthly subscription required) and send it as a Bearer token on chat/responses or x-api-key on /v1/messages. Model ids keep the vendor prefix, such as anthropic/claude-sonnet-5-5, openai/gpt-6.2-sol, deepseek/deepseek-v4.1-flash or z-ai/glm-5.3-flash; per-model pricing and limits are at https://iteracompute.com/models/. Fetch Models reads GET /v1/models on the same base, which is public and returns per-model pricing and gateway_endpoints. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "atlara",
+      "name": "Atlara",
+      "description": "Atlara local-first AI API, OpenAI-compatible chat completions plus responses and Anthropic-compatible messages endpoints on one base.",
+      "docsUrl": "https://cloud.atlara.ai/docs",
+      "suggestedProviderId": "atlara",
+      "suggestedName": "Atlara",
+      "apiBaseUrl": {
+        "chat": "https://api.atlara.ai/v1",
+        "responses": "https://api.atlara.ai/v1",
+        "messages": "https://api.atlara.ai/v1"
+      },
+      "notes": "Get a key at https://cloud.atlara.ai (prepaid credits) and send it as a Bearer token on chat/responses or x-api-key on /v1/messages. One key covers open models (DeepSeek, GLM, Qwen) plus Claude, GPT and Gemini. Model ids are case-sensitive, such as DeepSeek-V4.1-Flash, GLM-5.3, qwen/qwen3.8-27b or claude-haiku-5.5; the model list is at https://atlara.ai/models. Fetch Models reads GET /v1/models on the same base, which needs the key. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — chat, responses, and Anthropic-compatible messages.",
