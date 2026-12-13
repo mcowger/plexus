@@ -2059,4 +2059,46 @@ describe('Responses configuration_update effort clamping', () => {
       reasoning: { effort: 'low' },
     });
   });
+
+  test('skips projection when the builtin dialect cannot serve the target protocol', () => {
+    // A pi-ai `meta` model is Responses-only, but a route can still advertise an
+    // Anthropic Messages endpoint. Projecting the Responses dialect wrote
+    // `reasoning`/`max_output_tokens`/`include` into a Messages body, and Meta
+    // 400'd with `unknown parameter \`reasoning\``.
+    resolvePiAiModel.mockReturnValue(
+      piModel({
+        id: 'muse-ember-1.1',
+        api: 'openai-responses',
+        thinkingLevelMap: { off: null, low: 'low', medium: 'medium', high: 'high' },
+      })
+    );
+    const payload = {
+      model: 'muse-ember-1.1',
+      max_tokens: 32000,
+      messages: [{ role: 'user', content: 'hello' }],
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'medium' },
+    };
+
+    const outbound = applyRegistryAutoCompat(
+      payload,
+      request({ incomingApiType: 'messages', originalBody: payload }),
+      route({
+        provider: 'meta',
+        model: 'muse-ember-1.1',
+        config: {
+          api_base_url: { messages: 'https://api.meta.ai/v1' },
+          api_key: 'test-key',
+          auto_compat: true,
+          pi_ai_provider: 'meta',
+        } as any,
+      }),
+      'messages'
+    );
+
+    expect(outbound).toBe(payload);
+    expect(outbound.reasoning).toBeUndefined();
+    expect(outbound.include).toBeUndefined();
+    expect(outbound.max_output_tokens).toBeUndefined();
+  });
 });
