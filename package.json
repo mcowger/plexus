@@ -69,10 +69,10 @@
     "deploy:staging:force": "bun run scripts/deploy-staging.ts --force"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.8.0"
+    "@earendil-works/pi-ai": "1.10.0"
   },
   "devDependencies": {
-    "@redocly/cli": "^2.88.0",
+    "@redocly/cli": "^2.91.0",
     "agent-browser": "^0.45.0",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
