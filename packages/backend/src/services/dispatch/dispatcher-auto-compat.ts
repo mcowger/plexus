@@ -31,6 +31,22 @@ function hasOwn(value: Record<string, any>, key: string): boolean {
 }
 
 /**
+ * pi-ai wire dialects each Plexus target protocol can carry. Registry
+ * auto-compat projects the RESOLVED MODEL's dialect, so a target outside this
+ * set means the route's configured protocol and the catalog record disagree.
+ * Projecting anyway writes foreign fields into the body (e.g. a Responses
+ * `reasoning` object plus `max_output_tokens` into an Anthropic Messages
+ * payload), which strict upstreams 400 on (`unknown parameter \`reasoning\``).
+ */
+const TARGET_PROTOCOL_DIALECTS: Record<string, readonly string[]> = {
+  chat: ['openai-completions'],
+  completions: ['openai-completions'],
+  responses: ['openai-responses', 'openai-codex-responses', 'azure-openai-responses'],
+  messages: ['anthropic-messages'],
+  gemini: ['google-generative-ai', 'google-generative-ai-vertex'],
+};
+
+/**
  * Some thinking endpoints (DeepSeek, Kimi K3, MiMo, …) reject a replayed
  * history when any assistant message lacks `reasoning_content`: the field
  * must be passed back even for turns that recorded no reasoning. Mirrors
@@ -879,6 +895,17 @@ export function applyRegistryAutoCompat(
     (inline ? inline.reasoning === true : piAiModel.reasoning === true);
 
   const api = (piAiModel.api as string | undefined) ?? targetApiType;
+  const targetProtocol = getApiBaseType(targetApiType);
+  const targetDialects = TARGET_PROTOCOL_DIALECTS[targetProtocol];
+  if (targetDialects && !targetDialects.includes(api)) {
+    logger.warn(
+      `Registry auto-compat skipped: ${route.provider}/${route.model} resolves to pi-ai api '${api}', ` +
+        `which cannot serve the '${targetProtocol}' target. Projecting it would send ` +
+        `'${targetProtocol}' foreign fields upstream. Restrict the model's access_via to a ` +
+        `protocol the catalog model speaks, or declare pi_ai_quirks for this target.`
+    );
+    return tierPayload;
+  }
   const isCompletionsApi = ![
     'openai-responses',
     'openai-codex-responses',

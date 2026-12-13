@@ -962,13 +962,11 @@
     {
       "id": "meta",
       "name": "Meta",
-      "description": "Meta Model API — chat, responses, and Anthropic-compatible messages.",
+      "description": "Meta Model API — OpenAI-compatible Responses API.",
       "docsUrl": "https://ai.developer.meta.com/docs",
       "suggestedProviderId": "meta",
       "suggestedName": "Meta",
       "apiBaseUrl": {
-        "chat": "https://api.meta.ai/v1",
-        "messages": "https://api.meta.ai/v1",
         "responses": "https://api.meta.ai/v1"
       },
       "piAiProvider": "meta",
