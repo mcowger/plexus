@@ -111,6 +111,24 @@ export const DecisionsIngressSchema = z.object({
 });
 export type DecisionsIngress = z.infer<typeof DecisionsIngressSchema>;
 
+/**
+ * Render ingress validation issues with their field paths, e.g.
+ * `questions.cause.criteria: Invalid input: expected record, received undefined`.
+ * A bare first-issue message cannot tell the caller which field is wrong.
+ */
+export function formatDecisionsIngressIssues(error: {
+  issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>;
+}): string {
+  if (error.issues.length === 0) return 'Invalid decisions request';
+  return error.issues
+    .map((issue) =>
+      issue.path.length > 0
+        ? `${issue.path.map(String).join('.')}: ${issue.message}`
+        : issue.message
+    )
+    .join('; ');
+}
+
 // --- Upstream response boundary -------------------------------------------
 
 const DecisionsNoulAnswerSchema = z.object({
