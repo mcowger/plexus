@@ -2,6 +2,7 @@ import { describe, expect, it, test } from 'bun:test';
 
 import {
   DecisionsIngressSchema,
+  formatDecisionsIngressIssues,
   MAX_DECISIONS_CHOICE_OPTIONS,
   MAX_DECISIONS_SCORE_LEVELS,
   MIN_DECISIONS_SCORE_LEVELS,
@@ -82,6 +83,26 @@ describe('Decisions ingress validation', () => {
       })
     );
     expect(parsed.success).toBe(true);
+  });
+
+  test('reports the field path for a missing nested criteria', () => {
+    const parsed = DecisionsIngressSchema.safeParse(
+      ingress({
+        questions: {
+          cause: {
+            type: 'choice',
+            instructions: 'What caused this?',
+            choices: { billing: 'Payments' },
+          },
+        },
+      })
+    );
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      const message = formatDecisionsIngressIssues(parsed.error);
+      expect(message).toContain('questions.cause.criteria:');
+      expect(message).toContain('expected record');
+    }
   });
 
   test('explicitly rejects streaming instead of stripping it', () => {

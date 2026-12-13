@@ -1,11 +1,14 @@
+import cliPackage from '../package.json' with { type: 'json' };
 import { encodePathPreservingSlashes, RESOURCE_COMMANDS, runResourceCommand } from './commands';
-import { formatOutput, type Json, type OutputFormat } from './format';
+import { findRedactedPath, formatOutput, type Json, type OutputFormat, REDACTED } from './format';
+import { DEFAULT_URL, HELP, renderApiHelp, renderResourceHelp } from './help';
 import { paginateAll } from './pagination';
 import { plexusCliSkill } from './skill';
 
 export { formatOutput, type Json, type OutputFormat };
+export { DEFAULT_URL, HELP };
 
-export const DEFAULT_URL = 'http://localhost:4000';
+const CLI_VERSION = cliPackage.version;
 const OPENAPI_PATH = '/.well-known/plexus/openapi.json';
 const ALLOWED_PATH = /^\/v0\/(management\/|system\/logs\/)/;
 const HTTP_METHODS = new Set(['delete', 'get', 'head', 'patch', 'post', 'put']);
@@ -48,7 +51,9 @@ export interface ParsedArgs {
   flags: Map<string, string>;
   body?: string;
   bodyFile?: string;
+  merge?: 'deep' | 'replace';
   help: boolean;
+  version: boolean;
 }
 
 export class CliError extends Error {
@@ -79,6 +84,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     params: new Map(),
     flags: new Map(),
     help: false,
+    version: false,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -122,9 +128,15 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       );
     } else if (arg === '--body') result.body = value();
     else if (arg === '--body-file' || arg === '-f') result.bodyFile = value();
-    else if (arg === '--yes' || arg === '-y') result.yes = true;
+    else if (arg === '--merge') {
+      const merge = value();
+      if (merge !== 'deep' && merge !== 'replace')
+        throw new CliError('--merge must be deep or replace');
+      result.merge = merge;
+    } else if (arg === '--yes' || arg === '-y') result.yes = true;
     else if (arg === '--all') result.all = true;
     else if (arg === '--show-secrets') result.showSecrets = true;
+    else if (arg === '--version') result.version = true;
     else if (arg === '--help' || arg === '-h') result.help = true;
     else if (arg.startsWith('--') && VALUE_FLAGS.has(arg.slice(2))) {
       result.flags.set(arg.slice(2), value());
@@ -203,6 +215,193 @@ export function isRisky(operation: Operation): boolean {
   return operation.method === 'delete' || RISKY_OPERATION.test(`${operation.id} ${operation.path}`);
 }
 
+const OPERATION_VERBS: Record<string, readonly string[]> = {
+  list: ['get'],
+  get: ['get'],
+  show: ['get'],
+  read: ['get'],
+  describe: ['get'],
+  fetch: ['get'],
+  create: ['put', 'post'],
+  add: ['put', 'post'],
+  put: ['put'],
+  register: ['put', 'post'],
+  update: ['patch', 'put'],
+  patch: ['patch'],
+  edit: ['patch'],
+  merge: ['patch'],
+  set: ['patch', 'put'],
+  delete: ['delete'],
+  remove: ['delete'],
+  destroy: ['delete'],
+};
+
+const OPERATION_STOPWORDS: Record<string, true> = {
+  v0: true,
+  v1: true,
+  management: true,
+  by: true,
+  api: true,
+};
+
+export interface OperationResolution {
+  operation?: Operation;
+  suggestions: string[];
+  ambiguous: boolean;
+}
+
+function splitOperationWords(value: string): string[] {
+  return value
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+    .map((word) => word.toLowerCase());
+}
+
+function normalizeOperationName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function levenshtein(left: string, right: string): number {
+  if (left === right) return 0;
+  if (left.length === 0) return right.length;
+  if (right.length === 0) return left.length;
+  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
+  for (let leftIndex = 1; leftIndex <= left.length; leftIndex += 1) {
+    const current = [leftIndex];
+    for (let rightIndex = 1; rightIndex <= right.length; rightIndex += 1) {
+      const substitution =
+        previous[rightIndex - 1]! + (left[leftIndex - 1] === right[rightIndex - 1] ? 0 : 1);
+      current[rightIndex] = Math.min(
+        previous[rightIndex]! + 1,
+        current[rightIndex - 1]! + 1,
+        substitution
+      );
+    }
+    previous = current;
+  }
+  return previous[right.length]!;
+}
+
+function suggestOperations(
+  operations: Operation[],
+  normalized: string,
+  resourceWords: readonly string[]
+): string[] {
+  const maxDistance = Math.max(3, Math.ceil(normalized.length / 4));
+  const byDistance = operations
+    .map((operation) => ({
+      id: operation.id,
+      distance: levenshtein(normalized, normalizeOperationName(operation.id)),
+    }))
+    .filter(({ distance }) => distance <= maxDistance)
+    .sort((left, right) => left.distance - right.distance || left.id.localeCompare(right.id))
+    .slice(0, 3)
+    .map(({ id }) => id);
+  if (byDistance.length > 0) return byDistance;
+
+  return operations
+    .filter((operation) => {
+      const target = normalizeOperationName(`${operation.id} ${operation.path}`);
+      return resourceWords.length > 0 && resourceWords.every((word) => target.includes(word));
+    })
+    .slice(0, 5)
+    .map(({ id }) => id);
+}
+
+/**
+ * Resolve an operation by exact ID, case-insensitive ID, or a resource-command
+ * alias such as `providers update`, `providers.update`, or `updateProvider`.
+ */
+export function resolveOperation(operations: Operation[], token: string): OperationResolution {
+  const exact = operations.find((operation) => operation.id === token);
+  if (exact) return { operation: exact, suggestions: [], ambiguous: false };
+
+  const normalized = normalizeOperationName(token);
+  const sameNormalized = operations.filter(
+    (operation) => normalizeOperationName(operation.id) === normalized
+  );
+  if (sameNormalized.length === 1) {
+    return { operation: sameNormalized[0]!, suggestions: [], ambiguous: false };
+  }
+  if (sameNormalized.length > 1) {
+    return { suggestions: sameNormalized.map(({ id }) => id), ambiguous: true };
+  }
+
+  const words = splitOperationWords(token);
+  const verbIndex = words.findIndex((word) => OPERATION_VERBS[word] !== undefined);
+  const verb = verbIndex >= 0 ? words[verbIndex] : undefined;
+  const methods = verb ? OPERATION_VERBS[verb] : undefined;
+  const rawResourceWords = (
+    verbIndex >= 0 ? [...words.slice(0, verbIndex), ...words.slice(verbIndex + 1)] : words
+  ).filter((word) => !OPERATION_STOPWORDS[word]);
+  const resourceWords = rawResourceWords.map((word) =>
+    word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word
+  );
+
+  const candidates =
+    resourceWords.length === 0
+      ? []
+      : operations.filter((operation) => {
+          if (methods && !methods.includes(operation.method)) return false;
+          const target = normalizeOperationName(
+            `${operation.id} ${operation.path} ${(operation.operation.tags ?? []).join(' ')}`
+          );
+          return resourceWords.every((word) => target.includes(word));
+        });
+
+  if (candidates.length === 0) {
+    return {
+      suggestions: suggestOperations(operations, normalized, resourceWords),
+      ambiguous: false,
+    };
+  }
+
+  const prefersCollection =
+    verb === 'list' ||
+    (verb === 'get' && rawResourceWords.some((word) => word.endsWith('s') && !word.endsWith('ss')));
+  const scored = candidates
+    .map((operation) => {
+      const parameters = (operation.path.match(/\{[^}]+\}/g) ?? []).length;
+      const methodRank = methods ? methods.indexOf(operation.method) : 0;
+      const pathRank = prefersCollection ? parameters : Math.abs(parameters - 1);
+      // Prefer the resource directly under /v0/management over a nested one
+      // (`/providers` before `/pi/providers`). Path length is still not a
+      // tie-breaker: candidates that differ only by their last segment (for
+      // example several PATCH /config/* operations) must stay ambiguous.
+      const firstSegment =
+        operation.path.replace(/^\/v[01]\/management\/?/, '').split('/')[0] ?? '';
+      const canonicalRank = resourceWords.some((word) =>
+        normalizeOperationName(firstSegment).includes(word)
+      )
+        ? 0
+        : 1;
+      return {
+        operation,
+        score: methodRank * 1000 + pathRank * 100 + canonicalRank,
+      };
+    })
+    .sort(
+      (left, right) =>
+        left.score - right.score || left.operation.id.localeCompare(right.operation.id)
+    );
+  const best = scored.filter(({ score }) => score === scored[0]!.score);
+  if (best.length === 1) {
+    return { operation: best[0]!.operation, suggestions: [], ambiguous: false };
+  }
+  return { suggestions: best.map(({ operation }) => operation.id), ambiguous: true };
+}
+
+export function unknownOperationMessage(token: string, resolution: OperationResolution): string {
+  if (resolution.ambiguous) {
+    return `Ambiguous operation: ${token}. Matches: ${resolution.suggestions.join(', ')}.\nUse the full operation ID.`;
+  }
+  const suggestion =
+    resolution.suggestions.length > 0 ? ` Did you mean: ${resolution.suggestions.join(', ')}?` : '';
+  return `Unknown or unsupported operation: ${token}.${suggestion}\nRun 'plexus-cli api list' to see available operations.`;
+}
+
 export function buildRequest(
   operation: Operation,
   params: Map<string, Json>
@@ -267,52 +466,6 @@ async function fetchAllPages(
   });
 }
 
-const HELP = `Usage: plexus-cli [options] <command> [args]
-
-AGENTS: Run \`plexus-cli skill\` to print the \`plexus-cli\` skill and understand how to use this tool.
-
-Resource commands:
-  status                 Config counts, active cooldowns, and debug state
-  providers              list | get <id> | put|create|update <id> | delete <id> | fetch-models <id>
-  aliases                list | get <id> | put|create|update <id> | delete <id> | delete-all
-  keys                   list | get <id> | put|create|update <id> | disable <id> | delete <id>
-  quotas                 list | get|put|create|update|delete <id> | status <key> | clear <key> | recompute <key>
-  usage                  list | summary | delete <requestId>
-  errors                 list
-  debug                  state | on | off | update | logs | get <requestId> | delete <requestId> | clear
-  logs                   recent | tail | level [debug|info|warn|error|reset]
-  cooldowns              list | clear [provider] [--model M]
-  mcp-servers            list | get|put|create|update|delete|status|start|stop|restart|logs|tools <id>
-  settings               get [category]
-
-OpenAPI fallback & skill:
-  skill                  Print the bundled plexus-cli SKILL.md
-  api list [filter]      List discovered management operations
-  api describe OPERATION Describe parameters and request body schema
-  api call OPERATION     Call a discovered operation
-
-Options:
-  --url URL              Plexus URL (default: PLEXUS_URL or ${DEFAULT_URL})
-  --admin-key KEY        Admin key (default: PLEXUS_ADMIN_KEY)
-  --body JSON            JSON request body, or - to read stdin
-  -f, --body-file FILE   JSON request body file
-  --param name=value     Query/path parameter; JSON literals are coerced
-  --limit N              Page size for list commands
-  --offset N             Page offset for list commands
-  --provider ID          Filter by provider (usage/cooldowns)
-  --model ID             Filter by model (usage/cooldowns)
-  --key NAME             Filter by key (usage)
-  --quota NAME           Target quota name (quotas clear/recompute)
-  --level LEVEL          Filter by log level (logs recent)
-  --all                  Retrieve every page from a paginated list operation
-  -o, --output FORMAT    Output format: json, yaml, or table
-  --json|--yaml|--table  Shorthand for --output
-  -y, --yes              Skip risky-operation confirmation
-  --show-secrets         Print credential fields (api_key, secret, tokens) unredacted
-
-Exit status: 0 success or help; 1 network or HTTP failure; 2 invalid input, refused action, or unsupported stream operation.
-`;
-
 export interface Runtime {
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   stdin: () => Promise<string>;
@@ -334,7 +487,16 @@ async function readJsonBody(
   if (required && !body) {
     throw new CliError('This operation requires --body, --body-file, or JSON on stdin');
   }
-  if (body) JSON.parse(body);
+  if (body) {
+    const parsed = JSON.parse(body) as unknown;
+    const redactedPath = findRedactedPath(parsed);
+    if (redactedPath) {
+      throw new CliError(
+        `Refusing to send ${REDACTED} at '${redactedPath}': this value was redacted on GET, so writing it back would overwrite the real secret.\n` +
+          'Omit the field in a partial update (updates deep-merge), or re-fetch with --show-secrets to get the real value.'
+      );
+    }
+  }
   return body;
 }
 
@@ -345,7 +507,26 @@ export async function run(
 ): Promise<number> {
   try {
     const args = parseArgs(argv, env);
-    if (args.help || args.positionals.length === 0) {
+    if (args.version) {
+      runtime.stdout(`plexus-cli ${CLI_VERSION}\n`);
+      return 0;
+    }
+    if (args.help) {
+      const [group, action] = args.positionals;
+      if (group && RESOURCE_COMMANDS.has(group)) {
+        runtime.stdout(renderResourceHelp(group, action) ?? HELP);
+      } else if (group === 'api') {
+        runtime.stdout(
+          renderApiHelp(
+            action === 'list' || action === 'describe' || action === 'call' ? action : undefined
+          )
+        );
+      } else {
+        runtime.stdout(HELP);
+      }
+      return 0;
+    }
+    if (args.positionals.length === 0) {
       runtime.stdout(HELP);
       return 0;
     }
@@ -369,6 +550,11 @@ export async function run(
       });
     }
 
+    if (args.merge) {
+      throw new CliError(
+        'Option --merge is only supported by resource update commands; use --param merge=deep with api call'
+      );
+    }
     for (const flag of args.flags.keys()) {
       throw new CliError(
         `Option --${flag} is not supported with api commands (use --param ${flag}=value)`
@@ -407,11 +593,18 @@ export async function run(
       return 0;
     }
 
-    const operation =
+    if (group === 'api' && (action === 'describe' || action === 'call') && !identifier) {
+      throw new CliError(`Usage: plexus-cli api ${action} <operation>`);
+    }
+    const requestedOperation =
       group === 'api'
-        ? operations.find((candidate) => candidate.id === identifier)
-        : operations.find((candidate) => candidate.id === group);
-    if (!operation) throw new CliError(`Unknown or unsupported operation: ${identifier ?? group}`);
+        ? action === 'describe' || action === 'call'
+          ? args.positionals.slice(2).join(' ')
+          : (identifier ?? '')
+        : (group ?? '');
+    const resolution = resolveOperation(operations, requestedOperation);
+    const operation = resolution.operation;
+    if (!operation) throw new CliError(unknownOperationMessage(requestedOperation, resolution));
     if (group === 'api' && action === 'describe') {
       runtime.stdout(
         formatOutput(

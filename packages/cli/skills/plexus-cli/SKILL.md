@@ -86,10 +86,14 @@ still avoid broad key/config reads unless the user requested them.
 
 ## CLI Conventions
 
-Prefer the first-class resource commands for common inspection and edit tasks — they call `/v0/management/*` directly without an extra OpenAPI fetch, and `update` commands automatically send `?merge=deep` so you can pass minimal JSON deltas:
+Prefer the first-class resource commands for common inspection and edit tasks — they call `/v0/management/*` directly without an extra OpenAPI fetch, and `update` commands automatically send `?merge=deep` so you can pass minimal JSON deltas.
+
+Run `$PLEXUSCLI --version` when reporting a problem. Run
+`$PLEXUSCLI <command> --help` or `$PLEXUSCLI <command> <action> --help` for the
+request-body fields, required values, and merge behavior of that command.
 
 - `status` — config counts, active cooldowns, and debug state
-- `providers list | get <id> | put|create|update <id> | delete <id> | fetch-models <id>`
+- `providers list | get <id> | put|create|update <id> | add-model|remove-model <id> <model> | delete <id> | fetch-models <id>`
 - `aliases list | get <id> | put|create|update <id> | delete <id> | delete-all`
 - `keys list | get <id> | put|create|update <id> | disable <id> | delete <id>`
 - `quotas list | get|put|create|update|delete <id> | status <key> | clear <key> [--quota <q>] | recompute <key> --quota <q>`
@@ -105,6 +109,9 @@ OpenAPI fallback for any other management endpoint:
 
 - `api list [filter]` prints matching management operations (filter matches id, path, summary, or tags).
 - `api describe <operationId>` shows parameters and the `requestBody` schema.
+  It also accepts command-style aliases: `providers update`, `providers.update`,
+  or `updateProvider` resolve to the generated operation ID. Unknown names
+  return the closest IDs as suggestions.
 - `api call <operationId>` invokes an operation. An operation ID alone is a shorthand for `api call`.
 
 Common flags:
@@ -115,6 +122,57 @@ Common flags:
 - `--all` retrieves every page from paginated list endpoints.
 - `--show-secrets` prints credential fields unredacted; use only when the user explicitly needs a secret value.
 - `-y / --yes` skips risky-operation confirmation; use only when the user explicitly requested that action.
+
+### Config write semantics
+
+- `put`/`create` sends `PUT` and replaces the whole record. Omit nothing you
+  want to keep.
+- `update` sends `PATCH ?merge=deep` by default. Object and map fields merge
+  key-by-key, so you can send only what changes. Arrays and scalars replace
+  wholesale; `null` removes that field or map entry.
+- `providers add-model <id> <model> [--body '{...}']` is the safe way to add one
+  provider model. It sends `PATCH ?merge=deep` with
+  `{"models":{"<model>": <definition>}}`; the body is the model definition only
+  and defaults to `{}`. The provider is read first, so a legacy `string[]`
+  models list is converted to a map with every existing id preserved.
+- `providers remove-model <id> <model>` sends `PATCH ?merge=deep` with
+  `{"models":{"<model>":null}}`. A legacy `string[]` models list is read first
+  and sent back filtered, preserving every other model in both forms.
+- `--merge replace` switches an `update` to a plain `PATCH` (nested maps are
+  replaced). `add-model` and `remove-model` require deep merge.
+
+`providers get` and other reads redact credential fields as `"[REDACTED]"`
+unless `--show-secrets` is passed. A write body containing that literal is
+rejected before the request is sent; omit the field in a deep-merge update, or
+re-fetch with `--show-secrets` when you need a full-record round trip.
+
+Example — add a Decisions model and alias without touching existing entries:
+
+```bash
+$PLEXUSCLI providers add-model neuralwatt bison-1 \
+  --body '{"type":"decisions","access_via":["systemone"]}'
+
+$PLEXUSCLI aliases create bison-1 \
+  --body '{"type":"decisions","target_groups":[{"name":"default","selector":"in_order","targets":[{"provider":"neuralwatt","model":"bison-1"}]}]}'
+```
+
+### Decisions ingress shape (`POST /v1/decisions`)
+
+The request body is `{model, state, questions}`. `state` is a string, object,
+or array. Each question id maps to one of:
+
+- `{type:"noul", instructions}`; optional `criteria` must be
+  `{true: <structured>, false: <structured>}`.
+- `{type:"choice", instructions, criteria}`; `criteria` is a required map of
+  option name to structured prompt or `null` (1–255 options).
+- `{type:"score", instructions, criteria}`; `criteria` is a required array of
+  2–10 structured prompts.
+
+`instructions` and each criterion are a string, object, or array. There is no
+`choices` field — sending it leaves `criteria` missing. `stream` is rejected;
+Decisions is buffered-only. Validation errors name the offending field path,
+for example `questions.cause.criteria: Invalid input: expected record,
+received undefined`.
 
 ## Common Read Workflows
 

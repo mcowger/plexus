@@ -10,6 +10,7 @@ import {
   type Json,
   type Operation,
   parseArgs,
+  resolveOperation,
   run,
 } from '../cli';
 import { plexusCliSkill } from '../skill';
@@ -89,6 +90,62 @@ describe('dynamic OpenAPI routing', () => {
       operation: {},
     };
     expect(isRisky(getPresets)).toBe(false);
+  });
+
+  it('resolves resource-command aliases and suggests close operation IDs', () => {
+    const operations = discoverOperations({
+      paths: {
+        '/v0/management/providers': {
+          get: { operationId: 'getV0ManagementProviders' },
+        },
+        '/v0/management/providers/{slug}': {
+          patch: { operationId: 'patchV0ManagementProvidersByslug' },
+          put: { operationId: 'putV0ManagementProvidersByslug' },
+        },
+        '/v0/management/providers/fetch-models': {
+          post: { operationId: 'postV0ManagementProvidersFetchmodels' },
+        },
+        '/v0/management/pi/providers': {
+          get: { operationId: 'getV0ManagementPiProviders' },
+        },
+        '/v0/management/config/video': {
+          patch: { operationId: 'patchV0ManagementConfigVideo' },
+        },
+        '/v0/management/config/timeout': {
+          patch: { operationId: 'patchV0ManagementConfigTimeout' },
+        },
+      },
+    });
+
+    expect(resolveOperation(operations, 'providers update').operation?.id).toBe(
+      'patchV0ManagementProvidersByslug'
+    );
+    expect(resolveOperation(operations, 'providers.update').operation?.id).toBe(
+      'patchV0ManagementProvidersByslug'
+    );
+    expect(resolveOperation(operations, 'updateProvider').operation?.id).toBe(
+      'patchV0ManagementProvidersByslug'
+    );
+    expect(resolveOperation(operations, 'listProviders').operation?.id).toBe(
+      'getV0ManagementProviders'
+    );
+    expect(resolveOperation(operations, 'createProvider').operation?.id).toBe(
+      'putV0ManagementProvidersByslug'
+    );
+    expect(resolveOperation(operations, 'patchV0ManagementProvidersBySlug').operation?.id).toBe(
+      'patchV0ManagementProvidersByslug'
+    );
+    expect(resolveOperation(operations, 'patchV0ManagementProvidersByzz').suggestions).toContain(
+      'patchV0ManagementProvidersByslug'
+    );
+
+    const ambiguous = resolveOperation(operations, 'updateConfig');
+    expect(ambiguous.operation).toBeUndefined();
+    expect(ambiguous.ambiguous).toBe(true);
+    expect(ambiguous.suggestions).toEqual([
+      'patchV0ManagementConfigTimeout',
+      'patchV0ManagementConfigVideo',
+    ]);
   });
 });
 
@@ -201,6 +258,66 @@ describe('execution', () => {
     expect(stdout).toContain('name: plexus-cli');
   });
 
+  it('prints the CLI version', async () => {
+    let stdout = '';
+    const exitCode = await run(
+      ['--version'],
+      {},
+      {
+        fetch: async () => {
+          throw new Error('--version should not fetch a server');
+        },
+        stdin: async () => '',
+        stdout: (text) => {
+          stdout += text;
+        },
+        stderr: () => {},
+        isTTY: false,
+        confirm: async () => false,
+      }
+    );
+    expect(exitCode).toBe(0);
+    expect(stdout).toMatch(/^plexus-cli \d+\.\d+\.\d+\n$/);
+  });
+
+  it('prints per-command help with body fields and merge rules', async () => {
+    const runHelp = async (argv: string[]): Promise<string> => {
+      let stdout = '';
+      const exitCode = await run(
+        [...argv, '--help'],
+        {},
+        {
+          fetch: async () => {
+            throw new Error('help should not fetch a server');
+          },
+          stdin: async () => '',
+          stdout: (text) => {
+            stdout += text;
+          },
+          stderr: () => {},
+          isTTY: false,
+          confirm: async () => false,
+        }
+      );
+      expect(exitCode).toBe(0);
+      return stdout;
+    };
+
+    const providerUpdate = await runHelp(['providers', 'update']);
+    expect(providerUpdate).toContain('Usage: plexus-cli providers update <id>');
+    expect(providerUpdate).toContain('api_key');
+    expect(providerUpdate).toContain('A null value removes that field or map entry');
+    expect(providerUpdate).toContain('--merge replace');
+
+    const providerResource = await runHelp(['providers']);
+    expect(providerResource).toContain('add-model');
+    expect(providerResource).toContain('remove-model');
+
+    const aliasCreate = await runHelp(['aliases', 'create']);
+    expect(aliasCreate).toContain('target_groups');
+    expect(aliasCreate).toContain('additional_aliases');
+  });
+
   it('directs agents to the bundled skill in help output', async () => {
     let stdout = '';
     await run(
@@ -271,6 +388,55 @@ describe('execution', () => {
     );
     expect(exitCode).toBe(0);
     expect(new Headers(requests[1]?.init?.headers).get('x-admin-key')).toBe('secret');
+  });
+
+  it('resolves api describe aliases and reports suggestions', async () => {
+    const aliasDocument = {
+      paths: {
+        '/v0/management/providers/{slug}': {
+          patch: {
+            operationId: 'patchV0ManagementProvidersByslug',
+            parameters: [{ name: 'slug', in: 'path', required: true }],
+          },
+        },
+      },
+    };
+    let stdout = '';
+    let stderr = '';
+    const runtime = {
+      fetch: async () => Response.json(aliasDocument),
+      stdin: async () => '',
+      stdout: (text: string) => {
+        if (text) stdout += text;
+      },
+      stderr: (text: string) => {
+        stderr += text;
+      },
+      isTTY: false,
+      confirm: async () => false,
+    };
+
+    const describeCode = await run(['api', 'describe', 'updateProvider', '--json'], {}, runtime);
+    expect(describeCode).toBe(0);
+    expect(JSON.parse(stdout).id).toBe('patchV0ManagementProvidersByslug');
+
+    stdout = '';
+    const multiWordCode = await run(
+      ['api', 'describe', 'providers', 'update', '--json'],
+      {},
+      runtime
+    );
+    expect(multiWordCode).toBe(0);
+    expect(JSON.parse(stdout).id).toBe('patchV0ManagementProvidersByslug');
+
+    stdout = '';
+    const unknownCode = await run(
+      ['api', 'describe', 'patchV0ManagementProvidersByzz', '--json'],
+      {},
+      runtime
+    );
+    expect(unknownCode).toBe(2);
+    expect(stderr).toContain('Did you mean: patchV0ManagementProvidersByslug?');
   });
 
   it('retrieves all standardized pages', async () => {
@@ -534,6 +700,125 @@ describe('first-class resource commands', () => {
       url: 'http://localhost:4000/v0/management/providers/fetch-models',
       body: JSON.stringify({ provider: 'wokey' }),
     });
+  });
+
+  it('adds and removes a single provider model while preserving the rest', async () => {
+    const mock = createMockRuntime((url, init) =>
+      (init?.method ?? 'GET').toUpperCase() === 'GET'
+        ? Response.json({ models: { 'model-a': {} } })
+        : Response.json({ ok: true })
+    );
+
+    const addCode = await run(
+      [
+        'providers',
+        'add-model',
+        'org/wokey',
+        'bison-1',
+        '--body',
+        '{"type":"decisions","access_via":["systemone"]}',
+      ],
+      {},
+      mock.runtime
+    );
+    expect(addCode).toBe(0);
+    expect(mock.calls.filter((call) => call.method === 'PATCH')[0]).toMatchObject({
+      url: 'http://localhost:4000/v0/management/providers/org/wokey?merge=deep',
+      body: JSON.stringify({
+        models: { 'bison-1': { type: 'decisions', access_via: ['systemone'] } },
+      }),
+    });
+    expect(mock.calls[0]).toMatchObject({
+      method: 'GET',
+      url: 'http://localhost:4000/v0/management/providers/org/wokey',
+    });
+
+    const addDefaultCode = await run(
+      ['providers', 'add-model', 'org/wokey', 'plain'],
+      {},
+      mock.runtime
+    );
+    expect(addDefaultCode).toBe(0);
+    expect(mock.calls.filter((call) => call.method === 'PATCH')[1]?.body).toBe(
+      JSON.stringify({ models: { plain: {} } })
+    );
+
+    const removeCode = await run(
+      ['providers', 'remove-model', 'org/wokey', 'bison-1'],
+      {},
+      mock.runtime
+    );
+    expect(removeCode).toBe(0);
+    expect(mock.calls.filter((call) => call.method === 'PATCH')[2]).toMatchObject({
+      url: 'http://localhost:4000/v0/management/providers/org/wokey?merge=deep',
+      body: JSON.stringify({ models: { 'bison-1': null } }),
+    });
+
+    const replaceCode = await run(
+      ['providers', 'add-model', 'org/wokey', 'x', '--merge', 'replace'],
+      {},
+      mock.runtime
+    );
+    expect(replaceCode).toBe(2);
+    expect(mock.stderr).toContain('requires deep merge');
+  });
+
+  it('preserves string[] provider models when adding one model', async () => {
+    const mock = createMockRuntime((_url, init) =>
+      (init?.method ?? 'GET').toUpperCase() === 'GET'
+        ? Response.json({ models: ['model-a', 'model-b'] })
+        : Response.json({ ok: true })
+    );
+
+    const code = await run(
+      ['providers', 'add-model', 'wokey', 'bison-1', '--body', '{"type":"decisions"}'],
+      {},
+      mock.runtime
+    );
+    expect(code).toBe(0);
+    expect(mock.calls[1]?.body).toBe(
+      JSON.stringify({ models: { 'model-a': {}, 'model-b': {}, 'bison-1': { type: 'decisions' } } })
+    );
+
+    const removeCode = await run(
+      ['providers', 'remove-model', 'wokey', 'model-a'],
+      {},
+      mock.runtime
+    );
+    expect(removeCode).toBe(0);
+    expect(mock.calls.filter((call) => call.method === 'PATCH')[1]?.body).toBe(
+      JSON.stringify({ models: ['model-b'] })
+    );
+  });
+
+  it('honors --merge replace for updates and rejects it outside update commands', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }));
+
+    const updateCode = await run(
+      ['providers', 'update', 'wokey', '--body', '{"models":{}}', '--merge', 'replace'],
+      {},
+      mock.runtime
+    );
+    expect(updateCode).toBe(0);
+    expect(mock.calls[0]?.url).toBe('http://localhost:4000/v0/management/providers/wokey');
+
+    const listCode = await run(['providers', 'list', '--merge', 'deep'], {}, mock.runtime);
+    expect(listCode).toBe(2);
+    expect(mock.stderr).toContain('only supported for update commands');
+  });
+
+  it('refuses to write a redacted placeholder back to the server', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }));
+
+    const code = await run(
+      ['providers', 'update', 'wokey', '--body', '{"api_key":"[REDACTED]"}'],
+      {},
+      mock.runtime
+    );
+    expect(code).toBe(2);
+    expect(mock.calls).toHaveLength(0);
+    expect(mock.stderr).toContain('api_key');
+    expect(mock.stderr).toContain('--show-secrets');
   });
 
   it('fetches status in parallel across config, cooldowns, and debug', async () => {

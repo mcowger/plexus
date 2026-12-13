@@ -11,7 +11,7 @@ import {
   checkQuotaMiddleware,
   recordQuotaUsage,
 } from '../../services/quota/quota-middleware';
-import { DecisionsIngressSchema } from '../../types/decisions';
+import { DecisionsIngressSchema, formatDecisionsIngressIssues } from '../../types/decisions';
 import type { UnifiedDecisionsRequest } from '../../types/unified';
 import { UsageRecord } from '../../types/usage';
 import { attachKeyAccessPolicy } from '../../utils/auth';
@@ -62,8 +62,9 @@ export async function registerDecisionsRoute(
       const body = (request.body ?? {}) as any;
       const parsed = DecisionsIngressSchema.safeParse(body);
       if (!parsed.success) {
-        const message = parsed.error.issues[0]?.message ?? 'Invalid decisions request';
-        const error = new Error(message) as any;
+        const error = new Error(formatDecisionsIngressIssues(parsed.error)) as Error & {
+          routingContext: { statusCode: number; code: string };
+        };
         error.routingContext = { statusCode: 400, code: 'invalid_request_error' };
         throw error;
       }

@@ -35,7 +35,19 @@ plexus-cli logs tail
 plexus-cli api list
 ```
 
-Use `--url` and `--admin-key` to override the environment for one invocation, and `--json`, `--yaml`, or `--table` (`-o`) to control output format. Resource `update` commands send deep-merge `PATCH` requests (`?merge=deep`) so you only need to pass the fields you are changing.
+Use `--url` and `--admin-key` to override the environment for one invocation, and `--json`, `--yaml`, or `--table` (`-o`) to control output format.
+
+Run `plexus-cli --version` to print the CLI version, and `plexus-cli <command> --help` (or `<command> <action> --help`) for the body fields and merge rules of a command.
+
+Resource `update` commands send deep-merge `PATCH` requests (`?merge=deep`) so you only need to pass the fields you are changing: map fields merge key-by-key, arrays replace, and `null` removes a field or map entry. `put`/`create` replace the whole record. Use `--merge replace` to opt out of deep merge, or add one provider model directly:
+
+```bash
+plexus-cli providers add-model neuralwatt bison-1 \
+  --body '{"type":"decisions","access_via":["systemone"]}'
+plexus-cli providers remove-model neuralwatt bison-1
+```
+
+Read output redacts credential fields as `[REDACTED]` unless `--show-secrets` is passed. Write bodies containing that literal are rejected before the request is sent.
 
 ## Agent guidance
 

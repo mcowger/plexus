@@ -50,6 +50,22 @@ describe('plexus-cli end-to-end', () => {
     await rm(buildDir, { force: true, recursive: true });
   });
 
+  test('prints the package version without a server', async () => {
+    const child = Bun.spawn([cliPath, '--version'], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+
+    expect(exitCode).toBe(0);
+    expect(stderr).toBe('');
+    expect(stdout).toMatch(/^plexus-cli \d+\.\d+\.\d+\n$/);
+  });
+
   test('discovers and calls a paginated management operation', async () => {
     const adminKeys: string[] = [];
     server = Bun.serve({

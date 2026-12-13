@@ -123,7 +123,9 @@ export interface CommandArgs {
   flags: Map<string, string>;
   body?: string;
   bodyFile?: string;
+  merge?: 'deep' | 'replace';
   help: boolean;
+  version: boolean;
 }
 
 export interface CommandRuntime {
@@ -179,6 +181,29 @@ function appendQuery(path: string, query: URLSearchParams): string {
   return query.size > 0 ? `${path}?${query}` : path;
 }
 
+const MERGE_COMMANDS: Record<string, true> = {
+  'providers:update': true,
+  'providers:add-model': true,
+  'providers:remove-model': true,
+  'aliases:update': true,
+  'keys:update': true,
+  'quotas:update': true,
+  'mcp-servers:update': true,
+};
+
+const DEEP_MERGE_COMMANDS: Record<string, true> = {
+  'providers:add-model': true,
+  'providers:remove-model': true,
+};
+
+function mergeSuffix(ctx: CommandContext, resource: string, action: string): string {
+  const merge = ctx.args.merge ?? 'deep';
+  if (DEEP_MERGE_COMMANDS[`${resource}:${action}`] && merge === 'replace') {
+    throw ctx.createError(`'${resource} ${action}' requires deep merge; omit --merge replace`, 2);
+  }
+  return merge === 'deep' ? '?merge=deep' : '';
+}
+
 function requireArg(ctx: CommandContext, value: string | undefined, usage: string): string {
   if (!value) throw ctx.createError(`Missing argument. Usage: ${usage}`, 2);
   return value;
@@ -219,6 +244,18 @@ async function requestJson(
   } catch {
     return { status: response.status, data: rawText, rawText };
   }
+}
+
+async function fetchProviderModels(ctx: CommandContext, slug: string): Promise<unknown> {
+  const provider = await requestJson(
+    ctx,
+    'GET',
+    `/v0/management/providers/${encodePathPreservingSlashes(slug)}`
+  );
+  if (!provider.data || typeof provider.data !== 'object' || Array.isArray(provider.data)) {
+    return undefined;
+  }
+  return (provider.data as Record<string, unknown>).models;
 }
 
 async function sendAndPrint(
@@ -389,8 +426,63 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
       return sendAndPrint(
         ctx,
         'PATCH',
-        `/v0/management/providers/${encodePathPreservingSlashes(slug)}?merge=deep`,
+        `/v0/management/providers/${encodePathPreservingSlashes(slug)}${mergeSuffix(ctx, 'providers', 'update')}`,
         body
+      );
+    }
+    case 'add-model': {
+      const slug = requireArg(
+        ctx,
+        id,
+        "plexus-cli providers add-model <id> <model> [--body '{...}']"
+      );
+      const model = requireArg(
+        ctx,
+        ctx.args.positionals[3],
+        "plexus-cli providers add-model <id> <model> [--body '{...}']"
+      );
+      const suffix = mergeSuffix(ctx, 'providers', 'add-model');
+      const supplied = ctx.args.body !== undefined || ctx.args.bodyFile !== undefined;
+      const rawDefinition = supplied ? await ctx.readBody(false) : undefined;
+      const definition = rawDefinition ? JSON.parse(rawDefinition) : {};
+      if (!definition || typeof definition !== 'object' || Array.isArray(definition)) {
+        throw ctx.createError('The model definition body must be a JSON object', 2);
+      }
+      const existingModels = await fetchProviderModels(ctx, slug);
+      // Deep merge replaces arrays wholesale, so convert the legacy string[]
+      // form to a map first; otherwise adding one model would drop the rest.
+      const models: Record<string, unknown> = Array.isArray(existingModels)
+        ? Object.fromEntries(
+            existingModels
+              .filter((entry): entry is string => typeof entry === 'string')
+              .map((id) => [id, {}])
+          )
+        : {};
+      models[model] = definition;
+      return sendAndPrint(
+        ctx,
+        'PATCH',
+        `/v0/management/providers/${encodePathPreservingSlashes(slug)}${suffix}`,
+        JSON.stringify({ models })
+      );
+    }
+    case 'remove-model': {
+      const slug = requireArg(ctx, id, 'plexus-cli providers remove-model <id> <model>');
+      const model = requireArg(
+        ctx,
+        ctx.args.positionals[3],
+        'plexus-cli providers remove-model <id> <model>'
+      );
+      const suffix = mergeSuffix(ctx, 'providers', 'remove-model');
+      const existingModels = await fetchProviderModels(ctx, slug);
+      const models = Array.isArray(existingModels)
+        ? existingModels.filter((entry) => entry !== model)
+        : { [model]: null };
+      return sendAndPrint(
+        ctx,
+        'PATCH',
+        `/v0/management/providers/${encodePathPreservingSlashes(slug)}${suffix}`,
+        JSON.stringify({ models })
       );
     }
     case 'delete': {
@@ -418,7 +510,7 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
     }
     default:
       throw ctx.createError(
-        'Usage: plexus-cli providers <list|get|put|create|update|delete|fetch-models> [id]',
+        'Usage: plexus-cli providers <list|get|put|create|update|add-model|remove-model|delete|fetch-models> [id] [model]',
         2
       );
   }
@@ -453,7 +545,7 @@ async function handleAliases(ctx: CommandContext, action?: string, id?: string):
       return sendAndPrint(
         ctx,
         'PATCH',
-        `/v0/management/aliases/${encodePathPreservingSlashes(slug)}?merge=deep`,
+        `/v0/management/aliases/${encodePathPreservingSlashes(slug)}${mergeSuffix(ctx, 'aliases', 'update')}`,
         body
       );
     }
@@ -498,7 +590,7 @@ async function handleKeys(ctx: CommandContext, action?: string, id?: string): Pr
       return sendAndPrint(
         ctx,
         'PATCH',
-        `/v0/management/keys/${encodeURIComponent(name)}?merge=deep`,
+        `/v0/management/keys/${encodeURIComponent(name)}${mergeSuffix(ctx, 'keys', 'update')}`,
         body
       );
     }
@@ -545,7 +637,7 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
       return sendAndPrint(
         ctx,
         'PATCH',
-        `/v0/management/user-quotas/${encodeURIComponent(name)}?merge=deep`,
+        `/v0/management/user-quotas/${encodeURIComponent(name)}${mergeSuffix(ctx, 'quotas', 'update')}`,
         body
       );
     }
@@ -762,7 +854,7 @@ async function handleMcpServers(
       return sendAndPrint(
         ctx,
         'PATCH',
-        `/v0/management/mcp-servers/${encodeURIComponent(name)}?merge=deep`,
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}${mergeSuffix(ctx, 'mcp-servers', 'update')}`,
         body
       );
     }
@@ -876,6 +968,12 @@ export async function runResourceCommand(ctx: CommandContext): Promise<number> {
   const [resource, action, target] = ctx.args.positionals;
   if (resource) {
     assertAllowedFlags(ctx, resource, action);
+    if (ctx.args.merge && !MERGE_COMMANDS[action ? `${resource}:${action}` : resource]) {
+      throw ctx.createError(
+        `Option --merge is only supported for update commands, not '${resource}${action ? ` ${action}` : ''}'`,
+        2
+      );
+    }
   }
   switch (resource) {
     case 'status':

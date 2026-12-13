@@ -91,7 +91,28 @@ function table(value: unknown): string {
   );
 }
 
-const REDACTED = '[REDACTED]';
+export const REDACTED = '[REDACTED]';
+
+/** Return the dotted path of the first literal redaction sentinel in a value. */
+export function findRedactedPath(value: unknown, path = ''): string | null {
+  if (typeof value === 'string') {
+    return value === REDACTED ? path || '(root)' : null;
+  }
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index += 1) {
+      const hit = findRedactedPath(value[index], `${path}[${index}]`);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (value && typeof value === 'object') {
+    for (const [key, nested] of Object.entries(value)) {
+      const hit = findRedactedPath(nested, path ? `${path}.${key}` : key);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
 
 // Fields the backend actually uses to authenticate (see ProviderConfigSchema, KeyConfigSchema,
 // quota checker option schemas, CompactionHeadroomSchema, MCP server schemas).
