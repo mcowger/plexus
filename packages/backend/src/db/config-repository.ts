@@ -324,6 +324,42 @@ export class ConfigRepository {
     return result;
   }
 
+  async getMcpServerDetail(name: string) {
+    const { mcpServers } = this.schema();
+    const [row] = await this.db()
+      .select()
+      .from(mcpServers)
+      .where(eq(mcpServers.name, name))
+      .limit(1);
+    if (!row) return null;
+
+    const local = row.mode === 'local_http';
+    const oauth = !local && row.upstreamOauth ? JSON.parse(row.upstreamOauth) : null;
+    return {
+      name: row.name,
+      enabled: toBool(row.enabled),
+      mode: row.mode,
+      created_at: row.createdAt,
+      updated_at: row.updatedAt,
+      upstream_url: row.upstreamUrl,
+      headers: row.headers ? decryptJsonField<Record<string, string>>(row.headers) : null,
+      launcher: local ? row.launcher : null,
+      package_name: local ? row.packageName : null,
+      package: local ? row.packageName : null,
+      args: local ? (row.args && decryptJsonField<string[]>(row.args)) || [] : null,
+      env: local && row.env ? decryptJsonField<Record<string, string>>(row.env) : null,
+      port: local ? row.port : null,
+      path: local ? row.path || '/mcp' : null,
+      startup_timeout_ms: local ? row.startupTimeoutMs || 30000 : null,
+      rate_limit_cooldown_ms: Number(row.rateLimitCooldownMs),
+      quota_cooldown_ms: Number(row.quotaCooldownMs),
+      auth_scheme: row.authScheme,
+      upstream_oauth: oauth,
+      oauth,
+      upstream_oauth_revision: row.upstreamOauthRevision,
+    };
+  }
+
   async saveMcpServer(name: string, config: McpServerConfig): Promise<void> {
     const schema = this.schema();
     const timestamp = now();

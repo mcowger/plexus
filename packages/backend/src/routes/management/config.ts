@@ -1131,12 +1131,19 @@ export async function registerConfigRoutes(
     const { serverName } = request.params as { serverName: string };
 
     try {
-      const servers = await configService.getRepository().getAllMcpServers();
-      const server = servers[serverName];
+      const server = await configService.getRepository().getMcpServerDetail(serverName);
       if (!server) {
         return reply.code(404).send({ error: `MCP server '${serverName}' not found` });
       }
-      return reply.send({ name: serverName, ...server });
+      const { show_secrets } = request.query as { show_secrets?: string };
+      if (show_secrets !== 'true') {
+        for (const fields of [server.headers, server.env]) {
+          if (fields) {
+            for (const key of Object.keys(fields)) fields[key] = '[REDACTED]';
+          }
+        }
+      }
+      return reply.send(server);
     } catch (e: any) {
       return reply.code(500).send({ error: 'Internal server error' });
     }

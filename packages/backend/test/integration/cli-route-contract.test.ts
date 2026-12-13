@@ -154,7 +154,10 @@ describe('plexus-cli ↔ backend management contract', () => {
         getAllKeys: mock(async () => Object.fromEntries(state.keys.entries())),
         getKey: mock(async (name: string) => state.keys.get(name) ?? null),
         getAllMcpServers: mock(async () => Object.fromEntries(state.mcpServers.entries())),
-        getMcpServer: mock(async (name: string) => state.mcpServers.get(name) ?? null),
+        getMcpServerDetail: mock(async (name: string) => {
+          const server = state.mcpServers.get(name);
+          return server ? { name, mode: 'remote_http', ...server } : null;
+        }),
         getAllMcpServerSets: mock(async () => ({})),
         getAllUserQuotas: mock(async () => Object.fromEntries(state.quotas.entries())),
         getUserQuota: mock(async (name: string) => state.quotas.get(name) ?? null),
@@ -448,7 +451,11 @@ describe('plexus-cli ↔ backend management contract', () => {
 
     const getMcp = await execCli(['mcp-servers', 'get', 'docs-mcp', '--json']);
     expect(getMcp.code).toBe(0);
-    expect(JSON.parse(getMcp.stdout)).toMatchObject({ enabled: false });
+    expect(JSON.parse(getMcp.stdout)).toMatchObject({
+      name: 'docs-mcp',
+      mode: 'remote_http',
+      enabled: false,
+    });
 
     const delMcp = await execCli(['mcp-servers', 'delete', 'docs-mcp', '-y']);
     expect(delMcp.code).toBe(0);
