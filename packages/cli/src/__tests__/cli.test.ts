@@ -971,6 +971,20 @@ describe('first-class resource commands', () => {
     expect(apiMock.stderr).toContain('Option --limit is not supported with api commands');
   });
 
+  it('requests unmasked MCP server credentials only with --show-secrets', async () => {
+    for (const reveal of [false, true]) {
+      const mock = createMockRuntime((url) =>
+        Response.json({
+          env: { TOKEN: url.endsWith('?show_secrets=true') ? 'private' : '[REDACTED]' },
+        })
+      );
+      const args = ['mcp-servers', 'get', 'docs', '--json'];
+      if (reveal) args.push('--show-secrets');
+      expect(await run(args, {}, mock.runtime)).toBe(0);
+      expect(mock.stdout).toContain(reveal ? 'private' : '[REDACTED]');
+      expect(mock.calls[0]?.url.includes('show_secrets')).toBe(reveal);
+    }
+  });
   it('requires confirmation for mcp-servers stop and restart unless --yes is passed', async () => {
     const mock = createMockRuntime(() => Response.json({ ok: true }), { confirm: false });
 

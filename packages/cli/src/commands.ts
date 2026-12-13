@@ -835,7 +835,12 @@ async function handleMcpServers(
       return sendAndPrint(ctx, 'GET', '/v0/management/mcp-servers');
     case 'get': {
       const name = requireArg(ctx, id, 'plexus-cli mcp-servers get <id>');
-      return sendAndPrint(ctx, 'GET', `/v0/management/mcp-servers/${encodeURIComponent(name)}`);
+      const query = ctx.args.showSecrets ? '?show_secrets=true' : '';
+      return sendAndPrint(
+        ctx,
+        'GET',
+        `/v0/management/mcp-servers/${encodeURIComponent(name)}${query}`
+      );
     }
     case 'put':
     case 'create': {

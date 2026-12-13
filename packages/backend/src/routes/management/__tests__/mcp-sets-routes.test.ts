@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import Fastify, { type FastifyInstance } from 'fastify';
 
 import type { McpServerConfig, McpServerSetConfig } from '../../../config';
+import { ConfigRepository } from '../../../db/config-repository';
 import { ConfigService } from '../../../services/configuration/config-service';
 import * as mcpSets from '../../../services/mcp-sets';
 
@@ -27,6 +28,7 @@ const remote = { upstream_url: 'https://upstream.example.test/mcp', enabled: tru
 const fakeConfigService = {
   getRepository: () => ({
     getAllMcpServers: async () => Object.fromEntries(state.servers.entries()),
+    getMcpServerDetail: (name: string) => new ConfigRepository().getMcpServerDetail(name),
     getAllMcpServerSets: async () => Object.fromEntries(state.sets.entries()),
   }),
   saveMcpServer: async (name: string, server: McpServerConfig) => {
@@ -69,6 +71,68 @@ describe('management MCP set and server routes', () => {
 
   afterEach(async () => {
     await fastify.close();
+  });
+
+  it('returns the same detail fields across modes and reveals credentials only on request', async () => {
+    const repo = new ConfigRepository();
+    const url = '/v0/management/mcp-servers/detail-test';
+    const oauth = { client: 'saved-client', scopes: ['read'] };
+    try {
+      await repo.saveMcpServer('detail-test', { ...remote, oauth });
+      const upstream = (await fastify.inject(url)).json();
+      expect(upstream).toMatchObject({
+        name: 'detail-test',
+        mode: 'remote_http',
+        ...remote,
+        oauth,
+        upstream_oauth: oauth,
+        upstream_oauth_revision: expect.any(String),
+        created_at: expect.any(Number),
+        updated_at: expect.any(Number),
+        launcher: null,
+        package_name: null,
+        args: null,
+        env: null,
+        port: null,
+        path: null,
+        startup_timeout_ms: null,
+        headers: null,
+      });
+      const headers = { 'X-Custom': 'private' };
+      const env = { TOKEN: 'private' };
+      await repo.saveMcpServer('detail-test', {
+        enabled: true,
+        mode: 'local_http',
+        launcher: 'bunx',
+        package: 'example',
+        args: ['serve'],
+        port: 8888,
+        path: '/mcp',
+        startup_timeout_ms: 30000,
+        headers,
+        env,
+      });
+      const local = (await fastify.inject(url)).json();
+      expect(Object.keys(local).sort()).toEqual(Object.keys(upstream).sort());
+      expect(local).toMatchObject({
+        mode: 'local_http',
+        package: 'example',
+        package_name: 'example',
+        args: ['serve'],
+        upstream_url: 'http://127.0.0.1:8888/mcp',
+        upstream_oauth: null,
+        oauth: null,
+        headers: { 'X-Custom': '[REDACTED]' },
+        env: { TOKEN: '[REDACTED]' },
+      });
+      expect((await fastify.inject(`${url}?show_secrets=true`)).json()).toMatchObject({
+        headers,
+        env,
+      });
+    } finally {
+      await repo.deleteMcpServer('detail-test');
+    }
+    expect((await fastify.inject(url)).statusCode).toBe(404);
   });
 
   const putSet = (name: string, body: object) =>

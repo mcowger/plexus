@@ -13,9 +13,18 @@ get:
     - Management — Config
   summary: Get an MCP server entry by name (admin only)
   description: |
-    Returns a single configured MCP gateway server entry.
+    Returns the effective configuration. Both modes include the same fields, with null
+    for absent settings. Local servers include their loopback URL. `package` and `oauth`
+    are the write-side names for `package_name` and `upstream_oauth`.
+    OAuth includes only the client registration ID and scopes, never client secrets
+    or grants. Server keys are separate. Treat command arguments as public.
 
     **Admin only** — limited principals receive 403.
+  parameters:
+    - in: query
+      name: show_secrets
+      schema: { type: boolean, default: false }
+      description: Reveal header and environment values (CLI `--show-secrets`).
   security:
     - AdminKey: []
   responses:
@@ -24,12 +33,55 @@ get:
       content:
         application/json:
           schema:
-            allOf:
-              - type: object
+            type: object
+            required:
+              - name
+              - enabled
+              - mode
+              - created_at
+              - updated_at
+              - upstream_url
+              - headers
+              - launcher
+              - package_name
+              - package
+              - args
+              - env
+              - port
+              - path
+              - startup_timeout_ms
+              - rate_limit_cooldown_ms
+              - quota_cooldown_ms
+              - auth_scheme
+              - upstream_oauth
+              - oauth
+              - upstream_oauth_revision
+            properties:
+              name: { type: string }
+              enabled: { type: boolean }
+              mode: { enum: [remote_http, local_http] }
+              created_at: { type: integer, format: int64 }
+              updated_at: { type: integer, format: int64 }
+              upstream_url: { type: string, format: uri }
+              headers: { type: [object, 'null'], additionalProperties: { type: string } }
+              launcher: { type: [string, 'null'] }
+              package_name: { type: [string, 'null'] }
+              package: { type: [string, 'null'] }
+              args: { type: [array, 'null'], items: { type: string } }
+              env: { type: [object, 'null'], additionalProperties: { type: string } }
+              port: { type: [integer, 'null'] }
+              path: { type: [string, 'null'] }
+              startup_timeout_ms: { type: [integer, 'null'] }
+              rate_limit_cooldown_ms: { type: integer }
+              quota_cooldown_ms: { type: integer }
+              auth_scheme: { type: [string, 'null'] }
+              upstream_oauth: &oauth
+                type: [object, 'null']
                 properties:
-                  name:
-                    type: string
-              - $ref: ../components/schemas/McpServerConfig.yaml
+                  client: { type: string }
+                  scopes: { type: array, items: { type: string } }
+              oauth: *oauth
+              upstream_oauth_revision: { type: [string, 'null'] }
     '404':
       description: MCP server not found.
   operationId: getV0ManagementMcpserversByserverName
