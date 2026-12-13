@@ -108,6 +108,12 @@ describe('dynamic OpenAPI routing', () => {
         '/v0/management/pi/providers': {
           get: { operationId: 'getV0ManagementPiProviders' },
         },
+        '/v0/management/config/video': {
+          patch: { operationId: 'patchV0ManagementConfigVideo' },
+        },
+        '/v0/management/config/timeout': {
+          patch: { operationId: 'patchV0ManagementConfigTimeout' },
+        },
       },
     });
 
@@ -132,6 +138,14 @@ describe('dynamic OpenAPI routing', () => {
     expect(resolveOperation(operations, 'patchV0ManagementProvidersByzz').suggestions).toContain(
       'patchV0ManagementProvidersByslug'
     );
+
+    const ambiguous = resolveOperation(operations, 'updateConfig');
+    expect(ambiguous.operation).toBeUndefined();
+    expect(ambiguous.ambiguous).toBe(true);
+    expect(ambiguous.suggestions).toEqual([
+      'patchV0ManagementConfigTimeout',
+      'patchV0ManagementConfigVideo',
+    ]);
   });
 });
 
@@ -404,6 +418,15 @@ describe('execution', () => {
 
     const describeCode = await run(['api', 'describe', 'updateProvider', '--json'], {}, runtime);
     expect(describeCode).toBe(0);
+    expect(JSON.parse(stdout).id).toBe('patchV0ManagementProvidersByslug');
+
+    stdout = '';
+    const multiWordCode = await run(
+      ['api', 'describe', 'providers', 'update', '--json'],
+      {},
+      runtime
+    );
+    expect(multiWordCode).toBe(0);
     expect(JSON.parse(stdout).id).toBe('patchV0ManagementProvidersByslug');
 
     stdout = '';

@@ -366,9 +366,20 @@ export function resolveOperation(operations: Operation[], token: string): Operat
       const parameters = (operation.path.match(/\{[^}]+\}/g) ?? []).length;
       const methodRank = methods ? methods.indexOf(operation.method) : 0;
       const pathRank = prefersCollection ? parameters : Math.abs(parameters - 1);
+      // Prefer the resource directly under /v0/management over a nested one
+      // (`/providers` before `/pi/providers`). Path length is still not a
+      // tie-breaker: candidates that differ only by their last segment (for
+      // example several PATCH /config/* operations) must stay ambiguous.
+      const firstSegment =
+        operation.path.replace(/^\/v[01]\/management\/?/, '').split('/')[0] ?? '';
+      const canonicalRank = resourceWords.some((word) =>
+        normalizeOperationName(firstSegment).includes(word)
+      )
+        ? 0
+        : 1;
       return {
         operation,
-        score: methodRank * 1000 + pathRank * 100 + operation.path.length,
+        score: methodRank * 1000 + pathRank * 100 + canonicalRank,
       };
     })
     .sort(
@@ -585,7 +596,12 @@ export async function run(
     if (group === 'api' && (action === 'describe' || action === 'call') && !identifier) {
       throw new CliError(`Usage: plexus-cli api ${action} <operation>`);
     }
-    const requestedOperation = (group === 'api' ? identifier : group) ?? '';
+    const requestedOperation =
+      group === 'api'
+        ? action === 'describe' || action === 'call'
+          ? args.positionals.slice(2).join(' ')
+          : (identifier ?? '')
+        : (group ?? '');
     const resolution = resolveOperation(operations, requestedOperation);
     const operation = resolution.operation;
     if (!operation) throw new CliError(unknownOperationMessage(requestedOperation, resolution));
