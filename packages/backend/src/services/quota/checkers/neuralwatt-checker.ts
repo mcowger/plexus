@@ -109,6 +109,8 @@ export default defineChecker({
 
     const eitherSourceUsable = hasUsableCredit || hasUsableSubscription || hasUsableDailyFree;
 
+    let hasPrimaryFundingMeter = false;
+
     if (data.balance && Number.isFinite(data.balance.credits_remaining_usd)) {
       meters.push(
         ctx.balance({
@@ -124,6 +126,7 @@ export default defineChecker({
           remaining: data.balance.credits_remaining_usd,
         })
       );
+      hasPrimaryFundingMeter = true;
     }
 
     if (data.subscription) {
@@ -157,6 +160,7 @@ export default defineChecker({
           quotaMeter.utilizationPercent = 100;
         }
         meters.push(quotaMeter);
+        hasPrimaryFundingMeter = true;
       }
     }
 
@@ -189,10 +193,11 @@ export default defineChecker({
       );
     }
 
-    if (meters.length === 0)
-      throw new Error(
-        'No valid balance, subscription, or daily free energy data received from Neuralwatt API'
-      );
+    // Daily free energy is supplemental: a response without balance or
+    // subscription data has no primary funding source and must not keep the
+    // provider routable on free energy alone.
+    if (!hasPrimaryFundingMeter)
+      throw new Error('No valid balance or subscription data received from Neuralwatt API');
 
     if (eitherSourceUsable) {
       for (const meter of meters) {

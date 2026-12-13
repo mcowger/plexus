@@ -134,9 +134,10 @@ export const Quotas = () => {
     };
 
     const providerName = quota.provider || quota.checkerId;
+    const showProviderHeader = !isSameName(providerName, groupDisplayName);
     return (
       <div key={quota.checkerId} className="border-border relative border-t py-3">
-        {!isSameName(providerName, groupDisplayName) && (
+        {showProviderHeader && (
           <div
             className="text-text-secondary mb-3 pr-8 text-sm font-medium break-words"
             title={providerName}
@@ -157,7 +158,8 @@ export const Quotas = () => {
           />
         </button>
 
-        {renderCheckerStatus()}
+        {/* Clear the absolutely positioned refresh button when no header reserves space. */}
+        <div className={clsx(!showProviderHeader && 'pt-6')}>{renderCheckerStatus()}</div>
       </div>
     );
   };

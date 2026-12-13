@@ -368,6 +368,27 @@ describe('neuralwatt checker', () => {
     expect(daily.exhaustionThreshold).toBe(101);
   });
 
+  it('rejects responses with only daily free energy and no primary funding data', async () => {
+    mockQuota({
+      snapshot_at: new Date().toISOString(),
+      daily_free_energy: {
+        kwh_included: 0.15,
+        kwh_used: 0.15,
+        kwh_remaining: 0,
+        reset_at: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString(),
+      },
+    });
+
+    let message = '';
+    try {
+      await checkerDef.check(makeCtx());
+    } catch (error) {
+      message = (error as Error).message;
+    }
+
+    expect(message).toBe('No valid balance or subscription data received from Neuralwatt API');
+  });
+
   it('falls back to a generic energy quota label when the plan name is missing', async () => {
     mockQuota(
       makeResponse({
