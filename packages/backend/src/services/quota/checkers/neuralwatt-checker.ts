@@ -28,6 +28,13 @@ interface NeuralwattQuotaResponse {
     kwh_remaining: number;
     in_overage: boolean;
   } | null;
+  daily_free_energy?: {
+    kwh_included: number;
+    kwh_used: number;
+    kwh_remaining: number;
+    reset_at?: string | null;
+    model_labels?: string[];
+  } | null;
   key?: { name: string; allowance: number | null };
 }
 
@@ -88,7 +95,21 @@ export default defineChecker({
       hasUsableSubscription = statusUsable && quotaRemaining && periodValid;
     }
 
-    const eitherSourceUsable = hasUsableCredit || hasUsableSubscription;
+    // Daily free energy is consumed before subscription energy and credits on
+    // the models a running promo covers. When it remains, the provider is
+    // usable even if both other funding sources are exhausted, so include it
+    // in the OR-based availability check.
+    const dailyFree = data.daily_free_energy;
+    const hasUsableDailyFree =
+      dailyFree != null &&
+      Number.isFinite(dailyFree.kwh_included) &&
+      Number.isFinite(dailyFree.kwh_used) &&
+      Number.isFinite(dailyFree.kwh_remaining) &&
+      dailyFree.kwh_remaining > 0;
+
+    const eitherSourceUsable = hasUsableCredit || hasUsableSubscription || hasUsableDailyFree;
+
+    let hasPrimaryFundingMeter = false;
 
     if (data.balance && Number.isFinite(data.balance.credits_remaining_usd)) {
       meters.push(
@@ -105,6 +126,7 @@ export default defineChecker({
           remaining: data.balance.credits_remaining_usd,
         })
       );
+      hasPrimaryFundingMeter = true;
     }
 
     if (data.subscription) {
@@ -115,9 +137,11 @@ export default defineChecker({
         Number.isFinite(sub.kwh_remaining)
       ) {
         const endMs = sub.current_period_end ? Date.parse(sub.current_period_end) : NaN;
+        const plan = typeof sub.plan === 'string' ? sub.plan : '';
+        const planName = plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : '';
         const quotaMeter = ctx.allowance({
           key: 'energy_quota',
-          label: `${sub.plan} plan energy quota`,
+          label: planName ? `${planName} plan energy quota` : 'Energy quota',
           unit: 'kwh',
           limit: sub.kwh_included,
           used: sub.kwh_used,
@@ -136,10 +160,43 @@ export default defineChecker({
           quotaMeter.utilizationPercent = 100;
         }
         meters.push(quotaMeter);
+        hasPrimaryFundingMeter = true;
       }
     }
 
-    if (meters.length === 0)
+    // Today's daily free energy, when a promo is running (null otherwise).
+    if (
+      dailyFree &&
+      Number.isFinite(dailyFree.kwh_included) &&
+      Number.isFinite(dailyFree.kwh_used) &&
+      Number.isFinite(dailyFree.kwh_remaining)
+    ) {
+      const resetMs = dailyFree.reset_at ? Date.parse(dailyFree.reset_at) : NaN;
+      meters.push(
+        ctx.allowance({
+          key: 'daily_free_energy',
+          label: 'Daily free energy',
+          unit: 'kwh',
+          limit: dailyFree.kwh_included,
+          used: dailyFree.kwh_used,
+          remaining: dailyFree.kwh_remaining,
+          periodValue: 1,
+          periodUnit: 'day',
+          periodCycle: 'fixed',
+          // Supplemental: it only covers the promo's models and is consumed
+          // before the plan/credits, so it must never gate the provider. A
+          // threshold above 100 disables both utilization and status gating
+          // in the scheduler no matter what the configured threshold is.
+          exhaustionThreshold: 101,
+          ...(Number.isFinite(resetMs) ? { resetsAt: new Date(resetMs).toISOString() } : {}),
+        })
+      );
+    }
+
+    // Daily free energy is supplemental: a response without balance or
+    // subscription data has no primary funding source and must not keep the
+    // provider routable on free energy alone.
+    if (!hasPrimaryFundingMeter)
       throw new Error('No valid balance or subscription data received from Neuralwatt API');
 
     if (eitherSourceUsable) {
