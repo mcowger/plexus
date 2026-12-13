@@ -5,7 +5,11 @@ import { useNavigate } from 'react-router-dom';
 
 import type { Meter, QuotaCheckerInfo } from '../../types/quota';
 import { AllowanceMeterRow } from './AllowanceMeterRow';
-import { getCheckerDisplayName, sortQuotaCheckersByDisplayName } from './checker-presentation';
+import {
+  getCheckerDisplayName,
+  isSameName,
+  sortQuotaCheckersByDisplayName,
+} from './checker-presentation';
 import { getStaleReadingMessage } from './StaleReadingNotice';
 
 interface CompactQuotasCardProps {
@@ -49,12 +53,15 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
         const allowanceMeters = getAllowanceMeters(quota.meters);
         const isLast = idx === sortedQuotas.length - 1;
         const providerName = quota.provider || quota.checkerId;
+        const showProviderName = !isSameName(providerName, displayName);
         const heading = (
           <div className="min-w-0 flex-1 text-[11px]">
             <div className="text-text-muted truncate">{displayName}</div>
-            <div className="text-text-secondary break-words" title={providerName}>
-              {providerName}
-            </div>
+            {showProviderName && (
+              <div className="text-text-secondary break-words" title={providerName}>
+                {providerName}
+              </div>
+            )}
           </div>
         );
 

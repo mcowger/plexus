@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import type { Meter, QuotaCheckerInfo } from '../../types/quota';
 import { Button } from '../ui/Button';
 import { BalanceMeterRow } from './BalanceMeterRow';
-import { getCheckerDisplayName } from './checker-presentation';
+import { getCheckerDisplayName, isSameName } from './checker-presentation';
 import { MeterHistoryModal } from './MeterHistoryModal';
 import { StaleReadingNotice } from './StaleReadingNotice';
 
@@ -38,6 +38,10 @@ export const CombinedBalancesCard: React.FC<CombinedBalancesCardProps> = ({
   const renderRow = (quota: QuotaCheckerInfo) => {
     const displayName = getCheckerDisplayName(quota.checkerType, quota.checkerId, displayNameMap);
     const balanceMeters = quota.meters.filter((m) => m.kind === 'balance');
+    const providerName = quota.provider || quota.checkerId;
+    // A provider id that only differs in case from the service name reads as a
+    // duplicate; show the properly capitalized service name once instead.
+    const showDisplayName = !isSameName(providerName, displayName);
 
     return (
       <div
@@ -48,13 +52,16 @@ export const CombinedBalancesCard: React.FC<CombinedBalancesCardProps> = ({
           <div className="flex items-center gap-2">
             <Wallet size={14} className="text-info flex-shrink-0" />
             <span className="text-text min-w-0 text-sm font-semibold break-words">
-              {quota.provider || quota.checkerId}
+              {showDisplayName ? providerName : displayName}
             </span>
           </div>
-          <div className="text-text-muted truncate pl-5 text-xs">
-            {displayName}
-            {quota.oauthAccountId && ` • Account: ${quota.oauthAccountId}`}
-          </div>
+          {(showDisplayName || quota.oauthAccountId) && (
+            <div className="text-text-muted truncate pl-5 text-xs">
+              {showDisplayName && displayName}
+              {showDisplayName && quota.oauthAccountId && ' • '}
+              {quota.oauthAccountId && `Account: ${quota.oauthAccountId}`}
+            </div>
+          )}
         </div>
 
         <div className="min-w-0 px-0 sm:px-4">

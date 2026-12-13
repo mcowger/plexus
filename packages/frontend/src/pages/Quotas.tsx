@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
 import { AllowanceMeterRow } from '../components/quota/AllowanceMeterRow';
-import { getCheckerDisplayName } from '../components/quota/checker-presentation';
+import { getCheckerDisplayName, isSameName } from '../components/quota/checker-presentation';
 import { CombinedBalancesCard } from '../components/quota/CombinedBalancesCard';
 import { MeterHistoryModal } from '../components/quota/MeterHistoryModal';
 import { StaleReadingNotice } from '../components/quota/StaleReadingNotice';
@@ -91,7 +91,7 @@ export const Quotas = () => {
 
   const renderCheckerCard = (
     quota: QuotaCheckerInfo & { pending?: boolean },
-    _groupDisplayName: string
+    groupDisplayName: string
   ) => {
     const allowances = quota.meters.filter((m) => m.kind === 'allowance');
     const renderCheckerStatus = () => {
@@ -124,7 +124,7 @@ export const Quotas = () => {
                 setHistoryTarget({
                   quota,
                   meter,
-                  displayName: _groupDisplayName,
+                  displayName: groupDisplayName,
                 })
               }
             />
@@ -133,14 +133,17 @@ export const Quotas = () => {
       );
     };
 
+    const providerName = quota.provider || quota.checkerId;
     return (
       <div key={quota.checkerId} className="border-border relative border-t py-3">
-        <div
-          className="text-text-secondary mb-3 pr-8 text-sm font-medium break-words"
-          title={quota.provider || quota.checkerId}
-        >
-          {quota.provider || quota.checkerId}
-        </div>
+        {!isSameName(providerName, groupDisplayName) && (
+          <div
+            className="text-text-secondary mb-3 pr-8 text-sm font-medium break-words"
+            title={providerName}
+          >
+            {providerName}
+          </div>
+        )}
         <button
           type="button"
           onClick={() => handleRefresh(quota.checkerId)}

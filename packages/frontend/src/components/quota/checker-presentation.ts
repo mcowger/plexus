@@ -1,5 +1,14 @@
 import type { QuotaCheckerInfo } from '../../types/quota';
 
+/**
+ * True when a provider/checker identifier and a service display name differ
+ * only in case or surrounding whitespace (e.g. `neuralwatt` vs `Neuralwatt`),
+ * so UIs show one label instead of the same word twice.
+ */
+export function isSameName(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
 export function getCheckerDisplayName(
   checkerType: string | undefined,
   checkerId: string,
