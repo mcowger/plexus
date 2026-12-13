@@ -134,10 +134,11 @@ export default defineChecker({
         Number.isFinite(sub.kwh_remaining)
       ) {
         const endMs = sub.current_period_end ? Date.parse(sub.current_period_end) : NaN;
-        const planName = sub.plan ? sub.plan.charAt(0).toUpperCase() + sub.plan.slice(1) : 'Plan';
+        const plan = typeof sub.plan === 'string' ? sub.plan : '';
+        const planName = plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : '';
         const quotaMeter = ctx.allowance({
           key: 'energy_quota',
-          label: `${planName} plan energy quota`,
+          label: planName ? `${planName} plan energy quota` : 'Energy quota',
           unit: 'kwh',
           limit: sub.kwh_included,
           used: sub.kwh_used,

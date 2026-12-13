@@ -368,6 +368,29 @@ describe('neuralwatt checker', () => {
     expect(daily.exhaustionThreshold).toBe(101);
   });
 
+  it('falls back to a generic energy quota label when the plan name is missing', async () => {
+    mockQuota(
+      makeResponse({
+        subscription: {
+          plan: null,
+          status: 'active',
+          billing_interval: 'month',
+          current_period_start: new Date().toISOString(),
+          current_period_end: futureEnd,
+          auto_renew: true,
+          kwh_included: 20.0,
+          kwh_used: 17.647,
+          kwh_remaining: 2.353,
+          in_overage: false,
+        },
+      })
+    );
+
+    const meters = await checkerDef.check(makeCtx());
+
+    expect(meters.find((m) => m.key === 'energy_quota')?.label).toBe('Energy quota');
+  });
+
   it('skips daily free energy with malformed values', async () => {
     mockQuota(
       makeResponse({
