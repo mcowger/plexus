@@ -639,7 +639,7 @@ describe('table formatting and flags', () => {
 describe('first-class resource commands', () => {
   function createMockRuntime(
     handler: (url: string, init?: RequestInit) => Promise<Response> | Response,
-    options: { isTTY?: boolean; confirm?: boolean } = {}
+    options: { isTTY?: boolean; confirm?: boolean; stdin?: () => Promise<string> } = {}
   ) {
     let stdout = '';
     let stderr = '';
@@ -656,7 +656,7 @@ describe('first-class resource commands', () => {
           });
           return handler(url, init);
         },
-        stdin: async () => '',
+        stdin: options.stdin ?? (async () => ''),
         stdout: (t: string) => {
           stdout += t;
         },
@@ -700,6 +700,53 @@ describe('first-class resource commands', () => {
       url: 'http://localhost:4000/v0/management/providers/fetch-models',
       body: JSON.stringify({ provider: 'wokey' }),
     });
+  });
+
+  it('does not read stdin for optional bodies on a non-TTY', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }), {
+      stdin: async () => {
+        throw new Error('stdin should not be read');
+      },
+    });
+
+    const code = await run(['providers', 'fetch-models', 'wokey'], {}, mock.runtime);
+
+    expect(code).toBe(0);
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.calls[0]).toMatchObject({
+      method: 'POST',
+      url: 'http://localhost:4000/v0/management/providers/fetch-models',
+      body: JSON.stringify({ provider: 'wokey' }),
+    });
+  });
+
+  it('still reads explicit --body - stdin for optional bodies', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }), {
+      stdin: async () => '{"provider":"from-stdin"}',
+    });
+
+    const code = await run(['providers', 'fetch-models', '--body', '-'], {}, mock.runtime);
+
+    expect(code).toBe(0);
+    expect(mock.calls[0]).toMatchObject({
+      method: 'POST',
+      url: 'http://localhost:4000/v0/management/providers/fetch-models',
+      body: '{"provider":"from-stdin"}',
+    });
+  });
+
+  it('fails instead of blocking on stdin when a required body is omitted', async () => {
+    const mock = createMockRuntime(() => Response.json({ ok: true }), {
+      stdin: async () => {
+        throw new Error('stdin should not be read');
+      },
+    });
+
+    const code = await run(['providers', 'update', 'wokey'], {}, mock.runtime);
+
+    expect(code).toBe(2);
+    expect(mock.stderr).toContain('requires --body');
+    expect(mock.calls).toHaveLength(0);
   });
 
   it('runs test-model against an alias and a direct provider/model', async () => {

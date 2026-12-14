@@ -513,7 +513,7 @@ export function renderApiHelp(action?: 'list' | 'describe' | 'call'): string {
   if (action === 'call') {
     lines.push(
       '',
-      'Pass path/query parameters with --param; the body with --body, --body-file, or stdin.'
+      'Pass path/query parameters with --param; the body with --body, --body-file, or --body - (stdin).'
     );
   }
   return `${lines.join('\n')}\n`;
