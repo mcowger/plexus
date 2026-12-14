@@ -960,6 +960,20 @@
       "notes": "Get a key at https://cloud.atlara.ai (prepaid credits) and send it as a Bearer token on chat/responses or x-api-key on /v1/messages. One key covers open models (DeepSeek, GLM, Qwen) plus Claude, GPT and Gemini. Model ids are case-sensitive, such as DeepSeek-V4.1-Flash, GLM-5.3, qwen/qwen3.8-27b or claude-haiku-5.5; the model list is at https://atlara.ai/models. Fetch Models reads GET /v1/models on the same base, which needs the key. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "kunavo",
+      "name": "Kunavo",
+      "description": "Prepaid API gateway for OpenAI Chat Completions, Responses and Anthropic Messages.",
+      "docsUrl": "https://kunavo.com/docs/authentication#base-url",
+      "suggestedProviderId": "kunavo",
+      "suggestedName": "Kunavo",
+      "apiBaseUrl": {
+        "chat": "https://api.kunavo.com/v1",
+        "responses": "https://api.kunavo.com/v1",
+        "messages": "https://api.kunavo.com/v1"
+      },
+      "notes": "Use a Kunavo inference key. Choose an exact chat model ID from /v1/models, such as claude-sonnet-4-6. The list also includes media models. Chat and Responses use bearer auth. Messages uses x-api-key and only accepts Claude models."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
