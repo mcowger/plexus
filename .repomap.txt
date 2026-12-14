@@ -2614,7 +2614,7 @@ packages/cli/src/cli.ts:445 [function] fetchAllPages
 packages/cli/src/cli.ts:478 [interface] Runtime
 packages/cli/src/cli.ts:487 [function] readJsonBody
 packages/cli/src/cli.ts:51 [interface] ParsedArgs
-packages/cli/src/cli.ts:512 [function] run
+packages/cli/src/cli.ts:511 [function] run
 packages/cli/src/cli.ts:68 [class] CliError
 packages/cli/src/cli.ts:69 [method] CliError.constructor
 packages/cli/src/cli.ts:77 [function] parseJsonLiteral
