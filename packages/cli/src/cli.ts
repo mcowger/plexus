@@ -492,9 +492,8 @@ async function readJsonBody(
   let body = args.body;
   if (args.bodyFile) body = await Bun.file(args.bodyFile).text();
   if (body === '-') body = await runtime.stdin();
-  if (!body && !runtime.isTTY) body = (await runtime.stdin()).trim() || undefined;
   if (required && !body) {
-    throw new CliError('This operation requires --body, --body-file, or JSON on stdin');
+    throw new CliError('This operation requires --body, --body-file, or --body - (JSON on stdin)');
   }
   if (body) {
     const parsed = JSON.parse(body) as unknown;
