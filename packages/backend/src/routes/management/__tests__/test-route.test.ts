@@ -204,6 +204,60 @@ describe('POST /v0/management/test', () => {
     expect(res.json().error).toContain('model');
   });
 
+  it('returns 400 when provider contains a slash', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/v0/management/test',
+      headers: { 'x-admin-key': 'test-admin-key' },
+      payload: { provider: 'org/wokey', model: 'gpt-4' },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('must not contain');
+  });
+
+  it('returns 400 when apiType is not a string', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/v0/management/test',
+      headers: { 'x-admin-key': 'test-admin-key' },
+      payload: { provider: 'openai', model: 'gpt-4', apiType: 123 },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('apiType');
+  });
+
+  it('trims and lowercases apiType', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/v0/management/test',
+      headers: { 'x-admin-key': 'test-admin-key' },
+      payload: { provider: 'openai', model: 'gpt-4', apiType: ' MESSAGES ' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ apiType: 'messages' });
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ incomingApiType: 'messages' })
+    );
+  });
+
+  it('reports direct mode for a direct/-prefixed model without provider', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/v0/management/test',
+      headers: { 'x-admin-key': 'test-admin-key' },
+      payload: { model: 'direct/openai/gpt-4' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ mode: 'direct', target: 'direct/openai/gpt-4' });
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'direct/openai/gpt-4' })
+    );
+  });
+
   it('returns 400 when model is missing', async () => {
     const res = await fastify.inject({
       method: 'POST',

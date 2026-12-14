@@ -4715,14 +4715,15 @@ export interface paths {
      *     ## Request fields
      *
      *     - `provider` — Optional provider slug (e.g. `openai`, `anthropic`). When
-     *       present, the test uses the direct inference path. Must be non-empty
-     *       when supplied; omit it to test an alias.
+     *       present, the test uses the direct inference path. Must be non-empty and
+     *       must not contain `/`; omit it to test an alias.
      *     - `model` — Model name for direct tests (e.g. `gpt-4o`), or the alias
-     *       slug for routed tests.
+     *       slug for routed tests. A `direct/`-prefixed model is reported as a
+     *       direct target even without `provider`.
      *     - `apiType` — API type (default: `chat`). Options: `chat`, `messages`,
-     *       `gemini`, `responses`, `embeddings`, `images`, `speech`, `oauth`.
-     *       The `transcriptions` API requires a file upload and is not supported
-     *       by this endpoint.
+     *       `gemini`, `responses`, `embeddings`, `images`, `decisions`, `speech`,
+     *       `oauth`. Must be a string when supplied. The `transcriptions` API
+     *       requires a file upload and is not supported by this endpoint.
      *
      *     **Admin only** — limited principals receive 403.
      */
@@ -15437,7 +15438,7 @@ export interface operations {
       content: {
         'application/json': {
           /**
-           * @description Optional provider slug from config. When present, the test uses the direct inference path (`direct/<provider>/<model>`).
+           * @description Optional provider slug from config. When present, the test uses the direct inference path (`direct/<provider>/<model>`). Must be non-empty and must not contain `/`.
            * @example openai
            */
           provider?: string;
@@ -15458,6 +15459,7 @@ export interface operations {
             | 'responses'
             | 'embeddings'
             | 'images'
+            | 'decisions'
             | 'speech'
             | 'oauth';
         };
@@ -15484,18 +15486,18 @@ export interface operations {
             /** @description Model selected by routing, when available. */
             model?: string;
             /**
-             * @description `direct` when a provider was supplied, `alias` when the model slug was resolved through normal routing.
+             * @description `direct` when a provider was supplied or the model uses `direct/` routing syntax, `alias` when a plain model slug was resolved through normal routing.
              * @enum {string}
              */
             mode?: 'direct' | 'alias';
-            /** @description Exact routing target: `direct/<provider>/<model>` or the alias slug. */
+            /** @description Exact routing target: `direct/<provider>/<model>` or the model slug (which may itself use `direct/` syntax). */
             target?: string;
             /** @description Error message if success is false. */
             error?: string;
           };
         };
       };
-      /** @description Validation error — missing/blank `model`, blank `provider`, unknown `apiType`, or unsupported `transcriptions` apiType. */
+      /** @description Validation error — missing/blank `model`, blank or slash-containing `provider`, non-string/unknown `apiType`, or unsupported `transcriptions` apiType. */
       400: {
         headers: {
           [name: string]: unknown;

@@ -55,10 +55,26 @@ export async function registerTestRoutes(fastify: FastifyInstance, probeService:
         });
       }
       provider = body.provider.trim();
+      // Direct routing splits `direct/<provider>/<model>` on the first slash,
+      // so a slash-containing provider would silently target a different
+      // provider/model than the response reports.
+      if (provider.includes('/')) {
+        return reply.code(400).send({
+          success: false,
+          error: "provider must not contain '/' for direct tests",
+        });
+      }
+    }
+
+    if (body.apiType !== undefined && typeof body.apiType !== 'string') {
+      return reply.code(400).send({
+        success: false,
+        error: 'apiType must be a string when supplied',
+      });
     }
 
     const apiType = (
-      typeof body.apiType === 'string' ? body.apiType.toLowerCase() : 'chat'
+      typeof body.apiType === 'string' ? body.apiType.trim().toLowerCase() : 'chat'
     ) as ProbeApiType;
 
     if (apiType === ('transcriptions' as ProbeApiType)) {

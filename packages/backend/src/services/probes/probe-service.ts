@@ -46,9 +46,15 @@ export interface ProbeResult {
   error?: string;
   provider?: string;
   model?: string;
-  /** `direct` when a provider was supplied, `alias` when routing the model slug. */
+  /**
+   * `direct` when a provider was supplied or the model uses `direct/` routing
+   * syntax, `alias` when routing a plain model slug.
+   */
   mode: 'direct' | 'alias';
-  /** The exact routing target: `direct/<provider>/<model>` or the alias slug. */
+  /**
+   * The exact routing target: `direct/<provider>/<model>` or the model slug
+   * (which may itself use `direct/` syntax).
+   */
   target: string;
 }
 
@@ -134,7 +140,9 @@ export class ProbeService {
     const { provider, model, apiType, source } = args;
     const requestId = crypto.randomUUID();
     const startTime = Date.now();
-    const mode = provider ? 'direct' : 'alias';
+    // The router re-parses `direct/` prefixes, so a model using that syntax is
+    // a direct target even without an explicit provider.
+    const mode = provider || model.startsWith('direct/') ? 'direct' : 'alias';
     const target = provider ? `direct/${provider}/${model}` : model;
 
     const usageRecord: Partial<UsageRecord> = {

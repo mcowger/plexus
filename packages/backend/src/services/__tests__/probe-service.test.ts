@@ -91,6 +91,19 @@ describe('ProbeService', () => {
     );
   });
 
+  test('runProbe reports direct mode for a direct/-prefixed model without provider', async () => {
+    const { usageStorage, dispatcher } = makeMocks();
+    const svc = new ProbeService(dispatcher, usageStorage);
+
+    const result = await svc.runProbe({
+      model: 'direct/p1/m1',
+      apiType: 'chat',
+      source: 'manual',
+    });
+
+    expect(result).toMatchObject({ mode: 'direct', target: 'direct/p1/m1' });
+  });
+
   test.each(['chat', 'messages', 'responses'] as const)(
     'runProbe sends the probe request id as only the OpenCode session for %s',
     async (apiType) => {
