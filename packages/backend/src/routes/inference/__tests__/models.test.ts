@@ -675,7 +675,7 @@ describe('GET /v1/models – inline compatibility metadata', () => {
     await fastify.close();
   });
 
-  it('advertises replay compat flags from inline quirks without a pi-ai provider', async () => {
+  it('advertises OMP history compat flags from inline quirks without a pi-ai provider', async () => {
     const fastify = Fastify();
     await registerModelsRoute(fastify);
     setConfigForTesting({
@@ -687,7 +687,17 @@ describe('GET /v1/models – inline compatibility metadata', () => {
             chat: {
               api: 'openai-completions',
               reasoning: true,
-              compat: { replayReasoningContent: true, qwenPreserveThinking: true },
+              compat: {
+                replayReasoningContent: true,
+                qwenPreserveThinking: true,
+                requiresAssistantContentForToolCalls: false,
+                allowsSyntheticReasoningContentForToolCalls: false,
+                syntheticReasoningContentFallback: '',
+                requiresReasoningContentForToolCalls: true,
+                requiresReasoningContentForAllAssistantTurns: true,
+                filterReasoningHistory: false,
+                reasoningContentField: 'reasoning_content',
+              },
             },
           },
         },
@@ -711,6 +721,13 @@ describe('GET /v1/models – inline compatibility metadata', () => {
     expect(response.json().data[0].pi_options).toMatchObject({
       replayReasoningContent: true,
       qwenPreserveThinking: true,
+      requiresAssistantContentForToolCalls: false,
+      allowsSyntheticReasoningContentForToolCalls: false,
+      syntheticReasoningContentFallback: '',
+      requiresReasoningContentForToolCalls: true,
+      requiresReasoningContentForAllAssistantTurns: true,
+      filterReasoningHistory: false,
+      reasoningContentField: 'reasoning_content',
     });
     await fastify.close();
   });

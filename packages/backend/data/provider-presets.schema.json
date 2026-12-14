@@ -183,6 +183,28 @@
                       "qwenPreserveThinking": {
                         "type": "boolean"
                       },
+                      "requiresAssistantContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "allowsSyntheticReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "syntheticReasoningContentFallback": {
+                        "type": "string"
+                      },
+                      "requiresReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "requiresReasoningContentForAllAssistantTurns": {
+                        "type": "boolean"
+                      },
+                      "filterReasoningHistory": {
+                        "type": "boolean"
+                      },
+                      "reasoningContentField": {
+                        "type": "string",
+                        "enum": ["reasoning_content", "reasoning", "reasoning_text"]
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -296,6 +318,28 @@
                             },
                             "qwenPreserveThinking": {
                               "type": "boolean"
+                            },
+                            "requiresAssistantContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "allowsSyntheticReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "syntheticReasoningContentFallback": {
+                              "type": "string"
+                            },
+                            "requiresReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "requiresReasoningContentForAllAssistantTurns": {
+                              "type": "boolean"
+                            },
+                            "filterReasoningHistory": {
+                              "type": "boolean"
+                            },
+                            "reasoningContentField": {
+                              "type": "string",
+                              "enum": ["reasoning_content", "reasoning", "reasoning_text"]
                             },
                             "serviceTierFormat": {
                               "type": "string",
@@ -445,6 +489,28 @@
                       "qwenPreserveThinking": {
                         "type": "boolean"
                       },
+                      "requiresAssistantContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "allowsSyntheticReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "syntheticReasoningContentFallback": {
+                        "type": "string"
+                      },
+                      "requiresReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "requiresReasoningContentForAllAssistantTurns": {
+                        "type": "boolean"
+                      },
+                      "filterReasoningHistory": {
+                        "type": "boolean"
+                      },
+                      "reasoningContentField": {
+                        "type": "string",
+                        "enum": ["reasoning_content", "reasoning", "reasoning_text"]
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -558,6 +624,28 @@
                             },
                             "qwenPreserveThinking": {
                               "type": "boolean"
+                            },
+                            "requiresAssistantContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "allowsSyntheticReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "syntheticReasoningContentFallback": {
+                              "type": "string"
+                            },
+                            "requiresReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "requiresReasoningContentForAllAssistantTurns": {
+                              "type": "boolean"
+                            },
+                            "filterReasoningHistory": {
+                              "type": "boolean"
+                            },
+                            "reasoningContentField": {
+                              "type": "string",
+                              "enum": ["reasoning_content", "reasoning", "reasoning_text"]
                             },
                             "serviceTierFormat": {
                               "type": "string",
@@ -707,6 +795,28 @@
                       "qwenPreserveThinking": {
                         "type": "boolean"
                       },
+                      "requiresAssistantContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "allowsSyntheticReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "syntheticReasoningContentFallback": {
+                        "type": "string"
+                      },
+                      "requiresReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "requiresReasoningContentForAllAssistantTurns": {
+                        "type": "boolean"
+                      },
+                      "filterReasoningHistory": {
+                        "type": "boolean"
+                      },
+                      "reasoningContentField": {
+                        "type": "string",
+                        "enum": ["reasoning_content", "reasoning", "reasoning_text"]
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -820,6 +930,28 @@
                             },
                             "qwenPreserveThinking": {
                               "type": "boolean"
+                            },
+                            "requiresAssistantContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "allowsSyntheticReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "syntheticReasoningContentFallback": {
+                              "type": "string"
+                            },
+                            "requiresReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "requiresReasoningContentForAllAssistantTurns": {
+                              "type": "boolean"
+                            },
+                            "filterReasoningHistory": {
+                              "type": "boolean"
+                            },
+                            "reasoningContentField": {
+                              "type": "string",
+                              "enum": ["reasoning_content", "reasoning", "reasoning_text"]
                             },
                             "serviceTierFormat": {
                               "type": "string",
@@ -969,6 +1101,28 @@
                       "qwenPreserveThinking": {
                         "type": "boolean"
                       },
+                      "requiresAssistantContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "allowsSyntheticReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "syntheticReasoningContentFallback": {
+                        "type": "string"
+                      },
+                      "requiresReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "requiresReasoningContentForAllAssistantTurns": {
+                        "type": "boolean"
+                      },
+                      "filterReasoningHistory": {
+                        "type": "boolean"
+                      },
+                      "reasoningContentField": {
+                        "type": "string",
+                        "enum": ["reasoning_content", "reasoning", "reasoning_text"]
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -1082,6 +1236,28 @@
                             },
                             "qwenPreserveThinking": {
                               "type": "boolean"
+                            },
+                            "requiresAssistantContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "allowsSyntheticReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "syntheticReasoningContentFallback": {
+                              "type": "string"
+                            },
+                            "requiresReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "requiresReasoningContentForAllAssistantTurns": {
+                              "type": "boolean"
+                            },
+                            "filterReasoningHistory": {
+                              "type": "boolean"
+                            },
+                            "reasoningContentField": {
+                              "type": "string",
+                              "enum": ["reasoning_content", "reasoning", "reasoning_text"]
                             },
                             "serviceTierFormat": {
                               "type": "string",
@@ -1231,6 +1407,28 @@
                       "qwenPreserveThinking": {
                         "type": "boolean"
                       },
+                      "requiresAssistantContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "allowsSyntheticReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "syntheticReasoningContentFallback": {
+                        "type": "string"
+                      },
+                      "requiresReasoningContentForToolCalls": {
+                        "type": "boolean"
+                      },
+                      "requiresReasoningContentForAllAssistantTurns": {
+                        "type": "boolean"
+                      },
+                      "filterReasoningHistory": {
+                        "type": "boolean"
+                      },
+                      "reasoningContentField": {
+                        "type": "string",
+                        "enum": ["reasoning_content", "reasoning", "reasoning_text"]
+                      },
                       "serviceTierFormat": {
                         "type": "string",
                         "enum": ["service-tier", "anthropic-speed"]
@@ -1344,6 +1542,28 @@
                             },
                             "qwenPreserveThinking": {
                               "type": "boolean"
+                            },
+                            "requiresAssistantContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "allowsSyntheticReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "syntheticReasoningContentFallback": {
+                              "type": "string"
+                            },
+                            "requiresReasoningContentForToolCalls": {
+                              "type": "boolean"
+                            },
+                            "requiresReasoningContentForAllAssistantTurns": {
+                              "type": "boolean"
+                            },
+                            "filterReasoningHistory": {
+                              "type": "boolean"
+                            },
+                            "reasoningContentField": {
+                              "type": "string",
+                              "enum": ["reasoning_content", "reasoning", "reasoning_text"]
                             },
                             "serviceTierFormat": {
                               "type": "string",

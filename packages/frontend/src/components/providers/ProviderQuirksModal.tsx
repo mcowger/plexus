@@ -34,6 +34,7 @@ type PiAiTargetApi = QuirksTarget['api'];
 type TriState = 'unset' | 'true' | 'false';
 type ThinkingFormatValue = NonNullable<QuirksCompat['thinkingFormat']>;
 type MaxTokensFieldValue = NonNullable<QuirksCompat['maxTokensField']>;
+type ReasoningContentFieldValue = NonNullable<QuirksCompat['reasoningContentField']>;
 type ServiceTierMap = NonNullable<QuirksTraits['serviceTierMap']>;
 type ServiceTierKey = keyof ServiceTierMap;
 type ServiceTierFormatValue = NonNullable<QuirksCompat['serviceTierFormat']>;
@@ -60,6 +61,12 @@ const THINKING_FORMATS: readonly ThinkingFormatValue[] = [
 ];
 
 const MAX_TOKENS_FIELDS: readonly MaxTokensFieldValue[] = ['max_tokens', 'max_completion_tokens'];
+
+const REASONING_CONTENT_FIELDS: readonly ReasoningContentFieldValue[] = [
+  'reasoning_content',
+  'reasoning',
+  'reasoning_text',
+];
 
 const SERVICE_TIERS: readonly ServiceTierKey[] = [
   'auto',
@@ -122,6 +129,14 @@ interface CompatDraft {
   replayReasoningContent: TriState;
   qwenPreserveThinking: TriState;
   forceAdaptiveThinking: TriState;
+  requiresAssistantContentForToolCalls: TriState;
+  allowsSyntheticReasoningContentForToolCalls: TriState;
+  syntheticReasoningContentFallbackSet: boolean;
+  syntheticReasoningContentFallback: string;
+  requiresReasoningContentForToolCalls: TriState;
+  requiresReasoningContentForAllAssistantTurns: TriState;
+  filterReasoningHistory: TriState;
+  reasoningContentField: '' | ReasoningContentFieldValue;
   thinkingFormat: '' | ThinkingFormatValue;
   maxTokensField: '' | MaxTokensFieldValue;
   serviceTierFormat: '' | ServiceTierFormatValue;
@@ -204,6 +219,14 @@ function blankCompat(): CompatDraft {
     replayReasoningContent: 'unset',
     qwenPreserveThinking: 'unset',
     forceAdaptiveThinking: 'unset',
+    requiresAssistantContentForToolCalls: 'unset',
+    allowsSyntheticReasoningContentForToolCalls: 'unset',
+    syntheticReasoningContentFallbackSet: false,
+    syntheticReasoningContentFallback: '',
+    requiresReasoningContentForToolCalls: 'unset',
+    requiresReasoningContentForAllAssistantTurns: 'unset',
+    filterReasoningHistory: 'unset',
+    reasoningContentField: '',
     thinkingFormat: '',
     maxTokensField: '',
     serviceTierFormat: '',
@@ -258,6 +281,18 @@ function compatToDraft(compat: QuirksCompat | undefined): CompatDraft {
     replayReasoningContent: toTri(compat?.replayReasoningContent),
     qwenPreserveThinking: toTri(compat?.qwenPreserveThinking),
     forceAdaptiveThinking: toTri(compat?.forceAdaptiveThinking),
+    requiresAssistantContentForToolCalls: toTri(compat?.requiresAssistantContentForToolCalls),
+    allowsSyntheticReasoningContentForToolCalls: toTri(
+      compat?.allowsSyntheticReasoningContentForToolCalls
+    ),
+    syntheticReasoningContentFallbackSet: compat?.syntheticReasoningContentFallback !== undefined,
+    syntheticReasoningContentFallback: compat?.syntheticReasoningContentFallback ?? '',
+    requiresReasoningContentForToolCalls: toTri(compat?.requiresReasoningContentForToolCalls),
+    requiresReasoningContentForAllAssistantTurns: toTri(
+      compat?.requiresReasoningContentForAllAssistantTurns
+    ),
+    filterReasoningHistory: toTri(compat?.filterReasoningHistory),
+    reasoningContentField: compat?.reasoningContentField ?? '',
     thinkingFormat: compat?.thinkingFormat ?? '',
     maxTokensField: compat?.maxTokensField ?? '',
     serviceTierFormat: compat?.serviceTierFormat ?? '',
@@ -386,6 +421,46 @@ function draftToCompat(compat: CompatDraft): QuirksCompat | undefined {
   const adaptive = triToBool(compat.forceAdaptiveThinking);
   if (adaptive !== undefined) {
     out.forceAdaptiveThinking = adaptive;
+    any = true;
+  }
+
+  const assistantContent = triToBool(compat.requiresAssistantContentForToolCalls);
+  if (assistantContent !== undefined) {
+    out.requiresAssistantContentForToolCalls = assistantContent;
+    any = true;
+  }
+
+  const syntheticReasoning = triToBool(compat.allowsSyntheticReasoningContentForToolCalls);
+  if (syntheticReasoning !== undefined) {
+    out.allowsSyntheticReasoningContentForToolCalls = syntheticReasoning;
+    any = true;
+  }
+
+  if (compat.syntheticReasoningContentFallbackSet) {
+    out.syntheticReasoningContentFallback = compat.syntheticReasoningContentFallback;
+    any = true;
+  }
+
+  const toolReasoning = triToBool(compat.requiresReasoningContentForToolCalls);
+  if (toolReasoning !== undefined) {
+    out.requiresReasoningContentForToolCalls = toolReasoning;
+    any = true;
+  }
+
+  const allTurnReasoning = triToBool(compat.requiresReasoningContentForAllAssistantTurns);
+  if (allTurnReasoning !== undefined) {
+    out.requiresReasoningContentForAllAssistantTurns = allTurnReasoning;
+    any = true;
+  }
+
+  const filterReasoning = triToBool(compat.filterReasoningHistory);
+  if (filterReasoning !== undefined) {
+    out.filterReasoningHistory = filterReasoning;
+    any = true;
+  }
+
+  if (compat.reasoningContentField) {
+    out.reasoningContentField = compat.reasoningContentField;
     any = true;
   }
 
@@ -668,6 +743,92 @@ function CompatEditor({
             <TriSelect
               value={compat.qwenPreserveThinking}
               onChange={(value) => set({ qwenPreserveThinking: value })}
+            />
+          </label>
+        )}
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Require assistant content on tool calls</span>
+            <TriSelect
+              value={compat.requiresAssistantContentForToolCalls}
+              onChange={(value) => set({ requiresAssistantContentForToolCalls: value })}
+            />
+          </label>
+        )}
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Allow synthetic reasoning on tool calls</span>
+            <TriSelect
+              value={compat.allowsSyntheticReasoningContentForToolCalls}
+              onChange={(value) => set({ allowsSyntheticReasoningContentForToolCalls: value })}
+            />
+          </label>
+        )}
+        {isCompletions && (
+          <div className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Synthetic reasoning fallback</span>
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={compat.syntheticReasoningContentFallbackSet}
+                onChange={(checked) => set({ syntheticReasoningContentFallbackSet: checked })}
+                aria-label="Set synthetic reasoning fallback"
+              />
+              <input
+                className={`${FIELD_CLASS} min-w-0 flex-1`}
+                aria-label="Synthetic reasoning fallback value"
+                value={compat.syntheticReasoningContentFallback}
+                disabled={!compat.syntheticReasoningContentFallbackSet}
+                placeholder="empty string"
+                onChange={(e) => set({ syntheticReasoningContentFallback: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Require reasoning on tool calls</span>
+            <TriSelect
+              value={compat.requiresReasoningContentForToolCalls}
+              onChange={(value) => set({ requiresReasoningContentForToolCalls: value })}
+            />
+          </label>
+        )}
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Require reasoning on all assistant turns</span>
+            <TriSelect
+              value={compat.requiresReasoningContentForAllAssistantTurns}
+              onChange={(value) => set({ requiresReasoningContentForAllAssistantTurns: value })}
+            />
+          </label>
+        )}
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Reasoning content field</span>
+            <select
+              className={`${FIELD_CLASS} w-full`}
+              value={compat.reasoningContentField}
+              onChange={(e) =>
+                set({
+                  reasoningContentField: e.target.value as CompatDraft['reasoningContentField'],
+                })
+              }
+            >
+              <option value="">Default</option>
+              {REASONING_CONTENT_FIELDS.map((field) => (
+                <option key={field} value={field}>
+                  {field}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {api === 'openai-responses' && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Filter reasoning history</span>
+            <TriSelect
+              value={compat.filterReasoningHistory}
+              onChange={(value) => set({ filterReasoningHistory: value })}
             />
           </label>
         )}
