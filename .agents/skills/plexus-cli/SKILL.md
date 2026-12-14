@@ -93,6 +93,7 @@ Run `$PLEXUSCLI --version` when reporting a problem. Run
 request-body fields, required values, and merge behavior of that command.
 
 - `status` — config counts, active cooldowns, and debug state
+- `test-model <model_slug> [--provider ID] [--api-type TYPE]` — run the admin UI model test. Omit `--provider` to resolve the slug as an alias through normal routing; pass it to use the direct inference path (`direct/<provider>/<model_slug>`). `--api-type` defaults to `chat` and accepts `messages`, `gemini`, `responses`, `embeddings`, `images`, `decisions`, `speech`, or `oauth`. Output includes `mode` (`direct`/`alias`) and `target` (the exact routing target).
 - `providers list | get <id> | put|create|update <id> | add-model|remove-model <id> <model> | delete <id> | fetch-models <id>`
 - `aliases list | get <id> | put|create|update <id> | delete <id> | delete-all`
 - `keys list | get <id> | put|create|update <id> | disable <id> | delete <id>`

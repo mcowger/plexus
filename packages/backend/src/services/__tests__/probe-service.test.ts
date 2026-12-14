@@ -58,7 +58,7 @@ describe('ProbeService', () => {
     const { usageStorage, dispatcher } = makeMocks();
     const svc = new ProbeService(dispatcher, usageStorage);
 
-    await svc.runProbe({
+    const result = await svc.runProbe({
       provider: 'p1',
       model: 'm1',
       apiType: 'chat',
@@ -69,6 +69,26 @@ describe('ProbeService', () => {
     const unified = (dispatcher.dispatch as any).mock.calls[0][0];
     expect(unified.model).toBe('direct/p1/m1');
     expect(unified.incomingApiType).toBe('chat');
+    expect(result).toMatchObject({ mode: 'direct', target: 'direct/p1/m1' });
+  });
+
+  test('runProbe resolves the model slug through routing when provider is omitted', async () => {
+    const { usageStorage, dispatcher } = makeMocks();
+    const svc = new ProbeService(dispatcher, usageStorage);
+
+    const result = await svc.runProbe({
+      model: 'my-alias',
+      apiType: 'chat',
+      source: 'manual',
+    });
+
+    expect(dispatcher.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'my-alias', incomingApiType: 'chat' })
+    );
+    expect(result).toMatchObject({ mode: 'alias', target: 'my-alias' });
+    expect(usageStorage.emitStartedAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ incomingModelAlias: 'my-alias' })
+    );
   });
 
   test.each(['chat', 'messages', 'responses'] as const)(

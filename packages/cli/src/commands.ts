@@ -3,6 +3,7 @@ import { paginateAll } from './pagination';
 
 export const RESOURCE_COMMANDS = new Set([
   'status',
+  'test-model',
   'providers',
   'aliases',
   'keys',
@@ -42,6 +43,8 @@ const EXTRA_SETTINGS_CATEGORIES: Record<string, string> = {
 export const CLI_RESOURCE_ROUTES: ReadonlyArray<{ method: string; path: string }> = [
   // status
   { method: 'GET', path: '/v0/management/config/status' },
+  // test-model
+  { method: 'POST', path: '/v0/management/test' },
   { method: 'GET', path: '/v0/management/cooldowns' },
   { method: 'GET', path: '/v0/management/debug' },
   // providers
@@ -258,6 +261,15 @@ async function fetchProviderModels(ctx: CommandContext, slug: string): Promise<u
   return (provider.data as Record<string, unknown>).models;
 }
 
+function printResult(ctx: CommandContext, result: { data: unknown; rawText: string }): void {
+  if (result.rawText === '') return;
+  if (typeof result.data === 'string' && result.data === result.rawText) {
+    ctx.runtime.stdout(`${result.rawText}\n`);
+  } else {
+    ctx.runtime.stdout(formatOutput(result.data, ctx.output, ctx.args.showSecrets));
+  }
+}
+
 async function sendAndPrint(
   ctx: CommandContext,
   method: string,
@@ -265,12 +277,7 @@ async function sendAndPrint(
   body?: string
 ): Promise<number> {
   const result = await requestJson(ctx, method, path, body);
-  if (result.rawText === '') return 0;
-  if (typeof result.data === 'string' && result.data === result.rawText) {
-    ctx.runtime.stdout(`${result.rawText}\n`);
-  } else {
-    ctx.runtime.stdout(formatOutput(result.data, ctx.output, ctx.args.showSecrets));
-  }
+  printResult(ctx, result);
   return 0;
 }
 
@@ -394,6 +401,56 @@ async function handleStatus(ctx: CommandContext): Promise<number> {
       ctx.args.showSecrets
     )
   );
+  return 0;
+}
+
+export const TEST_MODEL_API_TYPES = [
+  'chat',
+  'messages',
+  'gemini',
+  'responses',
+  'embeddings',
+  'images',
+  'decisions',
+  'speech',
+  'oauth',
+] as const;
+
+async function handleTestModel(ctx: CommandContext, modelSlug?: string): Promise<number> {
+  const usage = 'plexus-cli test-model <model_slug> [--provider ID] [--api-type TYPE]';
+  const model = requireArg(ctx, modelSlug, usage);
+  const extraPositional = ctx.args.positionals[2];
+  if (extraPositional !== undefined) {
+    throw ctx.createError(`Unexpected argument '${extraPositional}'. Usage: ${usage}`, 2);
+  }
+
+  const provider = ctx.args.flags.get('provider')?.trim();
+  if (provider !== undefined && !provider) {
+    throw ctx.createError('--provider must be a non-empty string', 2);
+  }
+
+  const apiType = (ctx.args.flags.get('api-type') ?? 'chat').toLowerCase();
+  if (!(TEST_MODEL_API_TYPES as readonly string[]).includes(apiType)) {
+    throw ctx.createError(
+      `Invalid API type '${apiType}'. Must be one of: ${TEST_MODEL_API_TYPES.join(', ')}`,
+      2
+    );
+  }
+
+  const payload: Record<string, string> = { model, apiType };
+  if (provider) payload.provider = provider;
+
+  const result = await requestJson(ctx, 'POST', '/v0/management/test', JSON.stringify(payload));
+  printResult(ctx, result);
+
+  if (
+    result.data &&
+    typeof result.data === 'object' &&
+    'success' in result.data &&
+    result.data.success === false
+  ) {
+    return 1;
+  }
   return 0;
 }
 
@@ -947,6 +1004,7 @@ async function handleSettings(
 }
 
 const ALLOWED_FLAGS_BY_COMMAND: Record<string, readonly string[]> = {
+  'test-model': ['provider', 'api-type'],
   'usage:list': ['limit', 'offset', 'provider', 'model', 'key'],
   'usage:summary': ['limit', 'offset', 'provider', 'model', 'key'],
   'errors:list': ['limit', 'offset'],
@@ -959,7 +1017,9 @@ const ALLOWED_FLAGS_BY_COMMAND: Record<string, readonly string[]> = {
 
 function assertAllowedFlags(ctx: CommandContext, resource: string, action?: string): void {
   if (ctx.args.flags.size === 0) return;
-  const key = action ? `${resource}:${action}` : resource;
+  // test-model's second positional is the model slug, not an action.
+  let key = resource;
+  if (resource !== 'test-model' && action) key = `${resource}:${action}`;
   const allowed = new Set(ALLOWED_FLAGS_BY_COMMAND[key] ?? []);
   for (const flag of ctx.args.flags.keys()) {
     if (!allowed.has(flag)) {
@@ -983,6 +1043,8 @@ export async function runResourceCommand(ctx: CommandContext): Promise<number> {
   switch (resource) {
     case 'status':
       return handleStatus(ctx);
+    case 'test-model':
+      return handleTestModel(ctx, action);
     case 'providers':
       return handleProviders(ctx, action, target);
     case 'aliases':

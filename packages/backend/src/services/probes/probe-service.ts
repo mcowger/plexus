@@ -27,7 +27,11 @@ export type ProbeApiType =
   | 'oauth';
 
 export interface RunProbeArgs {
-  provider: string;
+  /**
+   * Provider slug for a direct `direct/<provider>/<model>` probe. Omit to
+   * resolve `model` as an alias through the normal routing path.
+   */
+  provider?: string;
   model: string;
   apiType: ProbeApiType;
   source: ProbeSource;
@@ -40,6 +44,12 @@ export interface ProbeResult {
   apiType: ProbeApiType;
   response?: string;
   error?: string;
+  provider?: string;
+  model?: string;
+  /** `direct` when a provider was supplied, `alias` when routing the model slug. */
+  mode: 'direct' | 'alias';
+  /** The exact routing target: `direct/<provider>/<model>` or the alias slug. */
+  target: string;
 }
 
 /**
@@ -124,7 +134,8 @@ export class ProbeService {
     const { provider, model, apiType, source } = args;
     const requestId = crypto.randomUUID();
     const startTime = Date.now();
-    const directModelPath = `direct/${provider}/${model}`;
+    const mode = provider ? 'direct' : 'alias';
+    const target = provider ? `direct/${provider}/${model}` : model;
 
     const usageRecord: Partial<UsageRecord> = {
       requestId,
@@ -136,7 +147,7 @@ export class ProbeService {
       startTime,
       isStreamed: false,
       responseStatus: 'pending',
-      incomingModelAlias: directModelPath,
+      incomingModelAlias: target,
     };
 
     this.usageStorage.emitStartedAsync(usageRecord);
@@ -152,14 +163,14 @@ export class ProbeService {
         durationMs: usageRecord.durationMs,
         apiType,
         error,
+        mode,
+        target,
       };
     }
 
     try {
       const testRequest =
-        apiType === 'chat'
-          ? buildProbeChatRequest(provider, model)
-          : buildSecondaryRequest(apiType, directModelPath);
+        apiType === 'chat' ? buildProbeChatRequest(target) : buildSecondaryRequest(apiType, target);
 
       let response: any;
 
@@ -173,7 +184,7 @@ export class ProbeService {
         };
 
         const unifiedRequest = {
-          model: directModelPath,
+          model: target,
           messages: [
             ...(context.systemPrompt ? [{ role: 'system', content: context.systemPrompt }] : []),
             ...context.messages.map((m) => ({
@@ -190,7 +201,7 @@ export class ProbeService {
       } else if (apiType === 'embeddings') {
         const embReq = testRequest as { model: string; input: string | string[] };
         response = await this.dispatcher.dispatchEmbeddings({
-          model: directModelPath,
+          model: target,
           input: embReq.input,
           originalBody: testRequest,
           requestId,
@@ -342,10 +353,14 @@ export class ProbeService {
         durationMs,
         apiType,
         response: responseText,
+        provider: response.plexus?.provider,
+        model: response.plexus?.model,
+        mode,
+        target,
       };
     } catch (e: any) {
       const durationMs = Date.now() - startTime;
-      logger.error(`Probe failed for ${provider}/${model} (${apiType}, ${source}):`, e);
+      logger.error(`Probe failed for ${target} (${apiType}, ${source}):`, e);
 
       usageRecord.responseStatus = 'error';
       usageRecord.durationMs = durationMs;
@@ -366,6 +381,8 @@ export class ProbeService {
         durationMs,
         apiType,
         error: e.message || 'Unknown error',
+        mode,
+        target,
       };
     }
   }

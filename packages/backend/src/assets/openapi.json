@@ -5935,7 +5935,18 @@
           "Management — Config"
         ],
         "summary": "Get an MCP server entry by name (admin only)",
-        "description": "Returns a single configured MCP gateway server entry.\n\n**Admin only** — limited principals receive 403.\n",
+        "description": "Returns the effective configuration. Both modes include the same fields, with null\nfor absent settings. Local servers include their loopback URL. `package` and `oauth`\nare the write-side names for `package_name` and `upstream_oauth`.\nOAuth includes only the client registration ID and scopes, never client secrets\nor grants. Server keys are separate. Treat command arguments as public.\n\n**Admin only** — limited principals receive 403.\n",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "show_secrets",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Reveal header and environment values (CLI `--show-secrets`)."
+          }
+        ],
         "security": [
           {
             "AdminKey": []
@@ -5947,19 +5958,171 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "allOf": [
-                    {
-                      "type": "object",
+                  "type": "object",
+                  "required": [
+                    "name",
+                    "enabled",
+                    "mode",
+                    "created_at",
+                    "updated_at",
+                    "upstream_url",
+                    "headers",
+                    "launcher",
+                    "package_name",
+                    "package",
+                    "args",
+                    "env",
+                    "port",
+                    "path",
+                    "startup_timeout_ms",
+                    "rate_limit_cooldown_ms",
+                    "quota_cooldown_ms",
+                    "auth_scheme",
+                    "upstream_oauth",
+                    "oauth",
+                    "upstream_oauth_revision"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "enum": [
+                        "remote_http",
+                        "local_http"
+                      ]
+                    },
+                    "created_at": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "updated_at": {
+                      "type": "integer",
+                      "format": "int64"
+                    },
+                    "upstream_url": {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "headers": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "launcher": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "package_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "package": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "args": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "env": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "port": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "path": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "startup_timeout_ms": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "rate_limit_cooldown_ms": {
+                      "type": "integer"
+                    },
+                    "quota_cooldown_ms": {
+                      "type": "integer"
+                    },
+                    "auth_scheme": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "upstream_oauth": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
                       "properties": {
-                        "name": {
+                        "client": {
                           "type": "string"
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       }
                     },
-                    {
-                      "$ref": "#/components/schemas/McpServerConfig"
+                    "oauth": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "client": {
+                          "type": "string"
+                        },
+                        "scopes": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "upstream_oauth_revision": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
-                  ]
+                  }
                 }
               }
             }
@@ -10827,7 +10990,7 @@
           "Management — Test"
         ],
         "summary": "Synthetic test inference (admin only)",
-        "description": "Runs a canonical probe request directly against a (provider, model)\npair, bypassing alias resolution.\n\n## Use case\n\nUsed by the admin UI's \"test\" button next to each alias target. Allows\ntesting a specific provider/model combination without going through\nthe normal routing pipeline. Internally shares the same probe machinery\nas background exploration.\n\n## Direct bypass\n\nUnlike normal inference, this endpoint:\n- Bypasses alias resolution — uses provider/model directly\n- Uses only the provider's base URL and API key from config\n- No retries, cooldowns, or quota checks applied\n- Short timeout (typically 30s)\n\n## Usage record attribution\n\nTest requests appear in usage records with `apiKey = \"probe\"` and\n`attribution = \"manual\"` (background exploration probes use\n`attribution = \"background\"`). They are real requests that count\nagainst provider quota.\n\n## Response\n\nReturns 200 with `success: false` for runtime errors (failed dispatch,\nupstream errors). The UI needs to render error messages without\ntreating them as HTTP errors. Validation errors (missing fields,\nunknown `apiType`, unsupported `transcriptions`) return 400.\n\n## Request fields\n\n- `provider` — Provider slug (e.g. `openai`, `anthropic`)\n- `model` — Model name (e.g. `gpt-4o`, `claude-3-opus`)\n- `apiType` — API type (default: `chat`). Options: `chat`, `messages`,\n  `gemini`, `responses`, `embeddings`, `images`, `speech`, `oauth`.\n  The `transcriptions` API requires a file upload and is not supported\n  by this endpoint.\n\n**Admin only** — limited principals receive 403.\n",
+        "description": "Runs a canonical probe request against a model. With `provider`, the\nprobe targets `direct/<provider>/<model>` and bypasses alias resolution.\nWithout `provider`, `model` is an alias slug resolved through the normal\nrouting path.\n\n## Use case\n\nUsed by the admin UI's \"test\" button next to each alias target, and by\n`plexus-cli test-model`. The direct form tests a specific provider/model\ncombination without going through alias resolution. The alias form tests\nthe slug callers use for inference. Internally shares the same probe\nmachinery as background exploration.\n\n## Direct bypass\n\nWhen `provider` is supplied, this endpoint:\n- Bypasses alias resolution — uses provider/model directly\n- Uses only the provider's base URL and API key from config\n- No retries, cooldowns, or quota checks applied\n- Short timeout (typically 30s)\n\n## Usage record attribution\n\nTest requests appear in usage records with `apiKey = \"probe\"` and\n`attribution = \"manual\"` (background exploration probes use\n`attribution = \"background\"`). They are real requests that count\nagainst provider quota.\n\n## Response\n\nReturns 200 with `success: false` for runtime errors (failed dispatch,\nupstream errors). The UI needs to render error messages without\ntreating them as HTTP errors. Validation errors (missing fields,\nunknown `apiType`, unsupported `transcriptions`) return 400.\n\n## Request fields\n\n- `provider` — Optional provider slug (e.g. `openai`, `anthropic`). When\n  present, the test uses the direct inference path. Must be non-empty\n  when supplied; omit it to test an alias.\n- `model` — Model name for direct tests (e.g. `gpt-4o`), or the alias\n  slug for routed tests.\n- `apiType` — API type (default: `chat`). Options: `chat`, `messages`,\n  `gemini`, `responses`, `embeddings`, `images`, `speech`, `oauth`.\n  The `transcriptions` API requires a file upload and is not supported\n  by this endpoint.\n\n**Admin only** — limited principals receive 403.\n",
         "security": [
           {
             "AdminKey": []
@@ -10842,12 +11005,12 @@
                 "properties": {
                   "provider": {
                     "type": "string",
-                    "description": "Provider slug from config (e.g. `openai`, `anthropic`).",
+                    "description": "Optional provider slug from config. When present, the test uses the direct inference path (`direct/<provider>/<model>`).",
                     "example": "openai"
                   },
                   "model": {
                     "type": "string",
-                    "description": "Model name to test.",
+                    "description": "Model name for direct tests, or alias slug when `provider` is omitted.",
                     "example": "gpt-4o"
                   },
                   "apiType": {
@@ -10867,7 +11030,6 @@
                   }
                 },
                 "required": [
-                  "provider",
                   "model"
                 ]
               }
@@ -10898,6 +11060,26 @@
                       "type": "string",
                       "description": "Response body (truncated if large)."
                     },
+                    "provider": {
+                      "type": "string",
+                      "description": "Provider selected by routing, when available."
+                    },
+                    "model": {
+                      "type": "string",
+                      "description": "Model selected by routing, when available."
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "direct",
+                        "alias"
+                      ],
+                      "description": "`direct` when a provider was supplied, `alias` when the model slug was resolved through normal routing."
+                    },
+                    "target": {
+                      "type": "string",
+                      "description": "Exact routing target: `direct/<provider>/<model>` or the alias slug."
+                    },
                     "error": {
                       "type": "string",
                       "description": "Error message if success is false."
@@ -10926,7 +11108,7 @@
             }
           },
           "400": {
-            "description": "Validation error — missing required fields, unknown `apiType`, or unsupported `transcriptions` apiType."
+            "description": "Validation error — missing/blank `model`, blank `provider`, unknown `apiType`, or unsupported `transcriptions` apiType."
           },
           "401": {
             "description": "Authentication required or invalid credentials."

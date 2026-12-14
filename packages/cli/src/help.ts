@@ -1,3 +1,5 @@
+import { TEST_MODEL_API_TYPES } from './commands';
+
 export const DEFAULT_URL = 'http://localhost:4000';
 
 interface ActionHelp {
@@ -398,6 +400,33 @@ legacy string[] models list is converted to a map with every existing id preserv
     description: 'Print config counts, active cooldowns, and debug state.',
     actions: [{ names: ['status'], usage: 'plexus-cli status', summary: 'Show server status.' }],
   },
+  'test-model': {
+    usage: 'plexus-cli test-model <model_slug> [--provider ID] [--api-type TYPE]',
+    description:
+      'Run the synthetic model test used by the admin UI. Without --provider, the model slug is resolved as an alias through normal routing. With --provider, the test uses the direct inference path (direct/<provider>/<model>).',
+    actions: [
+      {
+        names: ['test-model'],
+        usage: 'plexus-cli test-model <model_slug> [--provider ID] [--api-type TYPE]',
+        summary: 'Test an alias through routing, or a provider/model directly.',
+        details: `Arguments:
+  model_slug  Alias slug when --provider is omitted; provider model name when --provider is set.
+
+Flags:
+  --provider ID          Provider slug. When set, uses direct/<provider>/<model_slug>.
+  --api-type TYPE        ${TEST_MODEL_API_TYPES.join(', ')} (default: chat).
+
+Examples:
+  plexus-cli test-model my-alias --api-type messages
+  plexus-cli test-model gpt-4o --provider openai --api-type responses
+
+The response includes mode (direct or alias) and target (the exact routing
+target), so the output shows precisely what was tested.
+
+Exit status is 1 when the test itself reports success=false.`,
+      },
+    ],
+  },
 };
 
 function renderAction(action: ActionHelp): string {
@@ -497,6 +526,7 @@ Run \`plexus-cli <command> --help\` or \`plexus-cli <command> <action> --help\` 
 
 Resource commands:
   status                 Config counts, active cooldowns, and debug state
+  test-model             <model_slug> [--provider ID] [--api-type TYPE] — test an alias or direct provider/model
   providers              list | get <id> | put|create|update <id> | add-model|remove-model <id> <model> | delete <id> | fetch-models <id>
   aliases                list | get <id> | put|create|update <id> | delete <id> | delete-all
   keys                   list | get <id> | put|create|update <id> | disable <id> | delete <id>
@@ -525,7 +555,8 @@ Options:
   --param name=value     Query/path parameter; JSON literals are coerced
   --limit N              Page size for list commands
   --offset N             Page offset for list commands
-  --provider ID          Filter by provider (usage/cooldowns)
+  --provider ID          Filter by provider (usage/cooldowns), or target provider (test-model)
+  --api-type TYPE        API type for test-model (${TEST_MODEL_API_TYPES.join(', ')})
   --model ID             Filter by model (usage/cooldowns)
   --key NAME             Filter by key (usage)
   --quota NAME           Target quota name (quotas clear/recompute)

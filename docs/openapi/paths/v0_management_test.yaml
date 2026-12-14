@@ -3,19 +3,22 @@ post:
     - Management — Test
   summary: Synthetic test inference (admin only)
   description: |
-    Runs a canonical probe request directly against a (provider, model)
-    pair, bypassing alias resolution.
+    Runs a canonical probe request against a model. With `provider`, the
+    probe targets `direct/<provider>/<model>` and bypasses alias resolution.
+    Without `provider`, `model` is an alias slug resolved through the normal
+    routing path.
 
     ## Use case
 
-    Used by the admin UI's "test" button next to each alias target. Allows
-    testing a specific provider/model combination without going through
-    the normal routing pipeline. Internally shares the same probe machinery
-    as background exploration.
+    Used by the admin UI's "test" button next to each alias target, and by
+    `plexus-cli test-model`. The direct form tests a specific provider/model
+    combination without going through alias resolution. The alias form tests
+    the slug callers use for inference. Internally shares the same probe
+    machinery as background exploration.
 
     ## Direct bypass
 
-    Unlike normal inference, this endpoint:
+    When `provider` is supplied, this endpoint:
     - Bypasses alias resolution — uses provider/model directly
     - Uses only the provider's base URL and API key from config
     - No retries, cooldowns, or quota checks applied
@@ -37,8 +40,11 @@ post:
 
     ## Request fields
 
-    - `provider` — Provider slug (e.g. `openai`, `anthropic`)
-    - `model` — Model name (e.g. `gpt-4o`, `claude-3-opus`)
+    - `provider` — Optional provider slug (e.g. `openai`, `anthropic`). When
+      present, the test uses the direct inference path. Must be non-empty
+      when supplied; omit it to test an alias.
+    - `model` — Model name for direct tests (e.g. `gpt-4o`), or the alias
+      slug for routed tests.
     - `apiType` — API type (default: `chat`). Options: `chat`, `messages`,
       `gemini`, `responses`, `embeddings`, `images`, `speech`, `oauth`.
       The `transcriptions` API requires a file upload and is not supported
@@ -56,11 +62,15 @@ post:
           properties:
             provider:
               type: string
-              description: Provider slug from config (e.g. `openai`, `anthropic`).
+              description: >-
+                Optional provider slug from config. When present, the test
+                uses the direct inference path (`direct/<provider>/<model>`).
               example: openai
             model:
               type: string
-              description: Model name to test.
+              description: >-
+                Model name for direct tests, or alias slug when `provider`
+                is omitted.
               example: gpt-4o
             apiType:
               type: string
@@ -76,7 +86,6 @@ post:
               default: chat
               description: API type to use.
           required:
-            - provider
             - model
   responses:
     '200':
@@ -98,6 +107,23 @@ post:
               response:
                 type: string
                 description: Response body (truncated if large).
+              provider:
+                type: string
+                description: Provider selected by routing, when available.
+              model:
+                type: string
+                description: Model selected by routing, when available.
+              mode:
+                type: string
+                enum: [direct, alias]
+                description: >-
+                  `direct` when a provider was supplied, `alias` when the
+                  model slug was resolved through normal routing.
+              target:
+                type: string
+                description: >-
+                  Exact routing target: `direct/<provider>/<model>` or the
+                  alias slug.
               error:
                 type: string
                 description: Error message if success is false.
@@ -115,8 +141,8 @@ post:
                 apiType: chat
                 error: '401 Unauthorized - invalid API key'
     '400':
-      description: Validation error — missing required fields, unknown
-        `apiType`, or unsupported `transcriptions` apiType.
+      description: Validation error — missing/blank `model`, blank `provider`,
+        unknown `apiType`, or unsupported `transcriptions` apiType.
     '401':
       description: Authentication required or invalid credentials.
   operationId: postV0ManagementTest

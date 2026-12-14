@@ -145,18 +145,63 @@ describe('POST /v0/management/test', () => {
     expect(res.statusCode).toBe(401);
   });
 
-  it('returns 400 when provider is missing', async () => {
+  it('tests an alias through normal routing when provider is omitted', async () => {
     const res = await fastify.inject({
       method: 'POST',
       url: '/v0/management/test',
       headers: { 'x-admin-key': 'test-admin-key' },
-      payload: { model: 'gpt-4' },
+      payload: { model: 'my-alias', apiType: 'messages' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      success: true,
+      apiType: 'messages',
+      mode: 'alias',
+      target: 'my-alias',
+    });
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'my-alias', incomingApiType: 'messages' })
+    );
+  });
+
+  it('reports direct mode and target when provider is supplied', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/v0/management/test',
+      headers: { 'x-admin-key': 'test-admin-key' },
+      payload: { provider: ' openai ', model: ' gpt-4 ' },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ mode: 'direct', target: 'direct/openai/gpt-4' });
+    expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'direct/openai/gpt-4' })
+    );
+  });
+
+  it('returns 400 when provider is present but blank', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/v0/management/test',
+      headers: { 'x-admin-key': 'test-admin-key' },
+      payload: { provider: '   ', model: 'gpt-4' },
     });
 
     expect(res.statusCode).toBe(400);
-    const body = res.json();
-    expect(body.success).toBe(false);
-    expect(body.error).toContain('provider');
+    expect(res.json().error).toContain('provider');
+  });
+
+  it('returns 400 when model is blank after trimming', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/v0/management/test',
+      headers: { 'x-admin-key': 'test-admin-key' },
+      payload: { provider: 'openai', model: '   ' },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('model');
   });
 
   it('returns 400 when model is missing', async () => {
