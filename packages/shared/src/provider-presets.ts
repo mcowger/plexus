@@ -96,6 +96,20 @@ const PiAiCompatSchema = z
     replayReasoningContent: z.boolean().optional(),
     /** Qwen chat templates render `<think>` for older turns (pairs with replay). */
     qwenPreserveThinking: z.boolean().optional(),
+    /** OMP: assistant tool-call turns must include non-empty text content. */
+    requiresAssistantContentForToolCalls: z.boolean().optional(),
+    /** OMP: allow a synthetic placeholder when a tool-call turn lacks reasoning. */
+    allowsSyntheticReasoningContentForToolCalls: z.boolean().optional(),
+    /** OMP: placeholder value used when synthetic reasoning content is allowed. */
+    syntheticReasoningContentFallback: z.string().optional(),
+    /** OMP: assistant tool-call turns must round-trip the reasoning field. */
+    requiresReasoningContentForToolCalls: z.boolean().optional(),
+    /** OMP: every assistant turn must round-trip the reasoning field. */
+    requiresReasoningContentForAllAssistantTurns: z.boolean().optional(),
+    /** OMP: strip native reasoning items from replayed Responses history. */
+    filterReasoningHistory: z.boolean().optional(),
+    /** OMP: assistant field carrying chain-of-thought. */
+    reasoningContentField: z.enum(['reasoning_content', 'reasoning', 'reasoning_text']).optional(),
     /**
      * Wire shape used to project a canonical service tier onto this API:
      * `service-tier` writes the provider's `service_tier` body field (OpenAI,

@@ -284,6 +284,16 @@ its cache on most turns. Set `compat.replayReasoningContent: true` (send prior
 `pi_ai_quirks.<api>.compat` or `models.<id>.compat`. Both are advertised to
 clients in `pi_options` on `GET /v1/models` and override the client heuristic.
 
+OMP history compatibility is also advertised through `pi_options`. Set
+`compat.requiresAssistantContentForToolCalls`,
+`compat.allowsSyntheticReasoningContentForToolCalls`,
+`compat.syntheticReasoningContentFallback`,
+`compat.requiresReasoningContentForToolCalls`,
+`compat.requiresReasoningContentForAllAssistantTurns`,
+`compat.filterReasoningHistory`, and `compat.reasoningContentField` under the
+same `pi_ai_quirks.<api>.compat` or `models.<id>.compat` maps. Plexus passes
+these client hints through; it does not apply them to upstream requests.
+
 Separately, when a Responses target rejects replayed encrypted reasoning as
 unverifiable, Plexus removes encrypted reasoning and strips optional item IDs
 from the outputs generated after it before retrying once. Tool results keep
