@@ -19,8 +19,12 @@ const VALID_API_TYPES: ProbeApiType[] = [
 export async function registerTestRoutes(fastify: FastifyInstance, probeService: ProbeService) {
   /**
    * POST /v0/management/test
-   * Test a specific provider/model combination with a canonical probe
-   * request. Delegates to ProbeService.runProbe with source='manual'.
+   * Test a model with a canonical probe request. Delegates to
+   * ProbeService.runProbe with source='manual'.
+   *
+   * With `provider`, the probe targets `direct/<provider>/<model>` and
+   * bypasses alias resolution. Without it, `model` is an alias slug resolved
+   * through the normal routing path.
    *
    * NOTE: probes run through the ordinary dispatch path, so the default
    * `apiType: 'chat'` on an IMAGE-typed model is auto-bridged to an image
@@ -29,16 +33,49 @@ export async function registerTestRoutes(fastify: FastifyInstance, probeService:
    * image (and bills for it), rather than failing as a protocol mismatch.
    */
   fastify.post('/v0/management/test', async (request, reply) => {
-    const body = request.body as { provider: string; model: string; apiType?: string };
+    const body = (request.body ?? {}) as { provider?: string; model?: string; apiType?: string };
 
-    if (!body.provider || !body.model) {
+    const model = typeof body.model === 'string' ? body.model.trim() : '';
+    if (!model) {
       return reply.code(400).send({
         success: false,
-        error: 'Both provider and model are required',
+        error: 'model is required',
       });
     }
 
-    const apiType = (body.apiType || 'chat') as ProbeApiType;
+    // A present-but-blank provider is a client bug: silently treating it as
+    // omitted would run a routed alias test instead of the requested direct
+    // test. Omitted (undefined) is the only alias-routing form.
+    let provider: string | undefined;
+    if (body.provider !== undefined) {
+      if (typeof body.provider !== 'string' || !body.provider.trim()) {
+        return reply.code(400).send({
+          success: false,
+          error: 'provider must be a non-empty string when supplied; omit it to test an alias',
+        });
+      }
+      provider = body.provider.trim();
+      // Direct routing splits `direct/<provider>/<model>` on the first slash,
+      // so a slash-containing provider would silently target a different
+      // provider/model than the response reports.
+      if (provider.includes('/')) {
+        return reply.code(400).send({
+          success: false,
+          error: "provider must not contain '/' for direct tests",
+        });
+      }
+    }
+
+    if (body.apiType !== undefined && typeof body.apiType !== 'string') {
+      return reply.code(400).send({
+        success: false,
+        error: 'apiType must be a string when supplied',
+      });
+    }
+
+    const apiType = (
+      typeof body.apiType === 'string' ? body.apiType.trim().toLowerCase() : 'chat'
+    ) as ProbeApiType;
 
     if (apiType === ('transcriptions' as ProbeApiType)) {
       return reply.code(400).send({
@@ -55,11 +92,13 @@ export async function registerTestRoutes(fastify: FastifyInstance, probeService:
       });
     }
 
-    logger.debug(`Test endpoint: probing ${body.provider}/${body.model} via ${apiType}`);
+    logger.debug(
+      `Test endpoint: probing ${provider ? `direct/${provider}/${model}` : model} via ${apiType}`
+    );
 
     const result = await probeService.runProbe({
-      provider: body.provider,
-      model: body.model,
+      provider,
+      model,
       apiType,
       source: 'manual',
       sourceIp: getClientIp(request),
@@ -71,6 +110,10 @@ export async function registerTestRoutes(fastify: FastifyInstance, probeService:
         durationMs: result.durationMs,
         apiType: result.apiType,
         response: result.response,
+        provider: result.provider,
+        model: result.model,
+        mode: result.mode,
+        target: result.target,
       });
     }
 
@@ -79,6 +122,8 @@ export async function registerTestRoutes(fastify: FastifyInstance, probeService:
       error: result.error || 'Unknown error',
       durationMs: result.durationMs,
       apiType: result.apiType,
+      mode: result.mode,
+      target: result.target,
     });
   });
 }

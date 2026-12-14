@@ -702,6 +702,107 @@ describe('first-class resource commands', () => {
     });
   });
 
+  it('runs test-model against an alias and a direct provider/model', async () => {
+    const mock = createMockRuntime((_url, init) => {
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        provider?: string;
+        model: string;
+        apiType: string;
+      };
+      const mode = body.provider ? 'direct' : 'alias';
+      const target = body.provider ? `direct/${body.provider}/${body.model}` : body.model;
+      return Response.json({
+        success: true,
+        durationMs: 12,
+        apiType: body.apiType,
+        response: 'ok',
+        mode,
+        target,
+      });
+    });
+
+    const aliasCode = await run(
+      ['test-model', 'my-alias', '--api-type', 'messages'],
+      {},
+      mock.runtime
+    );
+    expect(aliasCode).toBe(0);
+    expect(mock.calls[0]).toMatchObject({
+      method: 'POST',
+      url: 'http://localhost:4000/v0/management/test',
+    });
+    expect(JSON.parse(mock.calls[0]?.body ?? '')).toEqual({
+      model: 'my-alias',
+      apiType: 'messages',
+    });
+    expect(mock.stdout).toContain('"mode": "alias"');
+    expect(mock.stdout).toContain('"target": "my-alias"');
+
+    const directCode = await run(
+      ['test-model', 'gpt-4o', '--provider', 'openai', '--api-type', 'responses'],
+      {},
+      mock.runtime
+    );
+    expect(directCode).toBe(0);
+    expect(JSON.parse(mock.calls[1]?.body ?? '')).toEqual({
+      model: 'gpt-4o',
+      apiType: 'responses',
+      provider: 'openai',
+    });
+    expect(mock.stdout).toContain('"mode": "direct"');
+    expect(mock.stdout).toContain('"target": "direct/openai/gpt-4o"');
+  });
+
+  it('returns 1 when the model test reports failure', async () => {
+    const mock = createMockRuntime(() =>
+      Response.json({ success: false, error: 'upstream down', durationMs: 5, apiType: 'chat' })
+    );
+
+    const code = await run(['test-model', 'my-alias'], {}, mock.runtime);
+    expect(code).toBe(1);
+    expect(mock.stdout).toContain('upstream down');
+  });
+
+  it('rejects an invalid test-model api type', async () => {
+    const mock = createMockRuntime(() => Response.json({}));
+
+    const code = await run(
+      ['test-model', 'my-alias', '--provider', 'openai', '--api-type', 'bogus'],
+      {},
+      mock.runtime
+    );
+    expect(code).toBe(2);
+    expect(mock.stderr).toContain('Invalid API type');
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it('rejects extra test-model positional arguments', async () => {
+    const mock = createMockRuntime(() => Response.json({}));
+
+    const code = await run(['test-model', 'gpt-4o', 'openai'], {}, mock.runtime);
+    expect(code).toBe(2);
+    expect(mock.stderr).toContain('Unexpected argument');
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it('rejects a blank --provider for test-model', async () => {
+    const mock = createMockRuntime(() => Response.json({}));
+
+    const code = await run(['test-model', 'gpt-4o', '--provider', '   '], {}, mock.runtime);
+    expect(code).toBe(2);
+    expect(mock.stderr).toContain('--provider must be a non-empty string');
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it('shows test-model details with --help after a model slug', async () => {
+    const mock = createMockRuntime(() => Response.json({}));
+
+    const code = await run(['test-model', 'my-alias', '--help'], {}, mock.runtime);
+    expect(code).toBe(0);
+    expect(mock.stdout).toContain('Exit status is 1');
+    expect(mock.calls).toHaveLength(0);
+  });
+
   it('adds and removes a single provider model while preserving the rest', async () => {
     const mock = createMockRuntime((url, init) =>
       (init?.method ?? 'GET').toUpperCase() === 'GET'

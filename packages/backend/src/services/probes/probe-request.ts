@@ -100,9 +100,9 @@ const PROBE_TOOLS = [
   },
 ];
 
-export function buildProbeChatRequest(provider: string, model: string) {
+export function buildProbeChatRequest(modelPath: string) {
   return {
-    model: `direct/${provider}/${model}`,
+    model: modelPath,
     stream: true,
     max_tokens: 1000,
     messages: [

@@ -13,7 +13,16 @@ const OPENAPI_PATH = '/.well-known/plexus/openapi.json';
 const ALLOWED_PATH = /^\/v0\/(management\/|system\/logs\/)/;
 const HTTP_METHODS = new Set(['delete', 'get', 'head', 'patch', 'post', 'put']);
 const RISKY_OPERATION = /delete|restore|restart|reset|clear|rotate|disable/i;
-const VALUE_FLAGS = new Set(['limit', 'offset', 'provider', 'model', 'key', 'quota', 'level']);
+const VALUE_FLAGS = new Set([
+  'limit',
+  'offset',
+  'provider',
+  'model',
+  'key',
+  'quota',
+  'level',
+  'api-type',
+]);
 
 interface OpenApiOperation {
   operationId?: string;
@@ -513,7 +522,9 @@ export async function run(
     }
     if (args.help) {
       const [group, action] = args.positionals;
-      if (group && RESOURCE_COMMANDS.has(group)) {
+      if (group === 'test-model') {
+        runtime.stdout(renderResourceHelp('test-model', 'test-model') ?? HELP);
+      } else if (group && RESOURCE_COMMANDS.has(group)) {
         runtime.stdout(renderResourceHelp(group, action) ?? HELP);
       } else if (group === 'api') {
         runtime.stdout(

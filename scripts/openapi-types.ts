@@ -380,6 +380,200 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v1/images/models': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List image model aliases
+     * @description Lists model aliases with `type: image`. Capability fields
+     *     (`supported_parameters` descriptors, streaming) come from the alias
+     *     metadata and are present only when it lists them. Use an alias ID as
+     *     `model` in `POST /v1/images/generations`.
+     */
+    get: operations['getV1ImagesModels'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/videos': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List video jobs for the calling API key
+     * @description Lists video jobs created with the calling API key, newest first. Every
+     *     entry uses the OpenAI Video object shape, whatever dialect the job was
+     *     created with. Use `after` or `before` with a job `id` from a previous page
+     *     to move through results.
+     */
+    get: operations['getV1Videos'];
+    put?: never;
+    /**
+     * Submit an async video generation job
+     * @description Creates a video generation job and returns `202` with a job ID before the
+     *     video is ready. A background poller tracks the job. Poll
+     *     `GET /v1/videos/{id}` until `status` is terminal (`completed`, `failed`,
+     *     or `cancelled`), then download the output from
+     *     `GET /v1/videos/{id}/content`. An expired job is `failed` with
+     *     `error.code` `expired`.
+     *
+     *     Two request dialects share this endpoint:
+     *
+     *     - **OpenRouter** (`videos:openrouter`): the OpenRouter video request shape.
+     *       JSON only.
+     *     - **OpenAI** (`videos:openai`): the OpenAI Sora fields and the Wokey
+     *       fields. JSON or `multipart/form-data`.
+     *
+     *     `multipart/form-data` always selects the OpenAI dialect. For JSON, Plexus
+     *     uses the OpenRouter dialect only when the body contains a field only that
+     *     dialect has: `frame_images`, `input_references`, `provider`, `session_id`,
+     *     or `trace`. Any other body that is valid under the OpenAI schema uses the
+     *     OpenAI dialect, so a plain `{model, prompt}` or `{model, prompt, size}`
+     *     body (the OpenAI Sora shape) gets OpenAI-shaped responses. A body valid
+     *     under neither returns `400` listing the issues from both schemas. Unknown
+     *     keys fail both schemas. There is no header override.
+     *
+     *     The response and every later read of the job use the job's dialect.
+     *
+     *     Failover: Plexus sends exactly one upstream create request. If that request
+     *     fails, Plexus records a provider error (which can start a cooldown) and
+     *     returns the error. It does not try another provider.
+     *
+     *     Not supported (`400`): `callback_url` (webhooks), `task`,
+     *     `previous_job_id`, `upscale_factor`, and `creativity`. Edit, extend, and
+     *     upscale operations are out of scope.
+     */
+    post: operations['postV1Videos'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/videos/models': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List video model aliases
+     * @description Lists model aliases with `type: video`. Capability fields (durations,
+     *     resolutions, aspect ratios, sizes, frame images, audio) come from the alias
+     *     metadata and are present only when it lists them. Use an alias ID as
+     *     `model` in `POST /v1/videos`.
+     */
+    get: operations['getV1VideosModels'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/videos/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Plexus video job ID, prefixed `video_`. */
+        id: components['parameters']['VideoId'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Retrieve a video job
+     * @description Returns the stored job. This reads the database only. The background
+     *     poller checks the upstream provider at `video.pollIntervalSeconds`, so
+     *     repeated reads add no upstream load.
+     *
+     *     OpenRouter dialect `status`: `pending` (upstream queued), `in_progress`,
+     *     `completed`, `failed`, `cancelled`. `expired` is never returned as a
+     *     status: an old job is `failed` with `error.code` set to `expired`.
+     *
+     *     OpenAI dialect `status`: `queued`, `in_progress`, `completed`, `failed`,
+     *     `cancelled`. A job older than `video.maxJobMinutes` is `failed` with
+     *     `error.code` set to `expired`.
+     */
+    get: operations['getV1VideosById'];
+    put?: never;
+    post?: never;
+    /**
+     * Cancel a running job or delete a completed job's content
+     * @description Cancels or deletes a job, depending on its state:
+     *
+     *     - **Running job** (`pending`, `queued`, or `in_progress`): Plexus asks the
+     *       upstream to cancel it and returns the job. Its `status` is terminal only
+     *       when the upstream confirms the cancellation; otherwise the background
+     *       poller finalizes it later. Only `wokey-videos` targets support cancel.
+     *       Cancelling a running `openrouter-videos` or `openai-videos` job returns
+     *       `409`.
+     *     - **Completed job with content:** deletes the upstream output when the
+     *       upstream supports deletion, then marks the content deleted. Returns the
+     *       `video.deleted` object. `GET /v1/videos/{id}/content` then returns `410`.
+     *     - **Completed job whose content is already deleted:** idempotent. Returns
+     *       the `video.deleted` object again.
+     *     - **Failed, cancelled, or expired job:** nothing to delete. Returns `409`.
+     *
+     *     If the upstream cancel or delete call fails, the request returns `502` and
+     *     the job is left unchanged.
+     */
+    delete: operations['deleteV1VideosById'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v1/videos/{id}/content': {
+    parameters: {
+      query?: {
+        /** @description Zero-based output index. Each `unsigned_urls` (OpenRouter) or `content_url` entry points here with its own index. */
+        index?: number;
+        /** @description Output variant. Only `video` is supported. */
+        variant?: 'video';
+      };
+      header?: {
+        /** @description Byte range forwarded to the upstream file, for example `bytes=0-1023`. */
+        Range?: string;
+      };
+      path: {
+        /** @description Plexus video job ID, prefixed `video_`. */
+        id: components['parameters']['VideoId'];
+      };
+      cookie?: never;
+    };
+    /**
+     * Download generated video content
+     * @description Streams the upstream output through Plexus. Plexus stores no video bytes.
+     *     A `Range` header is forwarded upstream and the partial response is
+     *     returned as `206`. Only completed jobs have content; any other status
+     *     returns `404`. A `404` or `410` from the upstream is passed through with the
+     *     same status, so a `404` can mean the job is not complete, `index` is out of
+     *     range, or the upstream no longer has the output; the error message says
+     *     which. Content removed with `DELETE /v1/videos/{id}` returns `410`.
+     */
+    get: operations['getV1VideosByIdContent'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v1/models': {
     parameters: {
       query?: never;
@@ -1040,6 +1234,47 @@ export interface paths {
      *     **Admin only** — limited principals receive 403.
      */
     patch: operations['patchV0ManagementConfigTimeout'];
+    trace?: never;
+  };
+  '/v0/management/config/video': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get video generation config (admin only)
+     * @description Returns the global video generation polling configuration.
+     *
+     *     - `pollIntervalSeconds` — How often the background poller checks
+     *       non-terminal video jobs upstream. Upstream `nextPollAt` hints are
+     *       respected.
+     *     - `maxJobMinutes` — Age after which a non-terminal job is expired.
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    get: operations['getV0ManagementConfigVideo'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Update video generation config (admin only)
+     * @description Partially updates the global video generation polling configuration.
+     *
+     *     Only provided fields are updated; omitted fields retain their current
+     *     values.
+     *
+     *     ## Validation rules
+     *
+     *     - `pollIntervalSeconds` — Integer, 2 to 600
+     *     - `maxJobMinutes` — Integer, 5 to 1440
+     *
+     *     **Admin only** — limited principals receive 403.
+     */
+    patch: operations['patchV0ManagementConfigVideo'];
     trace?: never;
   };
   '/v0/management/config/stall': {
@@ -2101,7 +2336,11 @@ export interface paths {
     };
     /**
      * Get an MCP server entry by name (admin only)
-     * @description Returns a single configured MCP gateway server entry.
+     * @description Returns the effective configuration. Both modes include the same fields, with null
+     *     for absent settings. Local servers include their loopback URL. `package` and `oauth`
+     *     are the write-side names for `package_name` and `upstream_oauth`.
+     *     OAuth includes only the client registration ID and scopes, never client secrets
+     *     or grants. Server keys are separate. Treat command arguments as public.
      *
      *     **Admin only** — limited principals receive 403.
      */
@@ -2820,6 +3059,62 @@ export interface paths {
      *       (for limited principals).
      */
     delete: operations['deleteV0ManagementUsageByrequestId'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v0/management/sessions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List client sessions
+     * @description One summary row per client session: requests that share a conversation id
+     *     sent by the client. Newest activity first. Fetch a session's requests with
+     *     `GET /v0/management/usage?sessionId=<id>&sortBy=date&sortDir=asc`.
+     *
+     *     ## How sessions are identified
+     *
+     *     Plexus reads the session from request headers. When a Plexus agent plugin
+     *     is installed it states the session outright: the `x-plexus-session-id`
+     *     (root conversation) and `x-plexus-agent-id` (sub-agent) headers, or, for
+     *     clients whose plugin API cannot set headers (omp), an
+     *     `x_plexus: { "session_id": "...", "agent_id": "..." }` field in the JSON
+     *     body of chat, messages, responses and Gemini requests. Plexus removes that
+     *     field before the request is parsed, so it is never forwarded upstream.
+     *     These are authoritative and the client's own headers are then ignored.
+     *
+     *     Otherwise the first match wins:
+     *     `x-session-id`, `session-id`, `session_id`, `x-claude-code-session-id`,
+     *     `x-opencode-session`, `x-session-affinity`, `x-multi-turn-session-id`,
+     *     `x-client-session-id`. For Claude Code versions that send no session
+     *     header, the id is read from `metadata.user_id` in the request body.
+     *     `x-client-request-id` is per-request and is never used.
+     *
+     *     A sub-agent's own id (`x-claude-code-agent-id`, `thread-id`, or a session
+     *     header that differs from the root session) is recorded as `agentSessionId`
+     *     on the request. Requests from clients that send no session id are not part
+     *     of any session.
+     *
+     *     ## Scoping
+     *
+     *     Limited principals are force-scoped to their own `apiKey`, regardless of
+     *     query parameters. Admins see all sessions.
+     *
+     *     ## Time window
+     *
+     *     `startDate` / `endDate` filter whole sessions by the start time of their
+     *     last request. A session that straddles the window keeps its full
+     *     aggregates.
+     */
+    get: operations['getV0ManagementSessions'];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -4382,19 +4677,22 @@ export interface paths {
     put?: never;
     /**
      * Synthetic test inference (admin only)
-     * @description Runs a canonical probe request directly against a (provider, model)
-     *     pair, bypassing alias resolution.
+     * @description Runs a canonical probe request against a model. With `provider`, the
+     *     probe targets `direct/<provider>/<model>` and bypasses alias resolution.
+     *     Without `provider`, `model` is an alias slug resolved through the normal
+     *     routing path.
      *
      *     ## Use case
      *
-     *     Used by the admin UI's "test" button next to each alias target. Allows
-     *     testing a specific provider/model combination without going through
-     *     the normal routing pipeline. Internally shares the same probe machinery
-     *     as background exploration.
+     *     Used by the admin UI's "test" button next to each alias target, and by
+     *     `plexus-cli test-model`. The direct form tests a specific provider/model
+     *     combination without going through alias resolution. The alias form tests
+     *     the slug callers use for inference. Internally shares the same probe
+     *     machinery as background exploration.
      *
      *     ## Direct bypass
      *
-     *     Unlike normal inference, this endpoint:
+     *     When `provider` is supplied, this endpoint:
      *     - Bypasses alias resolution — uses provider/model directly
      *     - Uses only the provider's base URL and API key from config
      *     - No retries, cooldowns, or quota checks applied
@@ -4416,12 +4714,16 @@ export interface paths {
      *
      *     ## Request fields
      *
-     *     - `provider` — Provider slug (e.g. `openai`, `anthropic`)
-     *     - `model` — Model name (e.g. `gpt-4o`, `claude-3-opus`)
+     *     - `provider` — Optional provider slug (e.g. `openai`, `anthropic`). When
+     *       present, the test uses the direct inference path. Must be non-empty and
+     *       must not contain `/`; omit it to test an alias.
+     *     - `model` — Model name for direct tests (e.g. `gpt-4o`), or the alias
+     *       slug for routed tests. A `direct/`-prefixed model is reported as a
+     *       direct target even without `provider`.
      *     - `apiType` — API type (default: `chat`). Options: `chat`, `messages`,
-     *       `gemini`, `responses`, `embeddings`, `images`, `speech`, `oauth`.
-     *       The `transcriptions` API requires a file upload and is not supported
-     *       by this endpoint.
+     *       `gemini`, `responses`, `embeddings`, `images`, `decisions`, `speech`,
+     *       `oauth`. Must be a string when supplied. The `transcriptions` API
+     *       requires a file upload and is not supported by this endpoint.
      *
      *     **Admin only** — limited principals receive 403.
      */
@@ -5898,6 +6200,289 @@ export interface components {
       /** @description User identifier for content policy tracking. */
       user?: string;
     } & (unknown | unknown);
+    /** @description Image model aliases the calling key can use as `model` in `POST /v1/images`. */
+    ImageModelList: {
+      /** @constant */
+      object: 'list';
+      data: {
+        /** @description Alias ID to send as `model`. */
+        id: string;
+        /** @constant */
+        object: 'model';
+        /** @constant */
+        type: 'image';
+        /** @description Display name from the alias metadata, when known. */
+        name?: string;
+        /** @description Capability descriptor per unified request field (such as `aspect_ratio`, `resolution`, `size`, `quality`, `output_format`, `background`, `n`, `seed`, `input_references`). Each value is an enum (`values`), range (`min`/`max`), or boolean descriptor. An absent key means the model does not support that parameter. */
+        supported_parameters?: {
+          [key: string]: unknown;
+        };
+        /** @description Whether the model supports streaming image responses. */
+        supports_streaming?: boolean;
+      }[];
+    };
+    /** @description OpenAI Video object (`object: video`). The Wokey fields are included on every OpenAI-dialect job and are `null` when the upstream does not report them. `content_url` is an absolute Plexus URL. */
+    VideoOpenAIJob: {
+      /** @description Plexus job ID, `video_<uuid>`. */
+      id: string;
+      /** @constant */
+      object: 'video';
+      model: string;
+      /**
+       * @description A job past `video.maxJobMinutes` is `failed` with `error.code` `expired`.
+       * @enum {string}
+       */
+      status: 'queued' | 'in_progress' | 'completed' | 'failed' | 'cancelled';
+      progress: number;
+      /** @description Creation time, Unix seconds. */
+      created_at: number;
+      /** @description Completion time, Unix seconds. */
+      completed_at?: number | null;
+      /** @description Content expiry, Unix seconds. */
+      expires_at?: number | null;
+      /** @description Clip length in seconds, as a string. */
+      seconds?: string | null;
+      /** @description Frame size `WIDTHxHEIGHT`. */
+      size?: string | null;
+      prompt?: string | null;
+      error?: {
+        code?: string | null;
+        message: string;
+      } | null;
+      /**
+       * Format: uri
+       * @description `${publicBaseUrl}/v1/videos/{id}/content?index=0`, set when the job completes.
+       */
+      content_url?: string | null;
+      /** @description Upstream-reported price in USD (Wokey). */
+      price_usd?: number | null;
+      /** @description Clip length in seconds (Wokey). */
+      duration_seconds?: number | null;
+      /** @description Aspect ratio (Wokey). */
+      ratio?: string | null;
+      /** @description Resolution label (Wokey). */
+      video_resolution?: string | null;
+    };
+    /** @description Page of video jobs for the calling API key, newest first. Every entry uses the OpenAI Video object shape, whatever dialect the job was created with. */
+    VideoList: {
+      /** @constant */
+      object: 'list';
+      data: components['schemas']['VideoOpenAIJob'][];
+      has_more?: boolean;
+      first_id?: string | null;
+      last_id?: string | null;
+    };
+    /** @description OpenRouter video request (`videos:openrouter` dialect). Unknown keys are rejected. `callback_url`, `task`, `previous_job_id`, `upscale_factor`, `creativity`, and `provider.sort` return 400. */
+    VideoOpenRouterRequest: {
+      /** @description Video model alias ID (`type: video`). */
+      model: string;
+      prompt: string;
+      /** @description Clip length in seconds. */
+      duration?: number;
+      /** @description Resolution label such as `720p`. Matched against `per_second` rates. */
+      resolution?: string;
+      /** @description Aspect ratio such as `16:9`. */
+      aspect_ratio?: string;
+      /** @description Explicit frame size `WIDTHxHEIGHT`. */
+      size?: string;
+      /** @description Start and end frames. */
+      frame_images?: {
+        /** @constant */
+        type: 'image_url';
+        image_url: {
+          /** @description HTTP(S) URL or data URL. Plexus fetches HTTP(S) URLs and uploads them as base64 for OpenRouter. */
+          url: string;
+        };
+        /** @enum {string} */
+        frame_type: 'first_frame' | 'last_frame';
+      }[];
+      /** @description Reference media. Image bytes are sent to OpenRouter as base64 data URLs. Video and audio uploads return 400. */
+      input_references?: {
+        /** @enum {string} */
+        type: 'image_url' | 'video_url';
+        image_url?: {
+          url: string;
+        };
+        video_url?: {
+          url: string;
+        };
+      }[];
+      /** @description Ask the model to generate a soundtrack when it supports one. */
+      generate_audio?: boolean;
+      seed?: number;
+      /** @description Provider routing preferences. */
+      provider?: {
+        only?: string[];
+        ignore?: string[];
+        order?: string[];
+        /** @description Provider-specific options keyed by provider slug. */
+        options?: {
+          [key: string]: unknown;
+        };
+      };
+      user?: string;
+      session_id?: string;
+      /** @description Accepted for compatibility. Not forwarded upstream. */
+      trace?: {
+        [key: string]: unknown;
+      };
+    };
+    /** @description OpenAI video request in JSON (`videos:openai` dialect). Covers the OpenAI Sora fields and the Wokey fields. Unknown keys are rejected. */
+    VideoOpenAIRequest: {
+      /** @description Video model alias ID (`type: video`). */
+      model: string;
+      prompt: string;
+      /** @description Clip length in seconds (Sora). Sent upstream as a string. */
+      seconds?: string | number;
+      /** @description Clip length in seconds (Wokey). */
+      duration_seconds?: number;
+      /** @description Clip length in seconds (Wokey alias of `duration_seconds`). */
+      duration?: number;
+      /** @description Frame size `WIDTHxHEIGHT`. Derived from `video_resolution` or `resolution` and `ratio` when omitted. */
+      size?: string;
+      /** @description Aspect ratio such as `16:9` (Wokey). */
+      ratio?: string;
+      /** @description Resolution label such as `720p` (Wokey). */
+      video_resolution?: string;
+      /** @description Alias of `video_resolution`. */
+      resolution?: string;
+      /** @description Aspect ratio such as `16:9`. Used with `resolution` to derive `size` (OpenAI dialect, Wokey fields). */
+      aspect_ratio?: string;
+      /** @description Whether to generate audio. */
+      generate_audio?: boolean;
+      /** @description Integer seed. */
+      seed?: number;
+      /** @description End-user identifier. */
+      user?: string;
+      /**
+       * @description Wokey generation mode. Derived from the inputs when omitted: first and last frame gives `first_last_frames`, first frame only gives `image_to_video`, references give `multimodal_reference`, and no inputs gives `text_to_video`.
+       * @enum {string}
+       */
+      mode?: 'text_to_video' | 'image_to_video' | 'first_last_frames' | 'multimodal_reference';
+      /** @description First frame (Sora). Only `image_url` is accepted in JSON. */
+      input_reference?: {
+        /** @description HTTP(S) URL or data URL. */
+        image_url: string;
+      };
+    };
+    /** @description OpenAI video request as `multipart/form-data`. Always uses the `videos:openai` dialect. Text fields match `VideoOpenAIRequest`. Multipart values arrive as strings, so numeric fields are sent as strings. Files are uploaded to the upstream provider as bytes. Wokey accepts `image`, `first_frame`, `last_frame`, `video`, and `audio`. The OpenAI-compatible upstream accepts only `input_reference` as the first frame. Other files there return `400`. */
+    VideoOpenAIMultipartRequest: {
+      model: string;
+      prompt: string;
+      seconds?: string;
+      duration_seconds?: string;
+      duration?: string;
+      size?: string;
+      ratio?: string;
+      video_resolution?: string;
+      resolution?: string;
+      /** @description Aspect ratio such as `16:9`. Used with `resolution` to derive `size`. */
+      aspect_ratio?: string;
+      /**
+       * @description Whether to generate audio, sent as the string `true` or `false`.
+       * @enum {string}
+       */
+      generate_audio?: 'true' | 'false';
+      /** @description Integer seed. */
+      seed?: string;
+      /** @description End-user identifier. */
+      user?: string;
+      /** @enum {string} */
+      mode?: 'text_to_video' | 'image_to_video' | 'first_last_frames' | 'multimodal_reference';
+      /**
+       * Format: binary
+       * @description First frame image (Sora field name).
+       */
+      input_reference?: string;
+      /**
+       * Format: binary
+       * @description Reference image (Wokey).
+       */
+      image?: string;
+      /**
+       * Format: binary
+       * @description First frame image (Wokey).
+       */
+      first_frame?: string;
+      /**
+       * Format: binary
+       * @description Last frame image (Wokey).
+       */
+      last_frame?: string;
+      /**
+       * Format: binary
+       * @description Reference video (Wokey).
+       */
+      video?: string;
+      /**
+       * Format: binary
+       * @description Reference audio (Wokey).
+       */
+      audio?: string;
+    };
+    /** @description Video job in the OpenRouter dialect. `polling_url` and every `unsigned_urls` entry are absolute Plexus URLs. `unsigned_urls` is present once the job is completed. */
+    VideoOpenRouterJob: {
+      /** @description Plexus job ID, `video_<uuid>`. */
+      id: string;
+      /**
+       * Format: uri
+       * @description `${publicBaseUrl}/v1/videos/{id}`.
+       */
+      polling_url: string;
+      /**
+       * @description Upstream queued state is shown as `pending`. An expired job is `failed` with `error.code` `expired`.
+       * @enum {string}
+       */
+      status: 'pending' | 'in_progress' | 'completed' | 'failed' | 'cancelled';
+      /** @description Content URLs, one per output: `${publicBaseUrl}/v1/videos/{id}/content?index=N`. */
+      unsigned_urls?: string[];
+      usage?: {
+        /** @description Cost in USD. Provider-reported when available, otherwise the `per_second` estimate. */
+        cost?: number;
+      };
+      error?: {
+        code?: string | null;
+        message: string;
+      } | null;
+      /** @description Upstream content expiry, Unix seconds, when reported. */
+      expires_at?: number | null;
+    };
+    /** @description Video model aliases the calling key can use as `model` in `POST /v1/videos`. */
+    VideoModelList: {
+      /** @constant */
+      object: 'list';
+      data: {
+        /** @description Alias ID to send as `model`. */
+        id: string;
+        /** @constant */
+        object: 'model';
+        /** @constant */
+        type: 'video';
+        /** @description Display name from the alias metadata, when known. */
+        name?: string;
+        /** @description Clip lengths in seconds, when the metadata lists them. */
+        supported_durations?: number[];
+        supported_resolutions?: string[];
+        supported_aspect_ratios?: string[];
+        /** @description Pixel sizes as `WIDTHxHEIGHT`. */
+        supported_sizes?: string[];
+        /** @description Frame positions accepted as image input, such as `first_frame` and `last_frame`. */
+        supported_frame_images?: string[];
+        /** @description Whether the model generates audio by default. `null` when unknown. */
+        generate_audio?: boolean | null;
+        /** @description Whether the model accepts a `seed` for reproducible output. `null` when unknown. */
+        seed?: boolean | null;
+      }[];
+    };
+    /** @description Returned by `DELETE /v1/videos/{id}` after a completed job's content is deleted. Only the job ID is returned. */
+    VideoDeleted: {
+      /** @description Plexus job ID, `video_<uuid>`. */
+      id: string;
+      /** @constant */
+      object: 'video.deleted';
+      /** @constant */
+      deleted: true;
+    };
     /** @description Model alias entry. If the alias has a `metadata` block, includes enriched OpenRouter-style fields. */
     ModelListEntry: {
       /** @description Alias identifier (slug). */
@@ -5918,7 +6503,7 @@ export interface components {
        * @description Alias capability type — what the model produces. Defaults to `text` when the alias has no explicit `type`.
        * @enum {string}
        */
-      type?: 'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image' | 'decisions';
+      type?: 'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image' | 'video' | 'decisions';
       /** @description Display name (e.g. "OpenAI: GPT-4.1 Nano"). */
       name?: string;
       /** @description Compact display label (e.g. "Sonnet 5.5"). Explicitly configured via the alias `metadata.overrides.short_name`, otherwise deterministically derived from `name`. */
@@ -5955,6 +6540,14 @@ export interface components {
           input_cache_write?: string;
         }[];
       } & {
+        [key: string]: unknown;
+      };
+      /** @description Image generation capabilities for image aliases, from the OpenRouter `/images/models` catalog: `supported_parameters` maps each unified request field to an enum, range, or boolean capability descriptor. */
+      image?: {
+        [key: string]: unknown;
+      };
+      /** @description Video generation capabilities for video aliases, from the OpenRouter `/videos/models` catalog: `supported_durations`, `supported_resolutions`, `supported_aspect_ratios`, `supported_sizes`, `supported_frame_images`, `generate_audio`, and `seed`. */
+      video?: {
         [key: string]: unknown;
       };
       /** @description Reasoning effort choices. For aliases that can route to Codex Responses, these are the native choices common to every enabled failover target. Codex choices use the configured OAuth account's catalog when available, or the bundled catalog when live metadata is missing. If neither source has metadata for a Codex target, the alias retains its default reasoning options, if any. An empty values array means no shared choices. The native value `none` is reported as `off`. */
@@ -6018,6 +6611,14 @@ export interface components {
       supported_parameters?: string[];
       /** @description Details of the primary upstream provider. */
       top_provider?: {
+        [key: string]: unknown;
+      };
+      /** @description Image generation capabilities (OpenRouter `/images/models` catalog): `supported_parameters` maps each unified request field to an enum, range, or boolean capability descriptor; `supports_streaming` flags streaming support. */
+      image?: {
+        [key: string]: unknown;
+      };
+      /** @description Video generation capabilities (OpenRouter `/videos/models` catalog): `supported_durations`, `supported_resolutions`, `supported_aspect_ratios`, `supported_sizes`, `supported_frame_images`, `generate_audio`, and `seed`. */
+      video?: {
         [key: string]: unknown;
       };
     } & {
@@ -6253,7 +6854,7 @@ export interface components {
                * @description Model capability type. Text models serve chat/messages/responses inference surfaces.
                * @enum {string}
                */
-              type?: 'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image';
+              type?: 'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image' | 'video';
               /** @description Extra fields merged into the request body for this model. */
               extraBody?: {
                 [key: string]: unknown;
@@ -6500,6 +7101,28 @@ export interface components {
         /** @description Maximum output tokens the provider allows per request. */
         max_completion_tokens?: number;
       };
+      /** @description Image generation capabilities override (e.g. for models absent from the external catalogs): `supported_parameters` maps each unified request field to an enum (`{type: enum, values: [...]}`), range (`{type: range, min, max}`), or boolean (`{type: boolean}`) capability descriptor; an absent key means unsupported. */
+      image?: {
+        supported_parameters?: {
+          [key: string]:
+            | {
+                /** @enum {string} */
+                type: 'enum';
+                values: string[];
+              }
+            | {
+                /** @enum {string} */
+                type: 'range';
+                min: number;
+                max: number;
+              }
+            | {
+                /** @enum {string} */
+                type: 'boolean';
+              };
+        };
+        supports_streaming?: boolean;
+      };
     };
     /** @description Model alias configuration. Maps a client-facing model name to one or more provider targets, organised into ordered target groups. Stored in the database. */
     AliasConfig: {
@@ -6538,10 +7161,10 @@ export interface components {
        *       chat completions, messages, gemini, responses, ollama.
        *     - **embeddings** — Vector embeddings, including Gemini backends via
        *       automatic request/response transformation.
-       *     - **transcriptions** — Audio to text. - **speech** — Text to audio. - **image** — Image generation/editing.
+       *     - **transcriptions** — Audio to text. - **speech** — Text to audio. - **image** — Image generation/editing. - **video** — Async video generation. Served through `/v1/videos`; see the video model setup docs.
        * @enum {string}
        */
-      type?: 'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image';
+      type?: 'text' | 'embeddings' | 'transcriptions' | 'speech' | 'image' | 'video';
       /**
        * @description Controls how selectors interact with API-type matching.
        *     - **selector** — Apply each group's selector across its targets regardless of API type. - **api_match** — Filter targets to those whose provider supports the
@@ -6637,6 +7260,19 @@ export interface components {
             /** @description OpenRouter model slug to pull live pricing from. */
             slug: string;
             discount?: number;
+          }
+        | {
+            /** @enum {string} */
+            source: 'per_second';
+            /** @description USD per second of generated video. */
+            amount: number;
+            rates?: {
+              /** @description Resolution label such as `720p`. */
+              resolution?: string;
+              audio?: boolean;
+              /** @description USD per second for this resolution and audio setting. */
+              amount: number;
+            }[];
           }
         | {
             /** @enum {string} */
@@ -7064,6 +7700,10 @@ export interface components {
        * @description Unique request identifier (UUID).
        */
       requestId?: string;
+      /** @description Client-provided conversation id shared by every request in the session, including its sub-agents. Null when the client sends none. */
+      sessionId?: string | null;
+      /** @description Sub-agent id when the request came from an agent other than the root session; null for the root agent. */
+      agentSessionId?: string | null;
       /**
        * Format: date-time
        * @description Date string in ISO format (YYYY-MM-DD).
@@ -7079,7 +7719,7 @@ export interface components {
       attribution?: string | null;
       /**
        * @description API format received from the client.
-       *     - **chat** — OpenAI Chat Completions (`/v1/chat/completions`). - **messages** — Anthropic Messages (`/v1/messages`). - **responses** — OpenAI Responses API (`/v1/responses`). - **gemini** — Google Gemini (`/v1beta/models/*`). - **embeddings** — OpenAI Embeddings (`/v1/embeddings`). - **transcriptions** — OpenAI Audio Transcriptions (`/v1/audio/transcriptions`). - **speech** — OpenAI Audio Speech (`/v1/audio/speech`). - **images** — OpenAI Images (`/v1/images/*`). - **oauth** — OAuth-authenticated provider session.
+       *     - **chat** — OpenAI Chat Completions (`/v1/chat/completions`). - **messages** — Anthropic Messages (`/v1/messages`). - **responses** — OpenAI Responses API (`/v1/responses`). - **gemini** — Google Gemini (`/v1beta/models/*`). - **embeddings** — OpenAI Embeddings (`/v1/embeddings`). - **transcriptions** — OpenAI Audio Transcriptions (`/v1/audio/transcriptions`). - **speech** — OpenAI Audio Speech (`/v1/audio/speech`). - **images** — OpenAI Images (`/v1/images/*`). - **oauth** — OAuth-authenticated provider session. - **videos:openrouter** — Async video generation, OpenRouter dialect (`/v1/videos`). - **videos:openai** — Async video generation, OpenAI dialect (`/v1/videos`).
        * @enum {string}
        */
       incomingApiType?:
@@ -7091,6 +7731,8 @@ export interface components {
         | 'transcriptions'
         | 'speech'
         | 'images'
+        | 'videos:openrouter'
+        | 'videos:openai'
         | 'oauth';
       /** @description Final provider used for the request (e.g. "openai", "anthropic"). */
       provider?: string | null;
@@ -7146,11 +7788,12 @@ export interface components {
        *       config.
        *     - **per_request** — Flat fee per call; full amount in `costInput`,
        *       others zero.
-       *     - **null** — Cost source not yet resolved; record is still in-flight
+       *     - **per_second** — Per-second video rate; the amount is the rate-card price times the clip length (and per-resolution or per-audio rate when one matches). A provider-reported cost replaces it. - **null** — Cost source not yet resolved; record is still in-flight
        *       or pricing information was unavailable at recording time.
        * @enum {string|null}
        */
-      costSource?: 'default' | 'simple' | 'openrouter' | 'defined' | 'per_request' | null;
+      costSource?:
+        'default' | 'simple' | 'openrouter' | 'defined' | 'per_request' | 'per_second' | null;
       /** @description JSON-encoded pricing details including rate, currency, and any provider-specific pricing overrides used. */
       costMetadata?: string | null;
       /** @description Total request duration in milliseconds (from start to final response received). Null if request was abandoned early. */
@@ -7188,6 +7831,8 @@ export interface components {
       parallelToolCallsEnabled?: boolean | null;
       /** @description Number of tool calls made in the response. */
       toolCallsCount?: number | null;
+      /** @description JSON array of the tool names the model called in the response, in call order (e.g. `["Read","Bash"]`). */
+      toolNames?: string | null;
       /** @description Model's finish reason (e.g. "stop", "length", "tool_calls"). Null if not applicable or on error. */
       finishReason?: string | null;
       /** @description Whether debug logs exist for this request (mirrors presence in `debug_logs` table). */
@@ -7772,6 +8417,8 @@ export interface components {
   };
   parameters: {
     ResponseId: string;
+    /** @description Plexus video job ID, prefixed `video_`. */
+    VideoId: string;
     /** @description Custom quota checker type identifier. */
     CustomCheckerId: string;
   };
@@ -8304,6 +8951,233 @@ export interface operations {
       };
     };
   };
+  getV1ImagesModels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Image model aliases. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImageModelList'];
+        };
+      };
+      401: components['responses']['AuthError'];
+    };
+  };
+  getV1Videos: {
+    parameters: {
+      query?: {
+        limit?: number;
+        /** @description Return jobs older than this job ID. */
+        after?: string;
+        /** @description Return jobs newer than this job ID. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Page of video jobs. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VideoList'];
+        };
+      };
+      400: components['responses']['BadRequestOpenAI'];
+      401: components['responses']['AuthError'];
+    };
+  };
+  postV1Videos: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json':
+          | components['schemas']['VideoOpenRouterRequest']
+          | components['schemas']['VideoOpenAIRequest'];
+        'multipart/form-data': components['schemas']['VideoOpenAIMultipartRequest'];
+      };
+    };
+    responses: {
+      /** @description Job accepted. The body uses the matched dialect. OpenRouter responses carry `polling_url`. OpenAI responses carry the Video object. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json':
+            components['schemas']['VideoOpenRouterJob'] | components['schemas']['VideoOpenAIJob'];
+        };
+      };
+      400: components['responses']['BadRequestOpenAI'];
+      401: components['responses']['AuthError'];
+      429: components['responses']['QuotaExceeded'];
+      502: components['responses']['ProviderError'];
+    };
+  };
+  getV1VideosModels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Video model aliases. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VideoModelList'];
+        };
+      };
+      401: components['responses']['AuthError'];
+    };
+  };
+  getV1VideosById: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Plexus video job ID, prefixed `video_`. */
+        id: components['parameters']['VideoId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Video job in its stored dialect. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json':
+            components['schemas']['VideoOpenRouterJob'] | components['schemas']['VideoOpenAIJob'];
+        };
+      };
+      401: components['responses']['AuthError'];
+      404: components['responses']['NotFoundOpenAI'];
+    };
+  };
+  deleteV1VideosById: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Plexus video job ID, prefixed `video_`. */
+        id: components['parameters']['VideoId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The job after a cancel, or the `video.deleted` object after a content delete. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json':
+            | components['schemas']['VideoOpenRouterJob']
+            | components['schemas']['VideoOpenAIJob']
+            | components['schemas']['VideoDeleted'];
+        };
+      };
+      401: components['responses']['AuthError'];
+      404: components['responses']['NotFoundOpenAI'];
+      /** @description The job cannot be cancelled or deleted in its current state, or the upstream provider does not support cancelling it. Failed, cancelled, and expired jobs have nothing to delete. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OpenAIError'];
+        };
+      };
+      502: components['responses']['ProviderError'];
+    };
+  };
+  getV1VideosByIdContent: {
+    parameters: {
+      query?: {
+        /** @description Zero-based output index. Each `unsigned_urls` (OpenRouter) or `content_url` entry points here with its own index. */
+        index?: number;
+        /** @description Output variant. Only `video` is supported. */
+        variant?: 'video';
+      };
+      header?: {
+        /** @description Byte range forwarded to the upstream file, for example `bytes=0-1023`. */
+        Range?: string;
+      };
+      path: {
+        /** @description Plexus video job ID, prefixed `video_`. */
+        id: components['parameters']['VideoId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Full video file. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'video/mp4': string;
+        };
+      };
+      /** @description Partial video file for a `Range` request. */
+      206: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'video/mp4': string;
+        };
+      };
+      400: components['responses']['BadRequestOpenAI'];
+      401: components['responses']['AuthError'];
+      /** @description The job is not `completed`, `index` is past its last output, or the upstream returned `404` for the content. The error message says which. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OpenAIError'];
+        };
+      };
+      /** @description The content was deleted through Plexus, or the upstream returned `410` because it no longer retains the output. */
+      410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OpenAIError'];
+        };
+      };
+      502: components['responses']['ProviderError'];
+    };
+  };
   getV1Models: {
     parameters: {
       query?: never;
@@ -8320,6 +9194,8 @@ export interface operations {
           ETag?: string;
           /** @description The date when the response hash last changed. */
           'Last-Modified'?: string;
+          /** @description `no-cache` — clients must revalidate with the ETag before reusing a cached response, so a changed model list is never served stale. */
+          'Cache-Control'?: string;
           [name: string]: unknown;
         };
         content: {
@@ -8415,6 +9291,8 @@ export interface operations {
           ETag?: string;
           /** @description The date when the response hash last changed. */
           'Last-Modified'?: string;
+          /** @description `no-cache` — clients must revalidate with the ETag before reusing a cached response, so a changed model list is never served stale. */
+          'Cache-Control'?: string;
           [name: string]: unknown;
         };
         content: {
@@ -9398,6 +10276,104 @@ export interface operations {
       };
       /** @description Authentication required or invalid credentials. */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementConfigVideo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Video config. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /**
+             * @description Seconds between background polls of non-terminal video jobs.
+             * @default 10
+             */
+            pollIntervalSeconds: number;
+            /**
+             * @description Minutes after creation before a non-terminal job is expired.
+             * @default 60
+             */
+            maxJobMinutes: number;
+          };
+        };
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Limited principals are rejected; this endpoint is admin-only. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  patchV0ManagementConfigVideo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @description Seconds between background polls of non-terminal video jobs. */
+          pollIntervalSeconds?: number;
+          /** @description Minutes after creation before a non-terminal job is expired. */
+          maxJobMinutes?: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Updated video config. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            pollIntervalSeconds: number;
+            maxJobMinutes: number;
+          };
+        };
+      };
+      /** @description Invalid request body or validation failed. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Limited principals are rejected; this endpoint is admin-only. */
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -11161,7 +12137,10 @@ export interface operations {
   };
   getV0ManagementMcpserversByserverName: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Reveal header and environment values (CLI `--show-secrets`). */
+        show_secrets?: boolean;
+      };
       header?: never;
       path: {
         /** @description Server name (lowercase alphanumeric, max 64 chars). Must match pattern `^[a-z0-9][a-z0-9-_]{1,62}$`. */
@@ -11178,8 +12157,42 @@ export interface operations {
         };
         content: {
           'application/json': {
-            name?: string;
-          } & components['schemas']['McpServerConfig'];
+            name: string;
+            enabled: boolean;
+            /** @enum {unknown} */
+            mode: 'remote_http' | 'local_http';
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            updated_at: number;
+            /** Format: uri */
+            upstream_url: string;
+            headers: {
+              [key: string]: string;
+            } | null;
+            launcher: string | null;
+            package_name: string | null;
+            package: string | null;
+            args: string[] | null;
+            env: {
+              [key: string]: string;
+            } | null;
+            port: number | null;
+            path: string | null;
+            startup_timeout_ms: number | null;
+            rate_limit_cooldown_ms: number;
+            quota_cooldown_ms: number;
+            auth_scheme: string | null;
+            upstream_oauth: {
+              client?: string;
+              scopes?: string[];
+            } | null;
+            oauth: {
+              client?: string;
+              scopes?: string[];
+            } | null;
+            upstream_oauth_revision: string | null;
+          };
         };
       };
       /** @description MCP server not found. */
@@ -12507,6 +13520,8 @@ export interface operations {
         startDate?: string;
         endDate?: string;
         apiKey?: string;
+        /** @description Only requests that belong to this client session (see `GET /v0/management/sessions`). */
+        sessionId?: string;
         attribution?: string;
         incomingApiType?: string;
         provider?: string;
@@ -12640,6 +13655,67 @@ export interface operations {
       };
       /** @description Record not found. */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementSessions: {
+    parameters: {
+      query?: {
+        limit?: number;
+        offset?: number;
+        /** @description Only sessions whose last request started at or after this time. */
+        startDate?: string;
+        /** @description Only sessions whose last request started at or before this time. */
+        endDate?: string;
+        /** @description Substring match on the API key name (exact match for limited principals). */
+        apiKey?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Session summaries, newest activity first. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            data: {
+              sessionId: string;
+              apiKey: string | null;
+              requests: number;
+              /** @description Distinct sub-agent ids in the session, not counting the root agent. */
+              agents: number;
+              /** @description First request start, epoch milliseconds. */
+              startTime: number;
+              /** @description Latest request end (start + duration), epoch milliseconds. */
+              endTime: number;
+              costTotal: number;
+              /** @description Input + output + cache read + cache write tokens. */
+              tokens: number;
+              toolCalls: number;
+            }[];
+            limit: number;
+            offset: number;
+          };
+        };
+      };
+      /** @description Invalid `startDate` or `endDate`. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Authentication required or invalid credentials. */
+      401: {
         headers: {
           [name: string]: unknown;
         };
@@ -14362,12 +15438,12 @@ export interface operations {
       content: {
         'application/json': {
           /**
-           * @description Provider slug from config (e.g. `openai`, `anthropic`).
+           * @description Optional provider slug from config. When present, the test uses the direct inference path (`direct/<provider>/<model>`). Must be non-empty and must not contain `/`.
            * @example openai
            */
-          provider: string;
+          provider?: string;
           /**
-           * @description Model name to test.
+           * @description Model name for direct tests, or alias slug when `provider` is omitted.
            * @example gpt-4o
            */
           model: string;
@@ -14383,6 +15459,7 @@ export interface operations {
             | 'responses'
             | 'embeddings'
             | 'images'
+            | 'decisions'
             | 'speech'
             | 'oauth';
         };
@@ -14404,12 +15481,23 @@ export interface operations {
             apiType?: string;
             /** @description Response body (truncated if large). */
             response?: string;
+            /** @description Provider selected by routing, when available. */
+            provider?: string;
+            /** @description Model selected by routing, when available. */
+            model?: string;
+            /**
+             * @description `direct` when a provider was supplied or the model uses `direct/` routing syntax, `alias` when a plain model slug was resolved through normal routing.
+             * @enum {string}
+             */
+            mode?: 'direct' | 'alias';
+            /** @description Exact routing target: `direct/<provider>/<model>` or the model slug (which may itself use `direct/` syntax). */
+            target?: string;
             /** @description Error message if success is false. */
             error?: string;
           };
         };
       };
-      /** @description Validation error — missing required fields, unknown `apiType`, or unsupported `transcriptions` apiType. */
+      /** @description Validation error — missing/blank `model`, blank or slash-containing `provider`, non-string/unknown `apiType`, or unsupported `transcriptions` apiType. */
       400: {
         headers: {
           [name: string]: unknown;
