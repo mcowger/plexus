@@ -353,7 +353,6 @@ interface RawBackendProvider {
   oauth_provider?: string;
   oauth_account?: string;
   enabled?: boolean;
-  estimateTokens?: boolean;
   useClaudeMasking?: boolean;
   messages_bearer_auth?: boolean;
   gemini_thinking_enabled?: boolean;
@@ -420,7 +419,6 @@ export const getProviders = async (): Promise<Provider[]> => {
         oauthProvider: val.oauth_provider,
         oauthAccount: val.oauth_account,
         enabled: val.enabled !== false,
-        estimateTokens: val.estimateTokens === true,
         useClaudeMasking: val.useClaudeMasking === true,
         messagesBearerAuth: val.messages_bearer_auth === true,
         geminiThinkingEnabled: val.gemini_thinking_enabled === true,
@@ -512,7 +510,6 @@ export const saveProvider = async (provider: Provider, oldId?: string): Promise<
     api_key: provider.apiKey,
     oauth_provider: oauthProvider ?? clearValue,
     enabled: provider.enabled,
-    estimateTokens: provider.estimateTokens,
     useClaudeMasking: provider.useClaudeMasking,
     messages_bearer_auth: provider.messagesBearerAuth === true,
     geminiThinkingEnabled: provider.geminiThinkingEnabled,

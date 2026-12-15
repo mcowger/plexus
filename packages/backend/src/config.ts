@@ -334,7 +334,6 @@ export const ProviderConfigSchema = z
       .optional(),
     headers: z.record(z.string(), z.string()).optional(),
     extraBody: z.record(z.string(), z.any()).optional(),
-    estimateTokens: z.boolean().optional().default(false),
     useClaudeMasking: z.boolean().optional().default(false),
     /**
      * Messages requests also carry the API key as `Authorization: Bearer`,

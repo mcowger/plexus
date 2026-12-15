@@ -214,12 +214,6 @@ properties:
     additionalProperties: true
     description: >
       Extra fields merged into every request body sent to this provider.
-  estimateTokens:
-    type: boolean
-    default: false
-    description: >
-      When true, token counts are estimated locally rather than relying on
-      the provider's response. Useful for providers that omit usage fields.
   geminiThinkingEnabled:
     type: boolean
     description: >

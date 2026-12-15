@@ -123,8 +123,6 @@ export async function registerCompletionsRoute(
         serviceTierRaw: unifiedResponse.plexus?.serviceTierRaw,
       });
 
-      const shouldEstimateTokens = unifiedResponse.plexus?.config?.estimateTokens || false;
-
       usageRecord.toolsDefined = 0;
       usageRecord.messageCount = 1;
 
@@ -137,7 +135,6 @@ export async function registerCompletionsRoute(
         usageStorage,
         startTime,
         'completions',
-        shouldEstimateTokens,
         body,
         quotaEnforcer,
         (request as any).keyName,

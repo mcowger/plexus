@@ -10,7 +10,6 @@ const makeProvider = (intervalMinutes: number): ProviderConfig => ({
   disable_cooldown: false,
   stall_cooldown: false,
   allow_100_percent_utilization: false,
-  estimateTokens: false,
   useClaudeMasking: false,
   model_autosync: { enabled: true, intervalMinutes },
 });

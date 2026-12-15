@@ -192,7 +192,6 @@ export async function handleResponse(
   usageStorage: UsageStorageService,
   startTime: number,
   apiType: 'chat' | 'messages' | 'gemini' | 'responses' | 'completions',
-  shouldEstimateTokens: boolean = false,
   originalRequest?: any,
   quotaEnforcer?: QuotaEnforcer,
   keyName?: string,
@@ -288,17 +287,7 @@ export async function handleResponse(
   // Normalize the provider API type to our supported internal constants: 'chat', 'messages', 'gemini'
   const providerApiType = getApiBaseType(unifiedResponse.plexus?.apiType || 'chat');
 
-  // Enable ephemeral debug capture if token estimation is needed
   const debugManager = DebugManager.getInstance();
-  const wasDebugEnabled = debugManager.isEnabled();
-
-  if (shouldEstimateTokens) {
-    debugManager.markEphemeral(usageRecord.requestId!);
-    // Temporarily enable debug mode for this request if not already enabled
-    if (!wasDebugEnabled) {
-      debugManager.setEnabled(true);
-    }
-  }
 
   if (!unifiedResponse.stream && unifiedResponse.clientError) {
     const clientError = unifiedResponse.clientError;
@@ -331,7 +320,6 @@ export async function handleResponse(
       },
       keyName
     );
-    if (shouldEstimateTokens && !wasDebugEnabled) debugManager.setEnabled(false);
     const errorReply = reply.code(clientError.statusCode);
     if (isJsonString) {
       errorReply.header('Content-Type', 'application/json; charset=utf-8');
@@ -623,10 +611,8 @@ export async function handleResponse(
       pricing,
       providerDiscount,
       startTime,
-      shouldEstimateTokens,
       providerApiType,
       apiType,
-      originalRequest,
       quotaEnforcer,
       keyName,
       rawDebugLogging,
@@ -911,18 +897,7 @@ export async function handleResponse(
         onDisconnect(isTimeout ? 'pipeline.error.timeout' : 'pipeline.error.' + code);
       }
       cleanupDisconnectWiring(); // also deregisters stallInspector
-      // Restore debug mode on error
-      if (shouldEstimateTokens && !wasDebugEnabled) {
-        debugManager.setEnabled(false);
-      }
     });
-
-    // Restore debug mode on normal end
-    if (shouldEstimateTokens && !wasDebugEnabled) {
-      pipeline.on('end', () => {
-        debugManager.setEnabled(false);
-      });
-    }
     // --- end disconnect wiring ---
 
     usageRecord.responseStatus = 'success';
@@ -1043,7 +1018,6 @@ export async function handleResponse(
         );
       } finally {
         debugManager.flush(usageRecord.requestId!);
-        if (shouldEstimateTokens && !wasDebugEnabled) debugManager.setEnabled(false);
       }
       throw error;
     }
@@ -1051,15 +1025,6 @@ export async function handleResponse(
     // Capture transformed response for debugging
     DebugManager.getInstance().addTransformedResponse(usageRecord.requestId!, responseBody);
     DebugManager.getInstance().flush(usageRecord.requestId!);
-
-    // Restore debug mode after a non-streaming response. Mirrors the restore
-    // in the streaming path's pipeline 'error'/'end' handlers above — without
-    // this, the temporary global enable for token estimation (above) would
-    // never be turned back off for unary responses, leaving debug capture
-    // stuck on for every subsequent request.
-    if (shouldEstimateTokens && !wasDebugEnabled) {
-      debugManager.setEnabled(false);
-    }
 
     // Record the usage.
     const { payload, isJsonString } = prepareUnaryResponsePayload(usageRecord, responseBody);

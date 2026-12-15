@@ -30,7 +30,6 @@ type ProviderRow = {
   stallCooldown: unknown;
   allow100PercentUtilization: unknown;
   discount: number | null;
-  estimateTokens: unknown;
   useClaudeMasking: unknown;
   messagesBearerAuth: unknown;
   geminiThinkingEnabled: unknown;
@@ -237,7 +236,6 @@ export class ProviderRepository {
       stallCooldown: fromBool(config.stall_cooldown === true),
       allow100PercentUtilization: fromBool(config.allow_100_percent_utilization === true),
       discount: config.discount ?? null,
-      estimateTokens: fromBool(config.estimateTokens === true),
       useClaudeMasking: fromBool(config.useClaudeMasking === true),
       messagesBearerAuth: fromBool(config.messages_bearer_auth === true),
       geminiThinkingEnabled: fromBool(config.geminiThinkingEnabled === true),
@@ -592,7 +590,6 @@ export class ProviderRepository {
       stall_cooldown: toBool(row.stallCooldown),
       allow_100_percent_utilization: toBool(row.allow100PercentUtilization),
       ...(row.discount !== null ? { discount: row.discount } : {}),
-      estimateTokens: toBool(row.estimateTokens),
       useClaudeMasking: toBool(row.useClaudeMasking),
       messages_bearer_auth: toBool(row.messagesBearerAuth),
       gemini_thinking_enabled: toBool(row.geminiThinkingEnabled),

@@ -148,7 +148,6 @@ export function attachAttemptMetadata(
     pricingModel: resolved.pricingModel,
     pricingFallback: resolved.pricingFallback,
     providerDiscount: finalRoute.config.discount,
-    config: { estimateTokens: finalRoute.config.estimateTokens },
   } as any;
 }
 

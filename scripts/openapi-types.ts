@@ -6897,11 +6897,6 @@ export interface components {
       extraBody?: {
         [key: string]: unknown;
       };
-      /**
-       * @description When true, token counts are estimated locally rather than relying on the provider's response. Useful for providers that omit usage fields.
-       * @default false
-       */
-      estimateTokens: boolean;
       /** @description When true, enables Gemini-native thinking (extended reasoning) for this provider. Only applicable to Gemini-compatible providers. */
       geminiThinkingEnabled?: boolean;
       /**
@@ -7768,7 +7763,7 @@ export interface components {
       tokensCached?: number | null;
       /** @description Number of new tokens written to cache. Null if caching was not enabled or not applicable to the request. */
       tokensCacheWrite?: number | null;
-      /** @description Flag indicating token count source. 0 = actual usage from provider; 1 = estimated from character counts when provider did not report. */
+      /** @description Historical flag. Older records may contain 1 for locally estimated counts. New records use only provider-reported usage. */
       tokensEstimated?: number | null;
       /** @description Cost in dollars for input tokens. */
       costInput?: number | null;

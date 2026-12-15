@@ -1130,23 +1130,6 @@ export function ProviderAdvancedEditor({
               <div className="flex min-w-0 flex-col gap-0.5">
                 <label className="flex cursor-pointer items-start gap-2 py-1">
                   <Switch
-                    checked={editingProvider.estimateTokens || false}
-                    onChange={(checked) =>
-                      setEditingProvider({ ...editingProvider, estimateTokens: checked })
-                    }
-                  />
-                  <div>
-                    <div className="font-body text-text text-[12px]">Estimate Tokens</div>
-                    <div
-                      className="font-body text-text-muted text-[11px]"
-                      style={{ lineHeight: 1.35 }}
-                    >
-                      Only when provider doesn't return usage data. Use sparingly.
-                    </div>
-                  </div>
-                </label>
-                <label className="flex cursor-pointer items-start gap-2 py-1">
-                  <Switch
                     checked={editingProvider.disableCooldown || false}
                     onChange={(checked) =>
                       setEditingProvider({ ...editingProvider, disableCooldown: checked })

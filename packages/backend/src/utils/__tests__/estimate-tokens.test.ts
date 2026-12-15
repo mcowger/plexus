@@ -4,7 +4,7 @@ import {
   estimateContextTokens,
   estimateInputTokens,
   estimateTokens,
-  estimateTokensFromReconstructed,
+  estimateTokensHeuristic,
 } from '../estimate-tokens';
 
 describe('estimateTokens', () => {
@@ -52,6 +52,32 @@ describe('estimateTokens', () => {
     // Both should produce estimates
     expect(repetitiveEstimate).toBeGreaterThan(0);
     expect(variedEstimate).toBeGreaterThan(0);
+  });
+
+  // Regression: a varied prefix longer than the 512-char entropy sample must
+  // not hide a trailing long run. A single huge run becomes one tokenizer
+  // piece, and js-tiktoken's BPE merge loop is quadratic in piece length.
+  // Scaled down: the run is still far below MAX_TOKENIZE_CHARS.
+  test('routes long whitespace run after varied prefix to heuristic', () => {
+    const prefix = 'The quick brown fox jumps over the lazy dog. '.repeat(20);
+    const text = `${prefix}${' '.repeat(6000)}`;
+
+    expect(estimateTokens(text)).toBe(estimateTokensHeuristic(text));
+  });
+
+  test('routes long non-whitespace run after varied prefix to heuristic', () => {
+    const prefix = 'The quick brown fox jumps over the lazy dog. '.repeat(20);
+
+    // Mixed scripts and alternating whitespace can each form a single piece.
+    for (const run of [
+      'x'.repeat(6000),
+      'aé'.repeat(3000),
+      'ab'.repeat(3000),
+      ' \t'.repeat(3000),
+    ]) {
+      const text = `${prefix}${run}`;
+      expect(estimateTokens(text)).toBe(estimateTokensHeuristic(text));
+    }
   });
 });
 
@@ -116,98 +142,6 @@ describe('estimateInputTokens', () => {
   test('should return 0 for malformed input', () => {
     const estimate = estimateInputTokens({}, 'chat');
     expect(estimate).toBe(0);
-  });
-});
-
-describe('estimateTokensFromReconstructed', () => {
-  test('should extract tokens from chat completions response', () => {
-    const reconstructed = {
-      choices: [
-        {
-          delta: {
-            content: 'This is a test response with some content.',
-            reasoning_content: 'Thinking through the problem step by step.',
-          },
-        },
-      ],
-    };
-
-    const { output, reasoning } = estimateTokensFromReconstructed(reconstructed, 'chat');
-    expect(output).toBeGreaterThan(5);
-    expect(reasoning).toBeGreaterThan(5);
-  });
-
-  test('should extract tokens from Anthropic messages response', () => {
-    const reconstructed = {
-      content: [
-        { type: 'text', text: 'This is a response.' },
-        { type: 'thinking', thinking: 'Let me think about this.' },
-      ],
-    };
-
-    const { output, reasoning } = estimateTokensFromReconstructed(reconstructed, 'messages');
-    expect(output).toBeGreaterThan(2);
-    expect(reasoning).toBeGreaterThan(3);
-  });
-
-  test('should extract tokens from Gemini response', () => {
-    const reconstructed = {
-      candidates: [
-        {
-          content: {
-            parts: [
-              { text: 'Regular response text.', thought: false },
-              { text: 'Thought process here.', thought: true },
-            ],
-          },
-        },
-      ],
-    };
-
-    const { output, reasoning } = estimateTokensFromReconstructed(reconstructed, 'gemini');
-    expect(output).toBeGreaterThan(2);
-    expect(reasoning).toBeGreaterThan(2);
-  });
-
-  test('should handle tool calls in chat completions', () => {
-    const reconstructed = {
-      choices: [
-        {
-          delta: {
-            tool_calls: [
-              {
-                function: {
-                  name: 'get_weather',
-                  arguments: '{"location": "San Francisco"}',
-                },
-              },
-            ],
-          },
-        },
-      ],
-    };
-
-    const { output } = estimateTokensFromReconstructed(reconstructed, 'chat');
-    expect(output).toBeGreaterThan(0);
-  });
-
-  test('should return 0 for null/undefined reconstructed response', () => {
-    const { output, reasoning } = estimateTokensFromReconstructed(null, 'chat');
-    expect(output).toBe(0);
-    expect(reasoning).toBe(0);
-  });
-
-  test('should handle empty responses', () => {
-    const { output, reasoning } = estimateTokensFromReconstructed({}, 'chat');
-    expect(output).toBe(0);
-    expect(reasoning).toBe(0);
-  });
-
-  test('should handle unknown API type gracefully', () => {
-    const reconstructed = { some: 'data' };
-    const { output, reasoning } = estimateTokensFromReconstructed(reconstructed, 'unknown');
-    expect(output).toBe(0);
-    expect(reasoning).toBe(0);
   });
 });
 

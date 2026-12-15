@@ -43,10 +43,7 @@ describe('UsageInspector Metadata Robustness', () => {
       mockPricing,
       undefined,
       Date.now(),
-      false,
-      apiType,
-      undefined,
-      undefined
+      apiType
     );
 
     const dm = DebugManager.getInstance();
@@ -77,7 +74,6 @@ describe('UsageInspector Metadata Robustness', () => {
       mockPricing,
       undefined,
       Date.now(),
-      false,
       'responses',
       'responses'
     );
@@ -135,7 +131,6 @@ describe('UsageInspector Metadata Robustness', () => {
         mockPricing,
         undefined,
         Date.now(),
-        false,
         'responses',
         'responses'
       );
@@ -301,10 +296,8 @@ describe('UsageInspector Metadata Robustness', () => {
       mockPricing,
       undefined,
       Date.now(),
-      false,
       'gemini', // providerApiType
-      'messages', // incomingApiType
-      undefined // originalRequest
+      'messages' // incomingApiType
     );
 
     const dm = DebugManager.getInstance();
@@ -609,10 +602,8 @@ describe('UsageInspector Metadata Robustness', () => {
         mockPricing,
         undefined,
         Date.now(),
-        false,
         options.providerApiType,
-        options.incomingApiType,
-        undefined
+        options.incomingApiType
       );
 
       const dm = DebugManager.getInstance();
@@ -779,10 +770,8 @@ describe('UsageInspector Metadata Robustness', () => {
           options.pricing ?? mockPricing,
           undefined,
           Date.now(),
-          false,
           options.providerApiType,
-          options.incomingApiType,
-          undefined
+          options.incomingApiType
         );
 
         const dm = DebugManager.getInstance();
@@ -945,14 +934,11 @@ describe('UsageInspector Metadata Robustness', () => {
     });
   });
 
-  describe('estimation must not overwrite extracted usage (estimateTokens: true)', () => {
-    // When `estimateTokens: true` is configured for a provider, estimation is
-    // a FALLBACK for responses that carried no usage at all — it must never
-    // replace real usage extracted from the raw reconstruction or the
-    // transformed-snapshot fallback. (For a 'responses' provider the
-    // estimator has no dialect support and returns zeros, so the overwrite
-    // corrupted costs/quota to zero output tokens.)
-    const runEstimatingInspectorWithSnapshots = async (
+  describe('usage comes only from the raw reconstruction or transformed snapshot', () => {
+    // Only provider-reported usage is recorded: the raw reconstruction is
+    // authoritative, and the transformed snapshot is a fallback when the raw
+    // reconstruction has no usage block. Nothing is ever estimated.
+    const runInspectorWithSnapshots = async (
       requestId: string,
       options: {
         providerApiType: string;
@@ -969,10 +955,8 @@ describe('UsageInspector Metadata Robustness', () => {
         options.pricing ?? mockPricing,
         undefined,
         Date.now(),
-        true, // shouldEstimateTokens
         options.providerApiType,
-        options.incomingApiType,
-        undefined
+        options.incomingApiType
       );
 
       const dm = DebugManager.getInstance();
@@ -998,8 +982,8 @@ describe('UsageInspector Metadata Robustness', () => {
       return capturedRecord;
     };
 
-    it('transformed-snapshot usage survives estimation (raw usage-less responses reconstruction)', async () => {
-      const record = await runEstimatingInspectorWithSnapshots('estimate-transformed-survives', {
+    it('transformed-snapshot usage is used when the raw responses reconstruction has none', async () => {
+      const record = await runInspectorWithSnapshots('snapshot-transformed-usage', {
         providerApiType: 'responses',
         incomingApiType: 'chat',
         rawSnapshot: {
@@ -1027,20 +1011,19 @@ describe('UsageInspector Metadata Robustness', () => {
         pricing: { source: 'simple', input: 1000, output: 2000 },
       });
 
-      // The transformed-snapshot counts survive (the 'responses' estimator
-      // would have zeroed them)...
+      // The transformed-snapshot counts are recorded as-is...
       expect(record?.tokensInput).toBe(21);
       expect(record?.tokensOutput).toBe(7);
       // ...they are not flagged as estimated...
-      expect(record?.tokensEstimated).not.toBe(1);
+      expect(record?.tokensEstimated).toBeUndefined();
       // ...and costs are computed from them:
       // 21/1M * $1000 + 7/1M * $2000 = $0.035.
       expect(record?.costSource).toBe('simple');
       expect(record?.costTotal).toBe(0.035);
     });
 
-    it('raw-reconstruction usage survives estimation (chat provider that DID report usage)', async () => {
-      const record = await runEstimatingInspectorWithSnapshots('estimate-raw-survives', {
+    it('raw-reconstruction usage is recorded as reported', async () => {
+      const record = await runInspectorWithSnapshots('snapshot-raw-usage', {
         providerApiType: 'chat',
         incomingApiType: 'chat',
         rawSnapshot: {
@@ -1056,13 +1039,11 @@ describe('UsageInspector Metadata Robustness', () => {
 
       expect(record?.tokensInput).toBe(100);
       expect(record?.tokensOutput).toBe(50);
-      expect(record?.tokensEstimated).not.toBe(1);
+      expect(record?.tokensEstimated).toBeUndefined();
     });
 
-    it('estimation still runs when NO usage was extracted from either source (fallback preserved)', async () => {
-      // Streamed-reconstruction shape (delta-based) — the shape the chat
-      // estimator reads content from.
-      const record = await runEstimatingInspectorWithSnapshots('estimate-still-runs', {
+    it('does not fabricate usage when neither source reported any', async () => {
+      const record = await runInspectorWithSnapshots('snapshot-no-usage', {
         providerApiType: 'chat',
         incomingApiType: 'chat',
         rawSnapshot: {
@@ -1074,7 +1055,7 @@ describe('UsageInspector Metadata Robustness', () => {
               index: 0,
               delta: {
                 role: 'assistant',
-                content: 'A reasonably long answer with enough words to estimate.',
+                content: 'A reasonably long answer with no usage block anywhere.',
               },
               finish_reason: 'stop',
             },
@@ -1083,8 +1064,8 @@ describe('UsageInspector Metadata Robustness', () => {
         },
       });
 
-      expect(record?.tokensEstimated).toBe(1);
-      expect(record?.tokensOutput).toBeGreaterThan(0);
+      expect(record?.tokensEstimated).toBeUndefined();
+      expect(record?.tokensOutput).toBe(0);
     });
   });
 });

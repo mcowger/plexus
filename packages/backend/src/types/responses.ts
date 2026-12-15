@@ -330,7 +330,6 @@ export interface UnifiedResponsesResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
-    config?: any;
   };
 
   // Internal

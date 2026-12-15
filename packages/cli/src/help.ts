@@ -45,7 +45,7 @@ const PROVIDER_BODY = `Body fields (ProviderConfig):
   raw_passthrough               {enabled, base_url, auth: "bearer"|"x-api-key"|"x-goog-api-key"}
   adapter, auto_compat, compaction, cache_key_injection, pi_ai_provider, pi_ai_quirks
   display_name, enabled, disable_cooldown, discount, timeoutMs, maxConcurrency,
-  messages_bearer_auth, useClaudeMasking, estimateTokens, responses_extensions,
+  messages_bearer_auth, useClaudeMasking, responses_extensions,
   stallTtfbMs, stallTtfbBytes, stallMinBps, stallWindowMs, stallGracePeriodMs`;
 
 const ALIAS_BODY = `Body fields (ModelConfig):

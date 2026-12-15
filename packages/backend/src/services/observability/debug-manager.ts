@@ -38,7 +38,6 @@ export class DebugManager {
   private enabledAliases: Set<string> = new Set();
   private enabledProviders: Set<string> = new Set();
   private pendingLogs: Map<string, DebugLogRecord> = new Map();
-  private ephemeralRequests: Set<string> = new Set();
 
   private constructor() {}
 
@@ -293,7 +292,7 @@ export class DebugManager {
   }
 
   addReconstructedRawResponse(requestId: string, payload: any) {
-    // ALWAYS save to memory for usage extraction/estimation, regardless of debug mode
+    // ALWAYS save to memory for usage extraction, regardless of debug mode
     // The enabled flag only controls DB persistence via flush()
     const log = this.ensureLog(requestId);
     log.rawResponseSnapshot = payload;
@@ -308,7 +307,7 @@ export class DebugManager {
   }
 
   addTransformedResponseSnapshot(requestId: string, payload: any) {
-    // ALWAYS save to memory for usage extraction/estimation
+    // ALWAYS save to memory for usage extraction
     const log = this.ensureLog(requestId);
     log.transformedResponseSnapshot = payload;
   }
@@ -324,8 +323,7 @@ export class DebugManager {
   /**
    * True when any debug dimension (global, key, alias, or provider) matches
    * this request, or when the request was flagged for forced persistence
-   * (capture-on-error mode). Ephemeral traces captured for token estimation
-   * are only kept when this returns true.
+   * (capture-on-error mode).
    */
   private shouldPersistLog(log: DebugLogRecord): boolean {
     return (
@@ -341,16 +339,6 @@ export class DebugManager {
     const log = this.pendingLogs.get(requestId);
     if (!log) return;
 
-    // Skip flushing ephemeral requests, unless a debug dimension also wants
-    // the trace — ephemeral capture exists for token estimation, but an
-    // enabled dimension (or a forced persist) takes precedence.
-    if (this.ephemeralRequests.has(requestId) && !this.shouldPersistLog(log)) {
-      logger.debug(`Skipping flush for ephemeral request ${requestId}`);
-      this.pendingLogs.delete(requestId);
-      this.ephemeralRequests.delete(requestId);
-      return;
-    }
-
     // Persist when any debug dimension matches this request, or when the
     // request was flagged for forced persistence (capture-on-error mode).
     if (!this.shouldPersistLog(log)) {
@@ -358,7 +346,6 @@ export class DebugManager {
         `Skipping flush for ${requestId} - debug mode not enabled for key '${log.apiKey ?? '(none)'}', alias '${log.modelAlias ?? '(none)'}', provider '${log.provider ?? '(none)'}'`
       );
       this.pendingLogs.delete(requestId);
-      this.ephemeralRequests.delete(requestId);
       return;
     }
 
@@ -369,7 +356,6 @@ export class DebugManager {
       this.storage.saveDebugLog(log);
     }
     this.pendingLogs.delete(requestId);
-    this.ephemeralRequests.delete(requestId);
   }
 
   /**
@@ -385,52 +371,15 @@ export class DebugManager {
   }
 
   /**
-   * Mark a request as ephemeral (debug data won't be persisted unless a
-   * debug dimension matches it — see shouldPersistLog)
-   */
-  markEphemeral(requestId: string): void {
-    this.ephemeralRequests.add(requestId);
-    logger.debug(`Marked ${requestId} as ephemeral`);
-  }
-
-  /**
-   * Check if a request is ephemeral
-   */
-  isEphemeral(requestId: string): boolean {
-    return this.ephemeralRequests.has(requestId);
-  }
-
-  /**
-   * Get reconstructed raw response for token estimation
+   * Get reconstructed raw response for usage extraction
    */
   getReconstructedRawResponse(requestId: string): any | null {
     const log = this.pendingLogs.get(requestId);
     return log?.rawResponseSnapshot || null;
   }
 
-  /**
-   * Discard ephemeral debug data without saving to database.
-   *
-   * The trace is kept (and persisted on the next flush) when a debug
-   * dimension matches the request — an enabled dimension takes precedence
-   * over the ephemeral marker.
-   */
-  discardEphemeral(requestId: string): void {
-    if (this.ephemeralRequests.has(requestId)) {
-      const log = this.pendingLogs.get(requestId);
-      if (log && this.shouldPersistLog(log)) {
-        logger.debug(`Keeping ephemeral data for ${requestId} - debug mode wants it persisted`);
-        return;
-      }
-      this.pendingLogs.delete(requestId);
-      this.ephemeralRequests.delete(requestId);
-      logger.debug(`Discarded ephemeral data for ${requestId}`);
-    }
-  }
-
   resetForTesting(): void {
     this.pendingLogs.clear();
-    this.ephemeralRequests.clear();
     this.enabledKeys.clear();
     this.enabledAliases.clear();
     this.enabledProviders.clear();

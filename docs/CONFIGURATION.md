@@ -1461,19 +1461,6 @@ A provider-reported cost replaces the computed estimate.
 
 ---
 
-## Token Estimation
-
-Some providers (especially free-tier models) don't return usage data. Enable token estimation to automatically calculate token counts using a character-based heuristic.
-
-**Enable via:**
-
-- Provider setting: `estimateTokens: true`
-- Admin UI: **Advanced → Estimate Tokens**
-
-Estimated counts are flagged with `tokensEstimated = 1` in usage records. Typical accuracy is within ±15% of actual values.
-
----
-
 ## Encryption at Rest
 
 Plexus can encrypt sensitive data using AES-256-GCM.
