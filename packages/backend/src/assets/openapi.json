@@ -9361,7 +9361,7 @@
           "Management — Metrics"
         ],
         "summary": "Prometheus-format scrape endpoint (admin only)",
-        "description": "Returns Prometheus metrics in text exposition format 0.0.4.\n\n## Caching\n\nResults are cached for `PLEXUS_METRICS_CACHE_TTL_MS` milliseconds\n(default 15 seconds). The `X-Metrics-Cache` response header indicates:\n- `HIT` — Response served from cache\n- `MISS` — Fresh scrape performed\n\n## Metric families (~40 total)\n\n### Cumulative counters\n- `plexus_requests_total` — Total inference requests by API type\n- `plexus_tokens_total` — Total tokens processed (input/output/cached)\n- `plexus_cost_total` — Total spend in dollars\n\n### Today's metrics\n- `plexus_requests_today` — Requests in current local day\n- `plexus_tokens_today` — Tokens in current local day\n- `plexus_cost_today` — Cost in current local day\n\n### Per-provider metrics\n- `plexus_provider_requests` — Requests per provider\n- `plexus_provider_tokens` — Tokens per provider\n- `plexus_provider_cost` — Cost per provider\n\n### Per-model metrics\n- `plexus_model_requests` — Requests per model alias\n- `plexus_model_tokens` — Tokens per model alias\n\n### Performance metrics\n- `plexus_ttft_seconds` — Time to first token (histogram)\n- `plexus_tp_seconds` — Tokens per second (histogram)\n\n### Cooldown metrics\n- `plexus_cooldown_active` — Currently in cooldown (gauge)\n- `plexus_cooldown_seconds_remaining` — Seconds until cooldown expires\n\n### In-flight metrics\n- `plexus_in_flight` — Current requests being processed (gauge)\n\n## Example scrape\n\n```\n# HELP plexus_requests_total Total requests\n# TYPE plexus_requests_total counter\nplexus_requests_total{api_type=\"chat\"} 1234\nplexus_requests_total{api_type=\"messages\"} 567\n\n# HELP plexus_cost_total Total cost in USD\n# TYPE plexus_cost_total counter\nplexus_cost_total 42.50\n```\n\nSee `GRAFANA.md` at the repo root for PromQL examples.\n\n**Admin only** — limited principals receive 403.\n",
+        "description": "Returns Prometheus metrics in text exposition format 0.0.4.\n\n## Caching\n\nResults except runtime diagnostics are cached for `PLEXUS_METRICS_CACHE_TTL_MS` milliseconds\n(default 15 seconds). The `X-Metrics-Cache` response header indicates:\n- `HIT` — Response served from cache\n- `MISS` — Fresh scrape performed\n\n## Metric families (~40 total)\n\n### Runtime diagnostics\n- `plexus_event_loop_delay_ms{stat}` — p50, p95, p99 and max sampled at 10 ms resolution\n- `plexus_stage_max_duration_ms{stage}` — longest operation per stage\n- `plexus_stage_operations_total{stage}` — operations including failures\n- `plexus_stage_duration_seconds_total{stage}` — elapsed time, including waits for async stages\n- `plexus_stage_bytes_total{stage}` — bytes where available, counted independently per stage\n\nGauges cover the last completed minute, or the current partial minute during startup.\nCounters start at process launch. Compare `probe_wait` (including upstream reads) with\n`probe_parse` (local work only). `error_read`, `request_transform` and database inserts\ncan also include waits. Stages overlap, so don't sum their durations as CPU time.\n\n### Cumulative counters\n- `plexus_requests_total` — Total inference requests by API type\n- `plexus_tokens_total` — Total tokens processed (input/output/cached)\n- `plexus_cost_total` — Total spend in dollars\n\n### Today's metrics\n- `plexus_requests_today` — Requests in current local day\n- `plexus_tokens_today` — Tokens in current local day\n- `plexus_cost_today` — Cost in current local day\n\n### Per-provider metrics\n- `plexus_provider_requests` — Requests per provider\n- `plexus_provider_tokens` — Tokens per provider\n- `plexus_provider_cost` — Cost per provider\n\n### Per-model metrics\n- `plexus_model_requests` — Requests per model alias\n- `plexus_model_tokens` — Tokens per model alias\n\n### Performance metrics\n- `plexus_ttft_seconds` — Time to first token (histogram)\n- `plexus_tp_seconds` — Tokens per second (histogram)\n\n### Cooldown metrics\n- `plexus_cooldown_active` — Currently in cooldown (gauge)\n- `plexus_cooldown_seconds_remaining` — Seconds until cooldown expires\n\n### In-flight metrics\n- `plexus_in_flight` — Current requests being processed (gauge)\n\n## Example scrape\n\n```\n# HELP plexus_requests_total Total requests\n# TYPE plexus_requests_total counter\nplexus_requests_total{api_type=\"chat\"} 1234\nplexus_requests_total{api_type=\"messages\"} 567\n\n# HELP plexus_cost_total Total cost in USD\n# TYPE plexus_cost_total counter\nplexus_cost_total 42.50\n```\n\nSee `GRAFANA.md` at the repo root for PromQL examples.\n\n**Admin only** — limited principals receive 403.\n",
         "security": [
           {
             "AdminKey": []
@@ -9407,6 +9407,108 @@
           }
         },
         "operationId": "getV0ManagementMetrics"
+      }
+    },
+    "/v0/management/metrics/runtime": {
+      "get": {
+        "tags": [
+          "Management — Metrics"
+        ],
+        "operationId": "getV0ManagementMetricsRuntime",
+        "summary": "Gateway runtime history (admin only)",
+        "description": "The live partial minute followed by up to 60 completed minutes, newest first. History resets on restart. Stage values cover each interval, not process totals.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event loop delay and stage measurements in milliseconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "startedAt",
+                      "delayMs",
+                      "stages"
+                    ],
+                    "properties": {
+                      "startedAt": {
+                        "type": "integer",
+                        "description": "Unix timestamp in milliseconds"
+                      },
+                      "delayMs": {
+                        "type": "object",
+                        "required": [
+                          "p50",
+                          "p95",
+                          "p99",
+                          "max"
+                        ],
+                        "properties": {
+                          "p50": {
+                            "type": "number"
+                          },
+                          "p95": {
+                            "type": "number"
+                          },
+                          "p99": {
+                            "type": "number"
+                          },
+                          "max": {
+                            "type": "number"
+                          }
+                        }
+                      },
+                      "stages": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "stage",
+                            "count",
+                            "ms",
+                            "maxMs",
+                            "bytes"
+                          ],
+                          "properties": {
+                            "stage": {
+                              "type": "string"
+                            },
+                            "count": {
+                              "type": "integer"
+                            },
+                            "ms": {
+                              "type": "number",
+                              "description": "Total elapsed time"
+                            },
+                            "maxMs": {
+                              "type": "number"
+                            },
+                            "bytes": {
+                              "type": "integer",
+                              "description": "Zero when unavailable"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Admin access required."
+          }
+        }
       }
     },
     "/v0/management/logging/level": {

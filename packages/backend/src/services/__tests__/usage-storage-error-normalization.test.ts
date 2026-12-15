@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, test } from 'bun:test';
 
 import { eq } from 'drizzle-orm';
 
+import { registerSpy } from '../../../test/test-utils';
 import { closeDatabase, getDatabase, getSchema, initializeDatabase } from '../../db/client';
 import { runMigrations } from '../../db/migrate';
+import * as runtimeMetrics from '../observability/runtime-metrics';
 import { UsageStorageService } from '../observability/usage-storage';
 
 describe('UsageStorageService.saveError', () => {
@@ -20,6 +22,24 @@ describe('UsageStorageService.saveError', () => {
 
   afterEach(async () => {
     await closeDatabase();
+  });
+
+  it('records error_serialize and skips error_insert when details cannot be serialized', async () => {
+    const recordStage = registerSpy(runtimeMetrics, 'recordStage');
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+
+    const storage = new UsageStorageService();
+    await storage.saveError(
+      'req-error-serialize-failure',
+      new Error('boom'),
+      { providerResponse: circular },
+      'test-key'
+    );
+
+    const stages = recordStage.mock.calls.map((call: unknown[]) => call[0]);
+    expect(stages).toContain('error_serialize');
+    expect(stages).not.toContain('error_insert');
   });
 
   it('stringifies object providerResponse values before persisting details', async () => {

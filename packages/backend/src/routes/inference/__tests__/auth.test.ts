@@ -69,6 +69,22 @@ describe('Auth Middleware', () => {
     await fastify.ready();
   });
 
+  it('authenticates before JSON parsing and retains Fastify parser errors', async () => {
+    const request = {
+      method: 'POST',
+      url: '/v1/chat/completions',
+      payload: '{',
+      headers: { 'content-type': 'application/json' },
+    } as const;
+    expect((await fastify.inject(request)).statusCode).toBe(401);
+    const response = await fastify.inject({
+      ...request,
+      headers: { ...request.headers, authorization: 'Bearer sk-valid-key' },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().code).toBe('FST_ERR_CTP_INVALID_JSON_BODY');
+  });
+
   it('should allow request with valid Bearer token', async () => {
     const response = await fastify.inject({
       method: 'POST',

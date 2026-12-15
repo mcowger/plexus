@@ -15,6 +15,7 @@ import {
 } from './bytes-per-token-calibrator';
 import { DebugLogRecord, DebugManager } from './debug-manager';
 import { getCurrentKeyName } from './request-context';
+import { recordStage } from './runtime-metrics';
 
 export interface InFlightCalibrationMeta {
   provider?: string | null;
@@ -545,29 +546,68 @@ export class UsageStorageService extends EventEmitter {
   }
 
   async saveDebugLog(record: DebugLogRecord) {
+    let rawRequest: string | null = null;
+    let transformedRequest: string | null = null;
+    let rawResponse: string | null = null;
+    let transformedResponse: string | null = null;
+    let rawResponseSnapshot: string | null = null;
+    let transformedResponseSnapshot: string | null = null;
+    let requestHeaders: string | null = null;
+    let responseHeaders: string | null = null;
+    let serializedBytes = 0;
+
     try {
-      const serialize = (data: any): string | null => {
+      const serialize = (data: unknown): string | null => {
         if (!data) return null;
         if (typeof data === 'string') return data;
         return JSON.stringify(data);
       };
 
-      await this.ensureDb()
-        .insert(this.schema.debugLogs)
-        .values({
-          requestId: record.requestId,
-          apiKey: record.apiKey ?? null,
-          rawRequest: serialize(record.rawRequest),
-          transformedRequest: serialize(record.transformedRequest),
-          rawResponse: serialize(record.rawResponse),
-          transformedResponse: serialize(record.transformedResponse),
-          rawResponseSnapshot: serialize(record.rawResponseSnapshot),
-          transformedResponseSnapshot: serialize(record.transformedResponseSnapshot),
-          requestHeaders: serialize(record.requestHeaders),
-          responseHeaders: serialize(record.responseHeaders),
-          responseStatus: record.responseStatus ?? null,
-          createdAt: record.createdAt || Date.now(),
-        });
+      const serializeStartedAt = performance.now();
+      try {
+        rawRequest = serialize(record.rawRequest);
+        transformedRequest = serialize(record.transformedRequest);
+        rawResponse = serialize(record.rawResponse);
+        transformedResponse = serialize(record.transformedResponse);
+        rawResponseSnapshot = serialize(record.rawResponseSnapshot);
+        transformedResponseSnapshot = serialize(record.transformedResponseSnapshot);
+        requestHeaders = serialize(record.requestHeaders);
+        responseHeaders = serialize(record.responseHeaders);
+      } finally {
+        const elapsedMs = performance.now() - serializeStartedAt;
+        serializedBytes =
+          Buffer.byteLength(rawRequest ?? '') +
+          Buffer.byteLength(transformedRequest ?? '') +
+          Buffer.byteLength(rawResponse ?? '') +
+          Buffer.byteLength(transformedResponse ?? '') +
+          Buffer.byteLength(rawResponseSnapshot ?? '') +
+          Buffer.byteLength(transformedResponseSnapshot ?? '') +
+          Buffer.byteLength(requestHeaders ?? '') +
+          Buffer.byteLength(responseHeaders ?? '');
+        recordStage('debug_serialize', elapsedMs, serializedBytes);
+      }
+
+      const insertStartedAt = performance.now();
+      try {
+        await this.ensureDb()
+          .insert(this.schema.debugLogs)
+          .values({
+            requestId: record.requestId,
+            apiKey: record.apiKey ?? null,
+            rawRequest,
+            transformedRequest,
+            rawResponse,
+            transformedResponse,
+            rawResponseSnapshot,
+            transformedResponseSnapshot,
+            requestHeaders,
+            responseHeaders,
+            responseStatus: record.responseStatus ?? null,
+            createdAt: record.createdAt || Date.now(),
+          });
+      } finally {
+        recordStage('debug_insert', performance.now() - insertStartedAt, serializedBytes);
+      }
 
       logger.debug(`Debug log saved for request ${record.requestId}`);
     } catch (error) {
@@ -629,17 +669,38 @@ export class UsageStorageService extends EventEmitter {
         }
       }
 
-      await this.ensureDb()
-        .insert(this.schema.inferenceErrors)
-        .values({
+      let errorMessage = '';
+      let errorStack: string | null = null;
+      let serializedDetails: string | null = null;
+      let serializedBytes = 0;
+      const serializeStartedAt = performance.now();
+      try {
+        errorMessage = error.message || String(error);
+        errorStack = error.stack || null;
+        serializedDetails = this.normalizeErrorDetails(details);
+      } finally {
+        const elapsedMs = performance.now() - serializeStartedAt;
+        serializedBytes =
+          Buffer.byteLength(errorMessage) +
+          Buffer.byteLength(errorStack ?? '') +
+          Buffer.byteLength(serializedDetails ?? '');
+        recordStage('error_serialize', elapsedMs, serializedBytes);
+      }
+
+      const insertStartedAt = performance.now();
+      try {
+        await this.ensureDb().insert(this.schema.inferenceErrors).values({
           requestId,
           date: new Date().toISOString(),
           apiKey: effectiveApiKey,
-          errorMessage: error.message || String(error),
-          errorStack: error.stack || null,
-          details: this.normalizeErrorDetails(details),
+          errorMessage,
+          errorStack,
+          details: serializedDetails,
           createdAt: Date.now(),
         });
+      } finally {
+        recordStage('error_insert', performance.now() - insertStartedAt, serializedBytes);
+      }
 
       logger.debug(`Inference error saved for request ${requestId}`);
 

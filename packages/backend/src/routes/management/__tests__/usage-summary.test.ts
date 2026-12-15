@@ -4,7 +4,9 @@ import Fastify from 'fastify';
 
 import { closeDatabase, getDatabase, getSchema, initializeDatabase } from '../../../db/client';
 import { runMigrations } from '../../../db/migrate';
+import { recordStage } from '../../../services/observability/runtime-metrics';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
+import { registerMetricsRoutes } from '../metrics';
 import { registerUsageRoutes } from '../usage';
 
 describe('Usage summary route', () => {
@@ -31,6 +33,19 @@ describe('Usage summary route', () => {
     setSystemTime();
     await fastify.close();
     await closeDatabase();
+  });
+
+  it('keeps runtime counters current across cached usage scrapes', async () => {
+    await registerMetricsRoutes(fastify, new UsageStorageService());
+    const first = await fastify.inject('/v0/management/metrics');
+    expect(first.statusCode).toBe(200);
+    const bytes = /^plexus_stage_bytes_total\{stage="probe_wait"\} (\d+)$/m;
+    const before = Number(first.body.match(bytes)?.[1]);
+    recordStage('probe_wait', 123, 8192);
+    const second = await fastify.inject('/v0/management/metrics');
+    expect(second.headers['x-metrics-cache']).toBe('HIT');
+    expect(Number(second.body.match(bytes)?.[1])).toBe(before + 8192);
+    expect(second.body).toMatch(/^plexus_event_loop_delay_ms\{stat="p99"\} [0-9.]+$/m);
   });
 
   it('aggregates tokens and requests in summary series buckets', async () => {

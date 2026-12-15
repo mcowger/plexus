@@ -8,6 +8,7 @@ import { isRecord } from '../../utils/is-record';
 // the warn calls the strip-and-retry paths emit.
 import { logger } from '../../utils/logger';
 import { Dispatcher } from '../dispatch/dispatcher';
+import { MAX_PROVIDER_ERROR_BODY_BYTES } from '../dispatch/error-body';
 import { CooldownManager } from '../runtime/cooldown-manager';
 
 const fetchMock: any = mock(async (): Promise<any> => {
@@ -453,12 +454,19 @@ describe('Dispatcher Failover', () => {
       expect(error.message).toContain('Invalid Responses API request');
       expect(error.message).not.toContain(largeValidationDetails);
       expect(error.message.length).toBeLessThan(650);
-      expect(error.routingContext?.providerResponse).toBe(providerBody);
+      expect(error.routingContext?.providerResponse).toContain('Invalid Responses API request');
+      expect(error.routingContext?.providerResponse).toContain('[truncated after');
+      expect(error.routingContext?.providerResponse.length).toBeLessThan(
+        MAX_PROVIDER_ERROR_BODY_BYTES + 128
+      );
+      expect(error.routingContext?.providerResponse).not.toContain(largeValidationDetails);
 
       const retryHistory = JSON.parse(error.routingContext?.retryHistory || '[]');
       expect(retryHistory.length).toBeGreaterThanOrEqual(1);
       expect(
-        retryHistory.every((attempt: any) => attempt.reason === 'Invalid Responses API request')
+        retryHistory.every((attempt: any) =>
+          attempt.reason.includes('Invalid Responses API request')
+        )
       ).toBe(true);
     }
   });
@@ -491,14 +499,18 @@ describe('Dispatcher Failover', () => {
       expect(error.message).toContain('[truncated');
       expect(error.message).not.toContain(largeProviderMessage);
       expect(error.message.length).toBeLessThan(650);
-      expect(error.routingContext?.providerResponse).toBe(providerBody);
+      expect(error.routingContext?.providerResponse).toContain('[truncated after');
+      expect(error.routingContext?.providerResponse.length).toBeLessThan(
+        MAX_PROVIDER_ERROR_BODY_BYTES + 128
+      );
+      expect(error.routingContext?.providerResponse).not.toContain(largeProviderMessage);
 
       const retryHistory = JSON.parse(error.routingContext?.retryHistory || '[]');
       expect(retryHistory.length).toBeGreaterThanOrEqual(1);
       expect(
         retryHistory.every(
           (attempt: any) =>
-            attempt.reason.startsWith('Invalid Responses API request') &&
+            attempt.reason.includes('Invalid Responses API request') &&
             attempt.reason.includes('[truncated') &&
             attempt.reason.length < 550
         )

@@ -193,7 +193,8 @@ export async function buildRequestPayload(
       `Pass-through optimization active: ${request.incomingApiType} -> ${targetApiType}` +
         (adapters.length > 0 ? ` (with ${adapters.length} adapter(s))` : '')
     );
-    payload = JSON.parse(JSON.stringify(request.originalBody));
+    // Adapters can mutate nested fields. Isolate each attempt without an intermediate JSON string.
+    payload = structuredClone(request.originalBody);
     payload.model = route.model;
 
     // Native Gemini pass-through forwards `contents` verbatim, so a client

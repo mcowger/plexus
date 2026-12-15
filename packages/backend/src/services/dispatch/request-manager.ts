@@ -11,6 +11,7 @@ import { enforceContextLimit } from '../models/enforce-limits';
 import { isClaudeMaskingApiKeyRoute } from '../oauth/oauth-dispatcher';
 import { genericOAuthApiType, nativeOAuthApiType } from '../oauth/oauth-native-request';
 import { DebugManager } from '../observability/debug-manager';
+import { recordStage } from '../observability/runtime-metrics';
 import { resolveRouteCandidates } from '../routing/route-candidates';
 import { StickySessionManager } from '../routing/sticky-session-manager';
 import { CooldownManager } from '../runtime/cooldown-manager';
@@ -251,14 +252,20 @@ export class RequestManager {
         // Resolve adapters for this specific provider+model combination
         const adapters = resolveAdapters(route, effectiveApiType, currentRequest.incomingApiType);
 
-        const { payload: providerPayload, bypassTransformation } =
-          await host.transformRequestPayload(
+        const transformStart = performance.now();
+        let transformed;
+        try {
+          transformed = await host.transformRequestPayload(
             requestWithTargetModel,
             route,
             transformer,
             effectiveApiType,
             adapters
           );
+        } finally {
+          recordStage('request_transform', performance.now() - transformStart);
+        }
+        const { payload: providerPayload, bypassTransformation } = transformed;
         // Capture transformed request
         if (currentRequest.requestId) {
           DebugManager.getInstance().addTransformedRequest(

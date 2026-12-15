@@ -1,0 +1,45 @@
+get:
+  tags:
+    - Management — Metrics
+  operationId: getV0ManagementMetricsRuntime
+  summary: Gateway runtime history (admin only)
+  description: The live partial minute followed by up to 60 completed minutes, newest first. History resets on restart. Stage values cover each interval, not process totals.
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Event loop delay and stage measurements in milliseconds.
+      content:
+        application/json:
+          schema:
+            type: array
+            items:
+              type: object
+              required: [startedAt, delayMs, stages]
+              properties:
+                startedAt:
+                  type: integer
+                  description: Unix timestamp in milliseconds
+                delayMs:
+                  type: object
+                  required: [p50, p95, p99, max]
+                  properties:
+                    p50: { type: number }
+                    p95: { type: number }
+                    p99: { type: number }
+                    max: { type: number }
+                stages:
+                  type: array
+                  items:
+                    type: object
+                    required: [stage, count, ms, maxMs, bytes]
+                    properties:
+                      stage: { type: string }
+                      count: { type: integer }
+                      ms: { type: number, description: Total elapsed time }
+                      maxMs: { type: number }
+                      bytes: { type: integer, description: Zero when unavailable }
+    '401':
+      description: Authentication required.
+    '403':
+      description: Admin access required.

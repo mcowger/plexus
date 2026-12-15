@@ -39,6 +39,7 @@ import {
 } from './dispatcher-auto-compat';
 import type { RetryAttemptRecord } from './dispatcher-types';
 import { EMPTY_COMPLETION_REASON, isEmptyUnifiedResponse } from './empty-completion';
+import { readProviderErrorBody } from './error-body';
 import type { RequestManagerHost } from './request-manager';
 import { applyAutoAnthropicBetas, refreshOAuthRoute } from './request-payload-builder';
 import { extractRequestedServiceTier, type ServiceTierCapture } from './service-tier-metadata';
@@ -361,7 +362,7 @@ async function runStandardAttempt(
     }
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = await readProviderErrorBody(response);
 
       // Reactive OAuth refresh: an upstream 401 from an OAuth provider indicates
       // that the access token was revoked or expired upstream before our local

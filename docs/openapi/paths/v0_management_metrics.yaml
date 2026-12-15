@@ -7,12 +7,24 @@ get:
 
     ## Caching
 
-    Results are cached for `PLEXUS_METRICS_CACHE_TTL_MS` milliseconds
+    Results except runtime diagnostics are cached for `PLEXUS_METRICS_CACHE_TTL_MS` milliseconds
     (default 15 seconds). The `X-Metrics-Cache` response header indicates:
     - `HIT` — Response served from cache
     - `MISS` — Fresh scrape performed
 
     ## Metric families (~40 total)
+
+    ### Runtime diagnostics
+    - `plexus_event_loop_delay_ms{stat}` — p50, p95, p99 and max sampled at 10 ms resolution
+    - `plexus_stage_max_duration_ms{stage}` — longest operation per stage
+    - `plexus_stage_operations_total{stage}` — operations including failures
+    - `plexus_stage_duration_seconds_total{stage}` — elapsed time, including waits for async stages
+    - `plexus_stage_bytes_total{stage}` — bytes where available, counted independently per stage
+
+    Gauges cover the last completed minute, or the current partial minute during startup.
+    Counters start at process launch. Compare `probe_wait` (including upstream reads) with
+    `probe_parse` (local work only). `error_read`, `request_transform` and database inserts
+    can also include waits. Stages overlap, so don't sum their durations as CPU time.
 
     ### Cumulative counters
     - `plexus_requests_total` — Total inference requests by API type

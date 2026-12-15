@@ -5,6 +5,7 @@ import { registerSpy } from '../../../test/test-utils';
 import { logger } from '../../utils/logger';
 import { DebugLoggingInspector } from '../inspectors/debug-logging';
 import { DebugManager } from '../observability/debug-manager';
+import * as runtimeMetrics from '../observability/runtime-metrics';
 
 describe('DebugLoggingInspector Reconstruction', () => {
   const requestId = 'test-reconstruction-id';
@@ -25,6 +26,29 @@ describe('DebugLoggingInspector Reconstruction', () => {
     await ended;
 
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  test('records reconstruction stage when reconstruction throws', async () => {
+    const recordStage = registerSpy(runtimeMetrics, 'recordStage');
+    const inspector = new DebugLoggingInspector('reconstruction-failure', 'raw');
+    const stream = inspector.createInspector('chat');
+    stream.write('data: {}\n\n');
+
+    // Test seam: replace the private reconstructor so finalize() exercises the
+    // failure path that measureSync must still record.
+    const testInspector = inspector as unknown as {
+      reconstructChatCompletions: (body: string) => unknown;
+    };
+    testInspector.reconstructChatCompletions = () => {
+      throw new Error('reconstruction boom');
+    };
+
+    const ended = once(stream, 'end');
+    stream.end();
+    await ended;
+
+    const stages = recordStage.mock.calls.map((call: unknown[]) => call[0]);
+    expect(stages).toContain('reconstruction');
   });
 
   test('warns for unsupported provider API types', async () => {

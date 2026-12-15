@@ -24,6 +24,7 @@ import { sanitizeHeaders } from '../../utils/sanitize-headers';
 import type { StallConfig } from '../inspectors/stall-inspector';
 import { isPiAiRoute } from '../oauth/oauth-dispatcher';
 import { DebugManager } from '../observability/debug-manager';
+import { measureSync } from '../observability/runtime-metrics';
 import { UsageStorageService } from '../observability/usage-storage';
 import {
   applyGeminiThinkingConfig,
@@ -151,13 +152,27 @@ export class Dispatcher {
   private compactProviderErrorSummary(value: unknown): string {
     const raw = typeof value === 'string' ? value : value == null ? '' : String(value);
     const text = raw.trim() || 'Unknown provider error';
-    const chars = Array.from(text);
-
-    if (chars.length <= PROVIDER_ERROR_SUMMARY_LIMIT) {
+    // Fast path for ordinary short errors: no code-point traversal at all.
+    if (text.length <= PROVIDER_ERROR_SUMMARY_LIMIT) {
       return text;
     }
 
-    return `${chars.slice(0, PROVIDER_ERROR_SUMMARY_LIMIT).join('')}... [truncated ${chars.length - PROVIDER_ERROR_SUMMARY_LIMIT} chars]`;
+    // Count code points and locate the cut without materializing a full array
+    // of every code point in a potentially huge provider error body.
+    let codePoints = 0;
+    let cut = text.length;
+    for (let index = 0; index < text.length;) {
+      const width = (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
+      codePoints++;
+      index += width;
+      if (codePoints === PROVIDER_ERROR_SUMMARY_LIMIT) cut = index;
+    }
+
+    if (codePoints <= PROVIDER_ERROR_SUMMARY_LIMIT) {
+      return text;
+    }
+
+    return `${text.slice(0, cut)}... [truncated ${codePoints - PROVIDER_ERROR_SUMMARY_LIMIT} chars]`;
   }
 
   private formatClientProviderError(statusCode: number, errorText: string): string {
@@ -731,6 +746,23 @@ export class Dispatcher {
     targetApiType?: string,
     requestId?: string
   ): Promise<never> {
+    // Classification and formatting are local/synchronous; the provider wait
+    // already ended when the non-2xx response arrived.
+    return measureSync<never>('error_process', () =>
+      this.buildProviderError(response, route, errorText, url, headers, targetApiType, requestId)
+    );
+  }
+
+  /** Classifies/formats a failed response and throws the enriched error. */
+  private buildProviderError(
+    response: Response,
+    route: RouteResult,
+    errorText: string,
+    url?: string,
+    headers?: Record<string, string>,
+    targetApiType?: string,
+    requestId?: string
+  ): never {
     logger.error(`Provider error: ${response.status} ${errorText}`);
 
     const cooldownManager = CooldownManager.getInstance();
