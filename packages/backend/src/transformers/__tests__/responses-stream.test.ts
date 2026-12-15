@@ -290,6 +290,37 @@ describe('ResponsesTransformer stream transformation', () => {
     ]);
   });
 
+  test('forwards completed arguments when the only argument delta was empty', async () => {
+    const item = {
+      id: 'fc_1',
+      type: 'function_call',
+      call_id: 'call_1',
+      name: 'example_lookup',
+      arguments: '',
+    };
+    const args = '{"limit":100}';
+    const ids = { output_index: 0, item_id: 'fc_1' };
+    const chunks = await transformEvents([
+      { type: 'response.output_item.added', output_index: 0, item },
+      { type: 'response.function_call_arguments.delta', ...ids, delta: '' },
+      { type: 'response.function_call_arguments.done', ...ids, arguments: args },
+      {
+        type: 'response.output_item.done',
+        output_index: 0,
+        item: { ...item, arguments: args },
+      },
+      { type: 'response.completed', response: { output: [{ ...item, arguments: args }] } },
+    ]);
+
+    // Clients concatenate the pieces, so the arguments must arrive exactly once.
+    expect(
+      chunks
+        .flatMap((chunk) => chunk.delta?.tool_calls ?? [])
+        .map((toolCall) => toolCall.function?.arguments)
+        .join('')
+    ).toBe(args);
+  });
+
   test('keeps completion-only fallback arguments separate from parallel call deltas', async () => {
     const chunks = await transformEvents([
       {
