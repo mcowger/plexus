@@ -1113,12 +1113,6 @@ export function useProviderForm() {
     }
     if (quotaType === 'devpass' && (!options.session || !(options.session as string).trim()))
       return 'Session cookie is required for DevPass quota checker';
-    if (quotaType === 'opencode-go') {
-      if (!options.workspaceId || !(options.workspaceId as string).trim())
-        return 'Workspace ID is required for OpenCode Go quota checker';
-      if (!options.authCookie || !(options.authCookie as string).trim())
-        return 'Auth cookie is required for OpenCode Go quota checker';
-    }
     if (
       quotaType === 'sakana' &&
       (!options.sessionCookie || !(options.sessionCookie as string).trim())
