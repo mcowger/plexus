@@ -318,7 +318,6 @@ export interface UnifiedChatResponse {
     /** The model name the client sent (request.model), echoed back in the
      *  response so clients that replay the response model can re-send it. */
     requestedModel?: string;
-    config?: any;
     // Dispatcher retry/routing metadata
     attemptCount?: number;
     finalAttemptProvider?: string;
@@ -503,7 +502,6 @@ export interface UnifiedEmbeddingsResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
-    config?: any;
   };
   rawResponse?: any;
 }
@@ -562,7 +560,6 @@ export interface UnifiedTranscriptionResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
-    config?: any;
     attemptCount?: number;
     retryHistory?: any;
   };
@@ -601,7 +598,6 @@ export interface UnifiedSpeechResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
-    config?: any;
   };
   rawResponse?: any;
   isStreamed?: boolean;
@@ -643,7 +639,6 @@ export interface UnifiedDecisionsResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
-    config?: any;
     requestedServiceTier?: string | null;
     requestedServiceTierRaw?: string | null;
     serviceTier?: string | null;
@@ -727,7 +722,6 @@ export interface UnifiedImageGenerationResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
-    config?: any;
   };
   rawResponse?: any;
 }
@@ -787,7 +781,6 @@ export interface UnifiedImageEditResponse {
     pricing?: any;
     providerDiscount?: number;
     canonicalModel?: string;
-    config?: any;
   };
   rawResponse?: any;
 }

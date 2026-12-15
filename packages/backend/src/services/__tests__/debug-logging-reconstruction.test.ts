@@ -576,6 +576,54 @@ describe('DebugLoggingInspector Reconstruction', () => {
     });
   });
 
+  test('keeps Responses usage and status when a split terminal frame exceeds the capture limit', async () => {
+    const manager = DebugManager.getInstance();
+    const onTerminal = mock();
+    const tap = new DebugLoggingInspector(requestId, 'raw', onTerminal).createInspector(
+      'responses'
+    );
+    tap.write(
+      'data: {"type":"response.created","response":{"status":"in_progress","output":[]}}\n\n'
+    );
+    tap.write(
+      'data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","name":"call_tool"}}\n\n'
+    );
+    const filler = `: ${'x'.repeat(1024 * 1024)}\n\n`;
+    for (let i = 0; i < 10; i++) {
+      if (!tap.write(filler)) await once(tap, 'drain');
+    }
+    tap.write('data: {"type":"response.completed","response":{"status":"completed","usage":');
+    expect(onTerminal).not.toHaveBeenCalled();
+    tap.write('{"input_tokens":123,"output_tokens":456},"output":[]}}\n\n');
+    expect(onTerminal).toHaveBeenCalledTimes(1);
+    expect(manager.getReconstructedRawResponse(requestId)).toMatchObject({
+      status: 'completed',
+      usage: { input_tokens: 123, output_tokens: 456 },
+      output: [{ type: 'function_call', name: 'call_tool' }],
+    });
+    const body = manager.getPendingLog(requestId)?.rawResponse;
+    expect(body).toContain('[DEBUG OUTPUT TRUNCATED');
+    expect(body).not.toContain('response.completed');
+    tap.destroy();
+  });
+
+  test('merges Anthropic usage deltas across the body cap without debug persistence', async () => {
+    const manager = DebugManager.getInstance();
+    manager.setEnabled(false);
+    const tap = new DebugLoggingInspector(requestId).createInspector('messages');
+    tap.write('data: {"type":"message_start","message":{"usage":{"input_tokens":120}}}\n\n');
+    const ended = once(tap, 'end');
+    tap.end(
+      `: ${'x'.repeat(10 * 1024 * 1024)}\n\ndata: {"type":"message_delta","usage":{"output_tokens":45}}\n\n`
+    );
+    await ended;
+    expect(manager.getReconstructedRawResponse(requestId).usage).toEqual({
+      input_tokens: 120,
+      output_tokens: 45,
+    });
+    expect(manager.getPendingLog(requestId)?.rawResponse).toBeUndefined();
+  });
+
   describe('reconstructChatCompletions streaming terminal finalization', () => {
     test('finalizes a completed chat stream before the transport ends', () => {
       const completedRequestId = 'test-chat-completed-before-end';
@@ -655,10 +703,12 @@ describe('DebugLoggingInspector Reconstruction', () => {
       }
       expect(onTerminal).not.toHaveBeenCalled();
 
+      await write('data: {"choices":[],"usage":{"prompt_tokens":42,"completion_tokens":7}}\n\n');
       await write('data: [DONE]\n\n');
 
       expect(onTerminal).toHaveBeenCalledTimes(1);
       const log = DebugManager.getInstance().getPendingLog(truncatedRequestId);
+      expect(log?.rawResponseSnapshot.usage).toEqual({ prompt_tokens: 42, completion_tokens: 7 });
       expect(log?.rawResponse).toContain('[DEBUG OUTPUT TRUNCATED');
       stream.destroy();
     });

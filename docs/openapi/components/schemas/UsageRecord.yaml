@@ -182,8 +182,8 @@ properties:
       - integer
       - 'null'
     description: >
-      Flag indicating token count source. 0 = actual usage from provider;
-      1 = estimated from character counts when provider did not report.
+      Historical flag. Older records may contain 1 for locally estimated counts.
+      New records use only provider-reported usage.
   costInput:
     type:
       - number

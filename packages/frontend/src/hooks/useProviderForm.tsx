@@ -77,7 +77,6 @@ export const EMPTY_PROVIDER: Provider = {
   disableCooldown: false,
   stallCooldown: false,
   allow100PercentUtilization: false,
-  estimateTokens: false,
   useClaudeMasking: false,
   messagesBearerAuth: false,
   cacheKeyInjection: undefined,

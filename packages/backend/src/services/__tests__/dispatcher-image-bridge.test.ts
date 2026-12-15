@@ -80,7 +80,6 @@ function imageGenerationResponse(): UnifiedImageGenerationResponse {
       apiType: 'images',
       targetApiType: 'codex-images',
       canonicalModel: 'image_alias',
-      config: {},
     },
   };
 }

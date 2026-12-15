@@ -846,7 +846,6 @@ export class MediaDispatcher {
             pricing: route.modelConfig?.pricing,
             providerDiscount: route.config.discount,
             canonicalModel: route.canonicalModel,
-            config: route.config,
           },
         };
 
@@ -1096,7 +1095,6 @@ export class MediaDispatcher {
           pricing: route.modelConfig?.pricing,
           providerDiscount: route.config.discount,
           canonicalModel: route.canonicalModel,
-          config: route.config,
         };
 
         await host.recordAttemptMetric(route, request.requestId, true);
@@ -1402,7 +1400,6 @@ export class MediaDispatcher {
           pricing: route.modelConfig?.pricing,
           providerDiscount: route.config.discount,
           canonicalModel: route.canonicalModel,
-          config: route.config,
         };
 
         await host.recordAttemptMetric(route, request.requestId, true);
@@ -1613,7 +1610,6 @@ export class MediaDispatcher {
           pricing: route.modelConfig?.pricing,
           providerDiscount: route.config.discount,
           canonicalModel: route.canonicalModel,
-          config: route.config,
         };
 
         await host.recordAttemptMetric(route, request.requestId, true);
@@ -1966,7 +1962,6 @@ export class MediaDispatcher {
             pricing: route.modelConfig?.pricing,
             providerDiscount: route.config.discount,
             canonicalModel: route.canonicalModel,
-            config: route.config,
           },
         };
 

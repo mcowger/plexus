@@ -31,7 +31,6 @@ describe('buildPopulate', () => {
           extraBody: {
             nested: { clientSecret: 'nested-live-secret', id_token: 'live-id-token' },
             credentials: { value: 'opaque-live-credential', expiresAt: 12345 },
-            estimateTokens: true,
           },
           quota_checker: {
             enabled: true,
@@ -63,7 +62,6 @@ describe('buildPopulate', () => {
         id_token: 'mock-id-token-value',
       },
       credentials: { value: 'mock-value-value', expiresAt: 0 },
-      estimateTokens: true,
     });
     expect(result.providers.example.api_base_url.chat).toBe('http://localhost:4010/v1');
     expect(result.providers.example.quota_checker).toMatchObject({

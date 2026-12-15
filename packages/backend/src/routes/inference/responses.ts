@@ -338,9 +338,6 @@ export async function registerResponsesRoute(
         serviceTierRaw: unifiedResponse.plexus?.serviceTierRaw,
       });
 
-      // Determine if token estimation is needed
-      const shouldEstimateTokens = unifiedResponse.plexus?.config?.estimateTokens || false;
-
       // Capture request metadata
       usageRecord.toolsDefined = body.tools?.length ?? 0;
       // Count messages from the parsed request (normalized from input items)
@@ -386,7 +383,6 @@ export async function registerResponsesRoute(
         usageStorage,
         startTime,
         'responses',
-        shouldEstimateTokens,
         storageRequest,
         quotaEnforcer,
         (request as any).keyName,

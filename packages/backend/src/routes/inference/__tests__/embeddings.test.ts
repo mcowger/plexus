@@ -15,7 +15,6 @@ const EMBEDDINGS_TEST_CONFIG = {
     openai: {
       api_key: 'sk-test',
       api_base_url: 'https://api.openai.com/v1',
-      estimateTokens: false,
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,

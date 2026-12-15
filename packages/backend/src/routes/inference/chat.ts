@@ -135,9 +135,6 @@ export async function registerChatRoute(
         serviceTierRaw: unifiedResponse.plexus?.serviceTierRaw,
       });
 
-      // Determine if token estimation is needed
-      const shouldEstimateTokens = unifiedResponse.plexus?.config?.estimateTokens || false;
-
       // Capture request metadata
       usageRecord.toolsDefined = unifiedRequest.tools?.length ?? 0;
       usageRecord.messageCount = unifiedRequest.messages?.length ?? 0;
@@ -152,7 +149,6 @@ export async function registerChatRoute(
         usageStorage,
         startTime,
         'chat',
-        shouldEstimateTokens,
         body,
         quotaEnforcer,
         (request as any).keyName,

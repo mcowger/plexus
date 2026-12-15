@@ -22,7 +22,6 @@ function makeRoute(
       api_key: 'key',
       enabled: true,
       disable_cooldown: false,
-      estimateTokens: false,
       useClaudeMasking: false,
       adapter: providerAdapter,
       ...configOverrides,

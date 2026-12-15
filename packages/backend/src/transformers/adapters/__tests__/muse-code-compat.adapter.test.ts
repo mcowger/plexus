@@ -40,7 +40,6 @@ function makeRoute(configOverrides: Record<string, any> = {}): RouteResult {
       api_key: 'key',
       enabled: true,
       disable_cooldown: false,
-      estimateTokens: false,
       useClaudeMasking: false,
       ...configOverrides,
     } as any,

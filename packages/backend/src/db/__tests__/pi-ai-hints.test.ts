@@ -29,7 +29,6 @@ describe('pi-ai quirk source persistence', () => {
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,
-      estimateTokens: false,
       useClaudeMasking: false,
       auto_compat: true,
       pi_ai_provider: 'anthropic',
@@ -68,7 +67,6 @@ describe('pi-ai quirk source persistence', () => {
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,
-      estimateTokens: false,
       useClaudeMasking: false,
       // no pi_ai_provider
       models: {
@@ -130,7 +128,6 @@ describe('pi-ai quirk source persistence', () => {
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,
-      estimateTokens: false,
       useClaudeMasking: false,
       pi_ai_provider: 'anthropic',
       models: {
@@ -150,7 +147,6 @@ describe('pi-ai quirk source persistence', () => {
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,
-      estimateTokens: false,
       useClaudeMasking: false,
       // pi_ai_provider omitted
       models: {

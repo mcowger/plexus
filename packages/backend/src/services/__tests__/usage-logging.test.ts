@@ -41,10 +41,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        false,
-        'chat',
-        undefined,
-        undefined
+        'chat'
       );
 
       const debugManager = DebugManager.getInstance();
@@ -99,10 +96,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        false,
-        'chat',
-        undefined,
-        undefined
+        'chat'
       );
 
       const debugManager = DebugManager.getInstance();
@@ -148,10 +142,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        false,
-        'chat',
-        undefined,
-        undefined
+        'chat'
       );
 
       const debugManager = DebugManager.getInstance();
@@ -198,10 +189,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        false,
-        'messages',
-        undefined,
-        undefined
+        'messages'
       );
 
       const debugManager = DebugManager.getInstance();
@@ -246,10 +234,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        false,
-        'gemini',
-        undefined,
-        undefined
+        'gemini'
       );
 
       const debugManager = DebugManager.getInstance();
@@ -294,10 +279,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        false,
-        'chat',
-        undefined,
-        undefined
+        'chat'
       );
 
       const debugManager = DebugManager.getInstance();
@@ -334,12 +316,9 @@ describe('UsageInspector', () => {
       expect(capturedRecord!.tokensReasoning).toBe(25);
     });
 
-    it('should estimate input tokens using incoming API type when provider API type differs', async () => {
-      const requestId = 'test-input-estimation-incoming-api-type';
+    it('reports only provider-supplied usage and never estimates missing input tokens', async () => {
+      const requestId = 'test-no-input-estimation';
       const startTime = Date.now() - 100;
-      const originalRequest = {
-        messages: [{ role: 'user', content: 'Count these words for input estimation.' }],
-      };
 
       const inspector = new UsageInspector(
         requestId,
@@ -348,18 +327,16 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        true,
         'gemini',
-        'chat',
-        originalRequest
+        'chat'
       );
 
       const debugManager = DebugManager.getInstance();
       debugManager.setEnabled(true);
-      debugManager.startLog(requestId, originalRequest);
+      debugManager.startLog(requestId, {});
 
-      // Simulate reconstructed provider response with no prompt/input token count available.
-      // This should trigger input fallback estimation from original request.
+      // The provider reported no prompt/input token count. There is no
+      // estimation fallback, so the record must keep the reported zero.
       debugManager.addReconstructedRawResponse(requestId, {
         usageMetadata: {
           promptTokenCount: 0,
@@ -381,14 +358,10 @@ describe('UsageInspector', () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       expect(capturedRecord).not.toBeNull();
-      expect(capturedRecord!.tokensInput).toBeGreaterThan(0);
-      // The provider DID report output usage (candidatesTokenCount: 12), so
-      // output estimation must NOT run (and must not overwrite the real
-      // count) — the record is not flagged as estimated; only the
-      // input-token fallback (which fires whenever the provider reports 0
-      // input tokens) filled in tokensInput above.
+      // Usage is reported as-is: no input estimate, no estimation flag.
+      expect(capturedRecord!.tokensInput).toBe(0);
       expect(capturedRecord!.tokensOutput).toBe(12);
-      expect(capturedRecord!.tokensEstimated).not.toBe(1);
+      expect(capturedRecord!.tokensEstimated).toBeUndefined();
     });
 
     it('does not update performance metrics for errored streams', async () => {
@@ -405,10 +378,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         Date.now() - 100,
-        false,
-        'gemini',
-        undefined,
-        undefined
+        'gemini'
       );
 
       const source = new PassThrough();
@@ -430,10 +400,7 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         startTime,
-        false,
-        'chat',
-        undefined,
-        undefined
+        'chat'
       );
     }
 
@@ -565,7 +532,6 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         Date.now() - 100,
-        false,
         'chat'
       );
       const stallInspector = new StallInspector(
@@ -603,7 +569,6 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         Date.now() - 100,
-        false,
         'responses'
       );
       const stallInspector = new StallInspector(
@@ -649,7 +614,6 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         Date.now() - 100,
-        false,
         'responses'
       );
       inspector.on('error', () => {});
@@ -700,7 +664,6 @@ describe('UsageInspector', () => {
         mockPricing,
         undefined,
         Date.now() - 100,
-        false,
         'chat'
       );
       const stallInspector = new StallInspector(

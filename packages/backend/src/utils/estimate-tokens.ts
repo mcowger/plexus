@@ -1,5 +1,6 @@
 import type { Context } from '@earendil-works/pi-ai';
-import { getEncoding, type Tiktoken } from 'js-tiktoken';
+import { Tiktoken } from 'js-tiktoken/lite';
+import o200k from 'js-tiktoken/ranks/o200k_base';
 
 import { logger } from './logger';
 
@@ -10,18 +11,18 @@ import { logger } from './logger';
 let _encoder: Tiktoken | null = null;
 let _encoderFailed = false;
 
-// js-tiktoken (pure JS, WASM-free for portability) has an O(n²) worst case
-// on highly repetitive input. The entropy check below catches that — the
-// length cap is a soft guard for atypical real input (e.g. pasted base64
-// certificates) where the heuristic is materially faster.
 const MAX_TOKENIZE_CHARS = 256_000;
 const ENTROPY_SAMPLE_CHARS = 512;
 const MIN_UNIQUE_CHARS = 8;
+// js-tiktoken's merge loop is quadratic per piece. Use its own boundaries so
+// a long run after an ordinary prefix can't evade the entropy sample.
+const MAX_PIECE_CHARS = 256;
+const TOKEN_PIECES = new RegExp(o200k.pat_str, 'gu');
 
 function getEncoder(): Tiktoken | null {
   if (_encoder || _encoderFailed) return _encoder;
   try {
-    _encoder = getEncoding('o200k_base');
+    _encoder = new Tiktoken(o200k);
   } catch (err) {
     _encoderFailed = true;
     logger.warn('o200k_base encoder failed to load; falling back to heuristic', err);
@@ -54,21 +55,15 @@ function looksRepetitive(text: string): boolean {
   return true;
 }
 
-/**
- * Counts tokens for a text string. Uses o200k_base via js-tiktoken when
- * available (within ~5–15% of Claude / Gemini tokenizers, exact for OpenAI).
- *
- * Routes to the heuristic when the input would be slow to tokenize:
- *   - longer than MAX_TOKENIZE_CHARS (BPE cost grows non-linearly on
- *     atypical real input like pasted base64), or
- *   - low-entropy (highly repetitive — pathological for BPE merges).
- *
- * Also falls back to the heuristic if the encoder fails to load.
- */
 export function estimateTokens(text: string): number {
   if (!text || text.length === 0) return 0;
   if (text.length > MAX_TOKENIZE_CHARS || looksRepetitive(text)) {
     return estimateTokensHeuristic(text);
+  }
+  if (text.length >= MAX_PIECE_CHARS) {
+    for (const [piece] of text.matchAll(TOKEN_PIECES)) {
+      if (piece.length >= MAX_PIECE_CHARS) return estimateTokensHeuristic(text);
+    }
   }
   const enc = getEncoder();
   if (enc) {
@@ -701,151 +696,4 @@ export function estimateContextTokens(context: Context, apiType?: string): numbe
   }
 
   return total;
-}
-
-// ---------------------------------------------------------------------------
-// Reconstructed-response extraction (unchanged plumbing, tokenizer-routed)
-// ---------------------------------------------------------------------------
-
-function extractChatContent(reconstructed: any): { output: string; reasoning: string } {
-  let output = '';
-  let reasoning = '';
-
-  if (!reconstructed?.choices) return { output, reasoning };
-
-  for (const choice of reconstructed.choices) {
-    const delta = choice.delta || {};
-    if (typeof delta.content === 'string') output += delta.content;
-    if (typeof delta.reasoning_content === 'string') reasoning += delta.reasoning_content;
-    if (delta.tool_calls && Array.isArray(delta.tool_calls)) {
-      for (const toolCall of delta.tool_calls) {
-        if (toolCall.function?.arguments) output += toolCall.function.arguments;
-      }
-    }
-  }
-
-  return { output, reasoning };
-}
-
-function extractMessagesContent(reconstructed: any): { output: string; reasoning: string } {
-  let output = '';
-  let reasoning = '';
-
-  if (!reconstructed?.content || !Array.isArray(reconstructed.content)) {
-    return { output, reasoning };
-  }
-
-  for (const block of reconstructed.content) {
-    if (block.type === 'text' && block.text) {
-      output += block.text;
-    } else if (block.type === 'thinking' && block.thinking) {
-      reasoning += block.thinking;
-    } else if (block.type === 'thought' && block.thought) {
-      reasoning += block.thought;
-    } else if (block.type === 'tool_use' && block.input) {
-      output += JSON.stringify(block.input);
-    }
-  }
-
-  return { output, reasoning };
-}
-
-function extractGeminiContent(reconstructed: any): { output: string; reasoning: string } {
-  let output = '';
-  let reasoning = '';
-
-  if (!reconstructed?.candidates || !Array.isArray(reconstructed.candidates)) {
-    return { output, reasoning };
-  }
-
-  for (const candidate of reconstructed.candidates) {
-    if (!candidate.content?.parts || !Array.isArray(candidate.content.parts)) {
-      continue;
-    }
-
-    for (const part of candidate.content.parts) {
-      if (part.text) {
-        if (part.thought === true) {
-          reasoning += part.text;
-        } else {
-          output += part.text;
-        }
-      } else if (part.functionCall) {
-        output += JSON.stringify(part.functionCall);
-      }
-    }
-  }
-
-  return { output, reasoning };
-}
-
-function extractOAuthContent(reconstructed: any): { output: string; reasoning: string } {
-  let output = '';
-  let reasoning = '';
-
-  if (!reconstructed) return { output, reasoning };
-
-  if (typeof reconstructed.content === 'string') output += reconstructed.content;
-  if (typeof reconstructed.reasoning_content === 'string') {
-    reasoning += reconstructed.reasoning_content;
-  }
-  if (reconstructed.tool_calls && Array.isArray(reconstructed.tool_calls)) {
-    for (const toolCall of reconstructed.tool_calls) {
-      if (toolCall?.function?.arguments) output += toolCall.function.arguments;
-    }
-  }
-
-  return { output, reasoning };
-}
-
-export function estimateTokensFromReconstructed(
-  reconstructed: any,
-  apiType: string
-): { output: number; reasoning: number } {
-  if (!reconstructed) {
-    return { output: 0, reasoning: 0 };
-  }
-
-  let outputText = '';
-  let reasoningText = '';
-
-  try {
-    switch ((apiType || '').toLowerCase()) {
-      case 'chat': {
-        const c = extractChatContent(reconstructed);
-        outputText = c.output;
-        reasoningText = c.reasoning;
-        break;
-      }
-      case 'messages': {
-        const c = extractMessagesContent(reconstructed);
-        outputText = c.output;
-        reasoningText = c.reasoning;
-        break;
-      }
-      case 'gemini': {
-        const c = extractGeminiContent(reconstructed);
-        outputText = c.output;
-        reasoningText = c.reasoning;
-        break;
-      }
-      case 'oauth': {
-        const c = extractOAuthContent(reconstructed);
-        outputText = c.output;
-        reasoningText = c.reasoning;
-        break;
-      }
-      default:
-        logger.warn(`Unknown API type for token estimation: ${apiType}`);
-        return { output: 0, reasoning: 0 };
-    }
-
-    return {
-      output: estimateTokens(outputText),
-      reasoning: estimateTokens(reasoningText),
-    };
-  } catch (err) {
-    logger.error(`Failed to estimate tokens from reconstructed response:`, err);
-    return { output: 0, reasoning: 0 };
-  }
 }

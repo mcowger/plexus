@@ -3,7 +3,6 @@ import { PassThrough } from 'stream';
 import { UsageRecord } from '../../types/usage';
 import { getApiBaseType } from '../../utils/api-format';
 import { calculateCosts, type CostAttribution } from '../../utils/calculate-costs';
-import { estimateInputTokens, estimateTokensFromReconstructed } from '../../utils/estimate-tokens';
 import { logger } from '../../utils/logger';
 import { applyProviderReportedCost, applyUsageCostDetails } from '../../utils/provider-cost';
 import {
@@ -106,15 +105,11 @@ export class UsageInspector extends PassThrough {
   private pricing: any;
   private providerDiscount?: number;
   private startTime: number;
-  private shouldEstimateTokens: boolean;
   /** API type of the UPSTREAM PROVIDER's raw response stream — keys how the
    * raw-mode reconstruction is read (usage/metadata extraction dialect). */
   private providerApiType: string;
-  /** API type the CLIENT is speaking (matches `request.incomingApiType`
-   * elsewhere) — keys input-token estimation over the original request and
-   * how the transformed-mode (client-facing) snapshot is read. */
+  /** Dialect of the transformed (client-facing) usage snapshot. */
   private incomingApiType: string;
-  private originalRequest?: any;
   private firstChunk = true;
   private quotaEnforcer?: any;
   private keyName?: string;
@@ -131,10 +126,8 @@ export class UsageInspector extends PassThrough {
     pricing: any,
     providerDiscount: number | undefined,
     startTime: number,
-    shouldEstimateTokens: boolean = false,
     providerApiType: string = 'chat',
     incomingApiType?: string,
-    originalRequest?: any,
     quotaEnforcer?: any,
     keyName?: string,
     rawDebugCapture?: DebugLoggingInspector,
@@ -147,10 +140,8 @@ export class UsageInspector extends PassThrough {
     this.pricing = pricing;
     this.providerDiscount = providerDiscount;
     this.startTime = startTime;
-    this.shouldEstimateTokens = shouldEstimateTokens;
     this.providerApiType = providerApiType;
     this.incomingApiType = incomingApiType || providerApiType;
-    this.originalRequest = originalRequest;
     this.quotaEnforcer = quotaEnforcer;
     this.keyName = keyName;
     this.rawDebugCapture = rawDebugCapture;
@@ -226,39 +217,6 @@ export class UsageInspector extends PassThrough {
           this.usageRecord.toolNames = toolNames ? JSON.stringify(toolNames) : null;
           this.usageRecord.finishReason = responseMetadata.finishReason;
           this.handleTerminalStreamFailure(reconstructed, responseMetadata.finishReason);
-
-          if (this.shouldEstimateTokens) {
-            // Estimation is a FALLBACK for responses that carried no usage at
-            // all: it must never overwrite real usage extracted from the raw
-            // reconstruction or the transformed-snapshot fallback above (for
-            // a 'responses' provider the estimator has no dialect support
-            // and returns zeros — the overwrite would zero out real counts
-            // and corrupt costs/quota).
-            if (!usage) {
-              logger.debug(
-                `No usage data found for ${this.usageRecord.requestId}, attempting estimation`
-              );
-              const estimated = estimateTokensFromReconstructed(
-                reconstructed,
-                this.providerApiType
-              );
-              stats.outputTokens = estimated.output;
-              stats.reasoningTokens = estimated.reasoning;
-              this.usageRecord.tokensEstimated = 1;
-              logger.debug(
-                `Estimated tokens for ${this.usageRecord.requestId}: ` +
-                  `output=${stats.outputTokens}, reasoning=${stats.reasoningTokens}`
-              );
-            }
-            // The ephemeral capture was made solely for this estimation pass —
-            // discard it whether estimation ran or real usage won, so the
-            // marker doesn't leak past this request.
-            debugManager.discardEphemeral(this.usageRecord.requestId!);
-          }
-        }
-
-        if (this.originalRequest && stats.inputTokens === 0) {
-          stats.inputTokens = estimateInputTokens(this.originalRequest, this.incomingApiType);
         }
 
         this.usageRecord.tokensInput = stats.inputTokens;

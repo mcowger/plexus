@@ -30,7 +30,6 @@ const BASE_CONFIG = {
       api_key: 'fw_test',
       enabled: true,
       disable_cooldown: false,
-      estimateTokens: false,
       useClaudeMasking: false,
       models: {
         'accounts/fireworks/models/kimi-k2p6': {

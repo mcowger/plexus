@@ -11,7 +11,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['chat']);
@@ -24,7 +23,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['chat']);
@@ -37,7 +35,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['chat']);
@@ -50,7 +47,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['chat']);
@@ -63,7 +59,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['chat']);
@@ -76,7 +71,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['messages']);
@@ -89,7 +83,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['gemini']);
@@ -103,7 +96,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['oauth']);
@@ -118,7 +110,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['ollama']);
@@ -134,7 +125,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       const types = getProviderTypes(provider);
@@ -149,7 +139,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['chat']);
@@ -162,7 +151,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['messages']);
@@ -175,7 +163,6 @@ describe('getProviderTypes', () => {
         disable_cooldown: false,
         stall_cooldown: false,
         allow_100_percent_utilization: false,
-        estimateTokens: false,
         useClaudeMasking: false,
       };
       expect(getProviderTypes(provider)).toEqual(['chat']);

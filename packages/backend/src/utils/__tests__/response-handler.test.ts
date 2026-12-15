@@ -5,7 +5,6 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 
 import { registerSpy } from '../../../test/test-utils';
 import { TransformerFactory } from '../../services/dispatch/transformer-factory';
-import { DebugManager } from '../../services/observability/debug-manager';
 import { UsageStorageService } from '../../services/observability/usage-storage';
 import { handleResponse } from '../../services/responses/response-handler';
 import * as safeguards from '../../transformers/anthropic/synthetic-safeguards';
@@ -323,7 +322,6 @@ describe('handleResponse', () => {
       mockStorage,
       Date.now(),
       'gemini',
-      false,
       undefined,
       quotaEnforcer as any,
       'test-key'
@@ -369,50 +367,7 @@ describe('handleResponse', () => {
     );
   });
 
-  test('restores global debug mode after a non-streaming response that needed token estimation', async () => {
-    const debugManager = DebugManager.getInstance();
-    debugManager.resetForTesting();
-    debugManager.setEnabled(false);
-    expect(debugManager.isEnabled()).toBe(false);
-
-    const unifiedResponse: UnifiedChatResponse = {
-      id: 'resp-estimate',
-      model: 'model-1',
-      content: 'Hello',
-      plexus: {
-        provider: 'provider-1',
-        model: 'model-orig',
-        apiType: 'chat',
-      },
-      // No usage block — this is what triggers estimateTokens upstream.
-    };
-
-    const usageRecord: Partial<UsageRecord> = {
-      requestId: 'req-estimate',
-    };
-
-    await handleResponse(
-      mockRequest,
-      mockReply,
-      unifiedResponse,
-      mockTransformer,
-      usageRecord,
-      mockStorage,
-      Date.now(),
-      'chat',
-      /* shouldEstimateTokens */ true
-    );
-
-    // Global debug mode must be restored to its prior (disabled) state once
-    // the unary response has been handled — otherwise it stays stuck on for
-    // every subsequent request until the process restarts.
-    expect(debugManager.isEnabled()).toBe(false);
-  });
-
-  test('unary persistence failure preserves usage for the route error record and restores debug', async () => {
-    const debugManager = DebugManager.getInstance();
-    debugManager.resetForTesting();
-    debugManager.setEnabled(false);
+  test('unary persistence failure preserves usage for the route error record', async () => {
     const usageRecord: Partial<UsageRecord> = { requestId: 'req-storage-unary' };
     const error = new Error('response storage failed');
     const response: UnifiedChatResponse = {
@@ -440,7 +395,6 @@ describe('handleResponse', () => {
         mockStorage,
         Date.now(),
         'responses',
-        true,
         undefined,
         undefined,
         undefined,
@@ -457,13 +411,9 @@ describe('handleResponse', () => {
     expect(usageRecord.responseStatus).toBe('error');
     expect(mockStorage.saveRequest).not.toHaveBeenCalled();
     expect(mockReply.send).not.toHaveBeenCalled();
-    expect(debugManager.isEnabled()).toBe(false);
   });
 
   test('stream persistence failure records provider usage once without delivering the terminal event', async () => {
-    const debugManager = DebugManager.getInstance();
-    debugManager.resetForTesting();
-    debugManager.setEnabled(false);
     const usageRecord: Partial<UsageRecord> = { requestId: 'req-storage-stream' };
     const error = new Error('response storage failed');
     const terminal = {
@@ -508,7 +458,6 @@ describe('handleResponse', () => {
       storage,
       Date.now(),
       'responses',
-      true,
       undefined,
       undefined,
       undefined,
@@ -533,7 +482,6 @@ describe('handleResponse', () => {
     expect(usageRecord.tokensOutput).toBe(7);
     expect(usageRecord.responseStatus).toBe('error');
     expect(storage.saveRequest).toHaveBeenCalledTimes(1);
-    expect(debugManager.isEnabled()).toBe(false);
   });
 
   describe('Usage Mapping Regression Tests', () => {
@@ -1151,7 +1099,6 @@ describe('handleResponse', () => {
         mockStorage,
         Date.now(),
         'messages',
-        false,
         originalRequest
       );
 

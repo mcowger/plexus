@@ -59,7 +59,6 @@ describe('management provider routes', () => {
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,
-      estimateTokens: false,
       useClaudeMasking: false,
     };
 
@@ -99,7 +98,6 @@ describe('management provider routes', () => {
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,
-      estimateTokens: false,
       useClaudeMasking: false,
     };
 
@@ -153,7 +151,6 @@ describe('management provider routes', () => {
       disable_cooldown: false,
       stall_cooldown: false,
       allow_100_percent_utilization: false,
-      estimateTokens: false,
       useClaudeMasking: false,
     };
 

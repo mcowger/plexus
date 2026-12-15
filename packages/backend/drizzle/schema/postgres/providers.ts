@@ -29,7 +29,6 @@ export const providers = pgTable(
     stallCooldown: boolean('stall_cooldown').notNull().default(false),
     allow100PercentUtilization: boolean('allow_100_percent_utilization').notNull().default(false),
     discount: real('discount'),
-    estimateTokens: boolean('estimate_tokens').notNull().default(false),
     useClaudeMasking: boolean('use_claude_masking').notNull().default(false),
     messagesBearerAuth: boolean('messages_bearer_auth').notNull().default(false), // Also send Authorization: Bearer on Messages
     geminiThinkingEnabled: boolean('gemini_thinking_enabled').notNull().default(false),

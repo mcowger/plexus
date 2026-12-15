@@ -1,6 +1,6 @@
 import { PassThrough } from 'stream';
 
-import { createParser } from 'eventsource-parser';
+import { createParser, type EventSourceParser } from 'eventsource-parser';
 
 import { logger } from '../../utils/logger';
 import { DebugManager } from '../observability/debug-manager';
@@ -36,7 +36,9 @@ export class DebugLoggingInspector extends BaseInspector {
   private totalSize = 0;
   private truncated = false;
   private finalized = false;
-  private terminalEventParser: ReturnType<typeof createParser> | null = null;
+  private terminalEventParser: EventSourceParser | null = null;
+  // Keep accounting metadata beyond the body cap, not the full terminal output.
+  private trailingMetadata?: { usage?: Record<string, unknown>; [key: string]: unknown };
 
   constructor(
     requestId: string,
@@ -76,9 +78,12 @@ export class DebugLoggingInspector extends BaseInspector {
   }
 
   private captureChunk(chunk: any): void {
-    logger.silly(
-      `[Inspector:${this.mode}] Request ${this.requestId} received chunk, length: ${chunk.length || chunk.toString().length}: ${chunk.toString()}`
-    );
+    if (this.finalized) return;
+    if (logger.level === 'silly') {
+      logger.silly(
+        `[Inspector:${this.mode}] Request ${this.requestId} received chunk, length: ${chunk.length || chunk.toString().length}: ${chunk.toString()}`
+      );
+    }
 
     let chunkStr: string;
     if (typeof chunk === 'string') {
@@ -103,52 +108,69 @@ export class DebugLoggingInspector extends BaseInspector {
     // usage and captures finalize before the client can close. The parser is
     // fed AFTER the chunk is accumulated so a terminal event finalized during
     // this feed sees the complete body.
-    if (this.truncated) {
-      this.terminalEventParser?.feed(chunkStr);
-      return;
+    if (!this.truncated) {
+      if (this.totalSize + chunkStr.length > MAX_DEBUG_BUFFER_SIZE) {
+        this.truncated = true;
+        this.bodyChunks.push('\n\n[DEBUG OUTPUT TRUNCATED - Exceeded 10MB limit]');
+        logger.warn(`Request ${this.requestId} debug output truncated at ${this.totalSize} bytes`);
+      } else {
+        this.totalSize += chunkStr.length;
+        this.bodyChunks.push(chunkStr);
+      }
     }
-
-    const newSize = this.totalSize + chunkStr.length;
-
-    if (newSize > MAX_DEBUG_BUFFER_SIZE) {
-      this.truncated = true;
-      this.bodyChunks.push('\n\n[DEBUG OUTPUT TRUNCATED - Exceeded 10MB limit]');
-      logger.warn(`Request ${this.requestId} debug output truncated at ${this.totalSize} bytes`);
-      this.terminalEventParser?.feed(chunkStr);
-      return;
+    if (this.truncated && this.providerApiType === 'oauth') {
+      const usage = chunk.message?.usage ?? chunk.error?.usage;
+      if (usage)
+        this.trailingMetadata = { usage: this.mapOAuthUsage(usage), finishReason: chunk.reason };
     }
-
-    this.totalSize = newSize;
-    this.bodyChunks.push(chunkStr);
     this.terminalEventParser?.feed(chunkStr);
   }
 
   private initializeTerminalEventDetection(): void {
-    if (this.providerApiType === 'responses') {
-      this.terminalEventParser = createParser({
-        onEvent: (event) => {
-          try {
-            const responseEvent = JSON.parse(event.data);
-            if (RESPONSES_TERMINAL_EVENT_TYPES.has(responseEvent.type)) {
-              this.finalizeOnTerminal();
-            }
-          } catch {
-            // Non-JSON SSE frames cannot be Responses terminal events.
-          }
-        },
-      });
-      return;
-    }
+    if (!['responses', 'chat', 'messages', 'gemini'].includes(this.providerApiType)) return;
+    this.terminalEventParser = createParser({
+      onEvent: ({ data }) => {
+        if (this.finalized) return;
+        if (this.providerApiType === 'chat' && data.trim() === CHAT_TERMINAL_EVENT_DATA) {
+          this.finalizeOnTerminal();
+          return;
+        }
+        if (!this.truncated && this.providerApiType !== 'responses') return;
 
-    if (this.providerApiType === 'chat') {
-      this.terminalEventParser = createParser({
-        onEvent: (event) => {
-          if (event.data.trim() === CHAT_TERMINAL_EVENT_DATA) {
-            this.finalizeOnTerminal();
+        let event;
+        try {
+          event = JSON.parse(data);
+        } catch {
+          return; // Non-JSON frames carry no usage.
+        }
+        if (this.providerApiType === 'responses') {
+          if (!RESPONSES_TERMINAL_EVENT_TYPES.has(event?.type)) return;
+          if (this.truncated && event.response) {
+            const { status, usage, error, error_type, incomplete_details, service_tier } =
+              event.response;
+            this.trailingMetadata = {
+              status: status ?? event.type.slice('response.'.length),
+              usage,
+              error,
+              error_type,
+              incomplete_details,
+              service_tier,
+            };
           }
-        },
-      });
-    }
+          this.finalizeOnTerminal();
+        } else if (this.providerApiType === 'gemini') {
+          if (event?.usageMetadata) this.trailingMetadata = { usageMetadata: event.usageMetadata };
+        } else if (this.providerApiType === 'messages') {
+          const usage = event?.usage ?? event?.message?.usage;
+          if (usage) {
+            this.trailingMetadata = { usage: { ...this.trailingMetadata?.usage, ...usage } };
+          }
+        } else {
+          const usage = event?.usage ?? event?.choices?.[0]?.usage;
+          if (usage) this.trailingMetadata = { usage };
+        }
+      },
+    });
   }
 
   private finalizeOnTerminal(): void {
@@ -220,7 +242,15 @@ export class DebugLoggingInspector extends BaseInspector {
         default:
           logger.warn(`Unknown providerApiType: ${this.providerApiType}`);
       }
-      // Always save to memory for usage extraction/estimation
+      if (this.trailingMetadata) {
+        reconstructed ??= {};
+        // Anthropic sends input and output counts in separate events.
+        if (this.providerApiType === 'messages') {
+          reconstructed.usage = { ...reconstructed.usage, ...this.trailingMetadata.usage };
+        } else {
+          Object.assign(reconstructed, this.trailingMetadata);
+        }
+      }
       this.saveReconstructedResponse(reconstructed);
 
       // DebugManager applies global/key/alias/provider capture policy.

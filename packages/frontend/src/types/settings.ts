@@ -43,7 +43,6 @@ export interface Provider {
   disableCooldown?: boolean;
   stallCooldown?: boolean;
   allow100PercentUtilization?: boolean;
-  estimateTokens?: boolean;
   useClaudeMasking?: boolean;
   messagesBearerAuth?: boolean;
   geminiThinkingEnabled?: boolean;

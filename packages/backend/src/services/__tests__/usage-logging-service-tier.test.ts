@@ -42,7 +42,6 @@ describe('UsageInspector service-tier capture', () => {
       mockPricing,
       undefined,
       Date.now(),
-      false,
       apiType,
       apiType
     );
@@ -107,7 +106,6 @@ describe('UsageInspector service-tier capture', () => {
       mockPricing,
       undefined,
       Date.now(),
-      false,
       'responses',
       'responses'
     );
