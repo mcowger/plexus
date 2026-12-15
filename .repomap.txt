@@ -1685,10 +1685,6 @@ packages/backend/src/services/quota/checkers/openai-codex-checker.ts:45 [functio
 packages/backend/src/services/quota/checkers/openai-codex-checker.ts:58 [function] extractChatGPTAccountId
 packages/backend/src/services/quota/checkers/openai-codex-checker.ts:74 [function] windowPeriod
 packages/backend/src/services/quota/checkers/openai-codex-checker.ts:83 [function] buildMeterFromWindow
-packages/backend/src/services/quota/checkers/opencode-go-checker.ts:11 [interface] OpenCodeGoWindow
-packages/backend/src/services/quota/checkers/opencode-go-checker.ts:16 [function] parseWindowUsage
-packages/backend/src/services/quota/checkers/opencode-go-checker.ts:45 [function] parseRelativeResetToMs
-packages/backend/src/services/quota/checkers/opencode-go-checker.ts:61 [function] parseCardUsage
 packages/backend/src/services/quota/checkers/openrouter-checker.ts:6 [interface] OpenRouterCreditsResponse
 packages/backend/src/services/quota/checkers/poe-checker.ts:6 [interface] PoeBalanceResponse
 packages/backend/src/services/quota/checkers/routing-run-checker.ts:18 [function] requireNumber
