@@ -648,6 +648,70 @@ describe('DebugLoggingInspector Reconstruction', () => {
     expect(manager.getPendingLog(requestId)?.rawResponse).toBeUndefined();
   });
 
+  test('keeps Anthropic usage when a usage event is split across the capture boundary', async () => {
+    const manager = DebugManager.getInstance();
+    manager.setEnabled(false);
+    const splitRequestId = 'test-messages-usage-split-across-cap';
+    const inspector = new DebugLoggingInspector(splitRequestId);
+    const testInspector = inspector as unknown as { terminalEventParser: unknown };
+    const tap = inspector.createInspector('messages');
+    expect(testInspector.terminalEventParser).toBeNull();
+
+    const write = (value: string): Promise<void> => {
+      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      tap.write(Buffer.from(value), (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+      return promise;
+    };
+    const eventPrefix = 'data: {"type":"message_delta","usage":{"output_tokens":';
+    const prefix = `: ${'x'.repeat(10 * 1024 * 1024 - eventPrefix.length - 4)}\n\n${eventPrefix}`;
+    await write(prefix);
+    // Still under the cap: messages streams must not tokenize SSE yet.
+    expect(testInspector.terminalEventParser).toBeNull();
+
+    const ended = once(tap, 'end');
+    await write('45}}\n\n');
+    tap.end();
+    await ended;
+
+    expect(testInspector.terminalEventParser).not.toBeNull();
+    expect(manager.getReconstructedRawResponse(splitRequestId).usage).toEqual({
+      output_tokens: 45,
+    });
+    expect(manager.getPendingLog(splitRequestId)?.rawResponse).toBeUndefined();
+  });
+
+  test('keeps Gemini usage when a usage frame is split across the capture boundary', async () => {
+    const manager = DebugManager.getInstance();
+    manager.setEnabled(false);
+    const splitRequestId = 'test-gemini-usage-split-across-cap';
+    const inspector = new DebugLoggingInspector(splitRequestId);
+    const tap = inspector.createInspector('gemini');
+    const write = (value: string): Promise<void> => {
+      const { promise, resolve, reject } = Promise.withResolvers<void>();
+      tap.write(Buffer.from(value), (error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+      return promise;
+    };
+    const eventPrefix = 'data: {"usageMetadata":{"promptTokenCount":';
+    const prefix = `: ${'x'.repeat(10 * 1024 * 1024 - eventPrefix.length - 4)}\n\n${eventPrefix}`;
+    await write(prefix);
+
+    const ended = once(tap, 'end');
+    await write('12,"candidatesTokenCount":3}}\n\n');
+    tap.end();
+    await ended;
+
+    expect(manager.getReconstructedRawResponse(splitRequestId)).toMatchObject({
+      usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 3 },
+    });
+    expect(manager.getPendingLog(splitRequestId)?.rawResponse).toBeUndefined();
+  });
+
   describe('reconstructChatCompletions streaming terminal finalization', () => {
     test('finalizes a completed chat stream before the transport ends', () => {
       const completedRequestId = 'test-chat-completed-before-end';

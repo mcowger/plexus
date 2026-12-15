@@ -29,17 +29,32 @@ type ReadResult = Bun.ReadableStreamDefaultReadResult<Uint8Array>;
 type TimedRead =
   { timedOut: true; pending: Promise<ReadResult> } | { timedOut: false; result: ReadResult };
 
-function concatChunks(chunks: Uint8Array[]): Uint8Array {
-  if (chunks.length === 1) return chunks[0]!;
-  let totalLength = 0;
-  for (const c of chunks) totalLength += c.length;
-  const result = new Uint8Array(totalLength);
-  let offset = 0;
-  for (const c of chunks) {
-    result.set(c, offset);
-    offset += c.length;
+/** Decodes the retained startup prefix for error diagnostics, capped by raw bytes. */
+function decodeBufferedPrefix(chunks: Uint8Array[]): string {
+  if (chunks.length === 0) return '';
+  if (chunks.length === 1) {
+    const chunk = chunks[0]!;
+    const bytes = chunk.length > PRELUDE_MAX_BYTES ? chunk.subarray(0, PRELUDE_MAX_BYTES) : chunk;
+    return new TextDecoder().decode(bytes, { stream: true });
   }
-  return result;
+
+  let total = 0;
+  for (const chunk of chunks) {
+    total += chunk.length;
+    if (total >= PRELUDE_MAX_BYTES) {
+      total = PRELUDE_MAX_BYTES;
+      break;
+    }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    if (offset >= total) break;
+    const length = Math.min(chunk.length, total - offset);
+    bytes.set(chunk.subarray(0, length), offset);
+    offset += length;
+  }
+  return new TextDecoder().decode(bytes, { stream: true });
 }
 
 const LIFECYCLE_PRELUDE_EVENT_TYPES: Record<string, true> = {
@@ -66,15 +81,6 @@ const HOLDABLE_DATA_OPENINGS = [
   '{"response":',
   ...HOLDABLE_EVENT_NAMES.map((type) => `{"type":"${type}"`),
 ];
-
-/**
- * Decodes buffered SSE bytes with every line ending (LF, CRLF, CR) normalized to LF, so a
- * blank line is always `\n\n`. A trailing bare CR is dropped: it may be half of a CRLF whose
- * LF has not arrived yet, and counting it as a line ending would invent a frame boundary.
- */
-function decodeSse(bytes: Uint8Array): string {
-  return new TextDecoder().decode(bytes).replace(/\r$/, '').replace(/\r\n?/g, '\n');
-}
 
 interface StreamErrorCandidate {
   json: string;
@@ -109,7 +115,7 @@ function asString(value: unknown): string | undefined {
 function extractStreamError(
   parsed: unknown,
   eventType: string,
-  providerText: string
+  providerText: () => string
 ): StreamError | null {
   const root = asObject(parsed);
   if (!root) return null;
@@ -222,7 +228,7 @@ function extractStreamError(
   err.statusCode = statusCode;
   err.routingContext = {
     statusCode,
-    providerResponse: providerText,
+    providerResponse: providerText(),
     cooldownTriggered: true,
   };
   if (cooldownDuration) {
@@ -234,7 +240,7 @@ function extractStreamError(
 
 function parseStreamErrorCandidate(
   candidate: StreamErrorCandidate,
-  providerText: string
+  providerText: () => string
 ): Error | null {
   if (!candidate.json || candidate.json === '[DONE]') return null;
   let parsed: unknown;
@@ -244,17 +250,6 @@ function parseStreamErrorCandidate(
     return null;
   }
   return extractStreamError(parsed, candidate.eventType, providerText);
-}
-
-function parseStreamErrorCandidates(
-  candidates: StreamErrorCandidate[],
-  providerText: string
-): Error | null {
-  for (const candidate of candidates) {
-    const error = parseStreamErrorCandidate(candidate, providerText);
-    if (error) return error;
-  }
-  return null;
 }
 
 /**
@@ -378,15 +373,17 @@ class StartupStreamScanner {
   private onlyLifecycle = true;
   private error: Error | null = null;
   private parseMs = 0;
-  private capturedText = '';
   private bytesRead = 0;
   private oversized = false;
   private rawJsonCandidate: boolean | undefined;
+  private rawJsonParts: string[] = [];
+  private rawJsonLength = 0;
+  private rawJsonLastNonWhitespace = '';
   private rawJsonExhausted = false;
   private rawJsonCheckedLength = -1;
   private partialDataCheckedLength = 0;
 
-  constructor(private readonly maxBytes: number) {}
+  constructor(private readonly getProviderText: () => string) {}
 
   getError(): Error | null {
     return this.error;
@@ -412,7 +409,7 @@ class StartupStreamScanner {
     if (this.oversized || this.error) return;
 
     const startedAt = performance.now();
-    const remaining = this.maxBytes - consumedBefore;
+    const remaining = PRELUDE_MAX_BYTES - consumedBefore;
     const usable = chunk.length > remaining ? chunk.subarray(0, Math.max(0, remaining)) : chunk;
     if (usable.length < chunk.length) this.oversized = true;
 
@@ -440,15 +437,32 @@ class StartupStreamScanner {
   }
 
   private capture(text: string): void {
+    if (this.rawJsonCandidate === false) return;
+
+    let start = 0;
     if (this.rawJsonCandidate === undefined) {
       const first = text.search(/\S/);
-      if (first !== -1) {
-        const char = text.charAt(first);
-        this.rawJsonCandidate = char === '{' || char === '[';
+      if (first === -1) return;
+      const char = text.charAt(first);
+      if (char !== '{' && char !== '[') {
+        this.rawJsonCandidate = false;
+        return;
+      }
+      this.rawJsonCandidate = true;
+      start = first;
+    }
+
+    const part = start === 0 ? text : text.slice(start);
+    if (!part) return;
+    this.rawJsonParts.push(part);
+    this.rawJsonLength += part.length;
+    for (let index = part.length - 1; index >= 0; index--) {
+      const char = part.charAt(index);
+      if (/\S/.test(char)) {
+        this.rawJsonLastNonWhitespace = char;
+        break;
       }
     }
-    const room = this.maxBytes - this.capturedText.length;
-    if (room > 0) this.capturedText += text.slice(0, room);
   }
 
   private consume(text: string): void {
@@ -544,7 +558,7 @@ class StartupStreamScanner {
 
   private checkErrorCandidate(json: string, eventType: string): void {
     if (this.error || !json || json === '[DONE]') return;
-    const error = parseStreamErrorCandidate({ json, eventType }, this.capturedText);
+    const error = parseStreamErrorCandidate({ json, eventType }, this.getProviderText);
     if (error) this.error = error;
   }
 
@@ -575,19 +589,18 @@ class StartupStreamScanner {
    */
   private checkRawJsonCandidate(force: boolean): void {
     if (this.rawJsonCandidate !== true || this.rawJsonExhausted || this.error) return;
-    const text = this.capturedText.trim();
-    if (text.length === 0 || text.length === this.rawJsonCheckedLength) return;
+    if (this.rawJsonLength === 0 || this.rawJsonLength === this.rawJsonCheckedLength) return;
     if (
       !force &&
       this.rawJsonCheckedLength > 0 &&
-      text.length - this.rawJsonCheckedLength < PARTIAL_JSON_CHECK_STEP
+      this.rawJsonLength - this.rawJsonCheckedLength < PARTIAL_JSON_CHECK_STEP
     ) {
       return;
     }
-    const last = text.charAt(text.length - 1);
-    if (last !== '}' && last !== ']') return;
+    if (this.rawJsonLastNonWhitespace !== '}' && this.rawJsonLastNonWhitespace !== ']') return;
 
-    this.rawJsonCheckedLength = text.length;
+    this.rawJsonCheckedLength = this.rawJsonLength;
+    const text = this.rawJsonParts.join('').trim();
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -595,63 +608,9 @@ class StartupStreamScanner {
       return;
     }
     this.rawJsonExhausted = true;
-    const error = extractStreamError(parsed, '', text);
+    const error = extractStreamError(parsed, '', () => text);
     if (error) this.error = error;
   }
-}
-
-/**
- * True while nothing visible has reached the client and a later `response.failed` can still
- * fail over: the buffered bytes hold complete Responses lifecycle frames (`response.created`
- * etc.) and no other complete event, or no complete event yet and a first frame that may
- * still be a lifecycle or failure frame. The SSE parser ignores comments (`: ping`) and
- * unfinished frames. Any other first event (Chat/Anthropic SSE, NDJSON, plain JSON) is never
- * held.
- */
-export function isLifecyclePreludeOnly(chunks: Uint8Array[]): boolean {
-  const scanner = new StartupStreamScanner(Number.POSITIVE_INFINITY);
-  for (const chunk of chunks) scanner.push(chunk);
-  scanner.finish();
-  return scanner.preludeOnly;
-}
-
-/**
- * Inspects the initial raw stream bytes for early SSE/JSON error events
- * (such as OpenRouter/OpenAI 429 rate limit or server errors sent with HTTP 200).
- * Supports single chunks or arrays of chunks that may contain multi-read SSE frames.
- */
-export function parseInitialStreamError(input: Uint8Array | Uint8Array[]): Error | null {
-  const bytes = Array.isArray(input) ? concatChunks(input) : input;
-  if (!bytes || bytes.length === 0) return null;
-  const text = new TextDecoder().decode(bytes).trim();
-  if (!text) return null;
-
-  // 1. Try parsing SSE frames (each keeps its own event type) or raw JSON
-  const sseText = decodeSse(bytes).trim();
-  const candidates: StreamErrorCandidate[] = [];
-  for (const frame of sseText.split('\n\n')) {
-    let frameEventType = '';
-    const frameData: string[] = [];
-    for (const rawLine of frame.split('\n')) {
-      const line = rawLine.trim();
-      if (line.startsWith('event:')) {
-        frameEventType = line.slice(6).trim();
-      } else if (line.startsWith('data:')) {
-        frameData.push(line.slice(5).trim());
-      }
-    }
-    for (const json of frameData) {
-      candidates.push({ json, eventType: frameEventType });
-    }
-    if (frameData.length > 1) {
-      candidates.push({ json: frameData.join('\n'), eventType: frameEventType });
-    }
-  }
-  if (text.startsWith('{') || text.startsWith('[')) {
-    candidates.push({ json: text, eventType: '' });
-  }
-
-  return parseStreamErrorCandidates(candidates, text);
 }
 
 function readWithTimeout(
@@ -765,8 +724,8 @@ async function probeStreamingStartDefault(
   startedAt: number
 ): Promise<StreamProbeResult> {
   const reader = body.getReader();
-  const scanner = new StartupStreamScanner(PRELUDE_MAX_BYTES);
   const buffered: Uint8Array[] = [];
+  const scanner = new StartupStreamScanner(() => decodeBufferedPrefix(buffered));
   let totalBytes = 0;
   const deadlineAt = startedAt + PRELUDE_MAX_WAIT_MS;
 
@@ -854,10 +813,9 @@ async function probeStreamingStartWithStallCheck(
   const reader = body.getReader();
   const ttfbBytes = stallConfig.ttfbBytes;
   const ttfbMs = stallConfig.ttfbMs!;
-  const scanner = new StartupStreamScanner(PRELUDE_MAX_BYTES);
-
   // Collected chunks to replay into the response stream
   const chunks: Uint8Array[] = [];
+  const scanner = new StartupStreamScanner(() => decodeBufferedPrefix(chunks));
   let totalBytes = 0;
   let streamStarted = false;
 

@@ -1,0 +1,1 @@
+ALTER TABLE `providers` ADD `estimate_tokens` integer DEFAULT 0 NOT NULL;

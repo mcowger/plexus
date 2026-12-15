@@ -119,6 +119,8 @@ export class DebugLoggingInspector extends BaseInspector {
     if (!this.truncated) {
       if (this.totalSize + chunkStr.length > MAX_DEBUG_BUFFER_SIZE) {
         this.truncated = true;
+        // Resume any partial event before adding the truncation marker.
+        this.initializeTruncationParser();
         this.bodyChunks.push('\n\n[DEBUG OUTPUT TRUNCATED - Exceeded 10MB limit]');
         logger.warn(`Request ${this.requestId} debug output truncated at ${this.totalSize} bytes`);
       } else {
@@ -126,17 +128,47 @@ export class DebugLoggingInspector extends BaseInspector {
         this.bodyChunks.push(chunkStr);
       }
     }
-    if (this.truncated && this.providerApiType === 'oauth') {
-      const usage = chunk.message?.usage ?? chunk.error?.usage;
-      if (usage)
-        this.trailingMetadata = { usage: this.mapOAuthUsage(usage), finishReason: chunk.reason };
-    }
     this.terminalEventParser?.feed(chunkStr);
   }
 
   private initializeTerminalEventDetection(): void {
-    if (!['responses', 'chat', 'messages', 'gemini'].includes(this.providerApiType)) return;
-    this.terminalEventParser = createParser({
+    // Responses needs eager parsing for terminal events (and for usage when
+    // the body cap trips); chat needs it to spot `[DONE]`. messages/gemini
+    // usage comes from body reconstruction until truncation, so their parser
+    // is created lazily in initializeTruncationParser().
+    if (this.providerApiType === 'responses' || this.providerApiType === 'chat') {
+      this.terminalEventParser = this.createTerminalEventParser();
+    }
+  }
+
+  private initializeTruncationParser(): void {
+    if (this.terminalEventParser) return;
+    if (this.providerApiType !== 'messages' && this.providerApiType !== 'gemini') return;
+    this.terminalEventParser = this.createTerminalEventParser();
+    // Only the unfinished SSE frame needs replay. Look backwards across
+    // chunks for two line endings, counting a split CRLF as one.
+    let next = '';
+    for (let i = this.bodyChunks.length - 1; i >= 0; i--) {
+      const chunk = this.bodyChunks[i]!;
+      for (let j = chunk.length - 1; j >= 0; j--) {
+        const ch = chunk[j]!;
+        if (ch === '\n' || ch === '\r') {
+          if (next === '\r' || (next === '\n' && ch === '\n')) {
+            this.terminalEventParser.feed(chunk.slice(j + 1));
+            for (let k = i + 1; k < this.bodyChunks.length; k++) {
+              this.terminalEventParser.feed(this.bodyChunks[k]!);
+            }
+            return;
+          }
+        }
+        next = ch;
+      }
+    }
+    for (const chunk of this.bodyChunks) this.terminalEventParser.feed(chunk);
+  }
+
+  private createTerminalEventParser(): EventSourceParser {
+    return createParser({
       onEvent: ({ data }) => {
         if (this.finalized) return;
         if (this.providerApiType === 'chat' && data.trim() === CHAT_TERMINAL_EVENT_DATA) {

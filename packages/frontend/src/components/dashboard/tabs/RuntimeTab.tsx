@@ -1,12 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { fetchWithAuth } from '../../../lib/api/core';
-
-interface RuntimeWindow {
-  startedAt: number;
-  delayMs: Record<'p50' | 'p95' | 'p99' | 'max', number>;
-  stages: { stage: string; count: number; ms: number; maxMs: number; bytes: number }[];
-}
+import { api } from '../../../lib/api';
+import type { RuntimeWindow } from '../../../types/usage';
 
 const labels: Record<string, string> = {
   json_parse: 'Parse request JSON',
@@ -38,12 +33,7 @@ export function RuntimeTab() {
     let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
-        const res = await fetchWithAuth('/v0/management/metrics/runtime', {
-          signal: controller.signal,
-        });
-        if (!res.ok) throw new Error(res.statusText);
-        const data: RuntimeWindow[] = await res.json();
-        setWindows(data);
+        setWindows(await api.getRuntimeMetrics(controller.signal));
         setFailed(false);
       } catch {
         if (!controller.signal.aborted) setFailed(true);

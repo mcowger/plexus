@@ -35,6 +35,28 @@ describe('Usage summary route', () => {
     await closeDatabase();
   });
 
+  it('serves the current partial runtime minute first without caching', async () => {
+    await registerMetricsRoutes(fastify, new UsageStorageService());
+    recordStage('json_parse', 42, 512);
+    const response = await fastify.inject('/v0/management/metrics/runtime');
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    const windows = response.json();
+    expect(windows.length).toBeLessThanOrEqual(61);
+    expect(windows[0]).toMatchObject({
+      startedAt: expect.any(Number),
+      delayMs: {
+        p50: expect.any(Number),
+        p95: expect.any(Number),
+        p99: expect.any(Number),
+        max: expect.any(Number),
+      },
+      stages: expect.arrayContaining([
+        { stage: 'json_parse', count: 1, ms: 42, maxMs: 42, bytes: 512 },
+      ]),
+    });
+  });
+
   it('keeps runtime counters current across cached usage scrapes', async () => {
     await registerMetricsRoutes(fastify, new UsageStorageService());
     const first = await fastify.inject('/v0/management/metrics');

@@ -49,13 +49,58 @@ export function measureSync<T>(stage: Stage, fn: () => T, bytes?: number): T {
   }
 }
 
+export async function measureAsync<T>(
+  stage: Stage,
+  fn: () => Promise<T>,
+  bytes?: number
+): Promise<T> {
+  const start = performance.now();
+  try {
+    return await fn();
+  } finally {
+    recordStage(stage, performance.now() - start, bytes);
+  }
+}
+
 interface RuntimeWindow {
   startedAt: number;
   delayMs: Record<'p50' | 'p95' | 'p99' | 'max', number>;
   stages: { stage: Stage; count: number; ms: number; bytes: number; maxMs: number }[];
 }
 
-export function startRuntimeMetrics() {
+interface RuntimeCollector {
+  windows(): RuntimeWindow[];
+  snapshot(): Pick<RuntimeWindow, 'delayMs' | 'stages'>;
+  close(): void;
+}
+
+let collector: RuntimeCollector | undefined;
+let subscribers = 0;
+
+// The counters and peak resets are process-wide, even with multiple Fastify instances.
+export function startRuntimeMetrics(): RuntimeCollector {
+  const shared = (collector ??= createCollector());
+  subscribers++;
+  let closed = false;
+  return {
+    windows: shared.windows,
+    snapshot: shared.snapshot,
+    close() {
+      if (closed) return;
+      closed = true;
+      if (--subscribers === 0) {
+        shared.close();
+        collector = undefined;
+      }
+    },
+  };
+}
+
+function createCollector(): RuntimeCollector {
+  for (const row of totals) {
+    row.maxMs = 0;
+    row.peakBytes = 0;
+  }
   const delay = monitorEventLoopDelay({ resolution: 10 });
   delay.enable();
 

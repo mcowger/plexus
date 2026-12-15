@@ -11,7 +11,7 @@ import { enforceContextLimit } from '../models/enforce-limits';
 import { isClaudeMaskingApiKeyRoute } from '../oauth/oauth-dispatcher';
 import { genericOAuthApiType, nativeOAuthApiType } from '../oauth/oauth-native-request';
 import { DebugManager } from '../observability/debug-manager';
-import { recordStage } from '../observability/runtime-metrics';
+import { measureAsync } from '../observability/runtime-metrics';
 import { resolveRouteCandidates } from '../routing/route-candidates';
 import { StickySessionManager } from '../routing/sticky-session-manager';
 import { CooldownManager } from '../runtime/cooldown-manager';
@@ -20,7 +20,7 @@ import { preprocessVisionRequest } from '../vision/vision-request-preprocessor';
 import { resolveAdapters } from './adapter-resolver';
 import type { RetryAttemptRecord } from './dispatcher-types';
 import { bridgeChatToImageGeneration, isImageModelRoute } from './image-model-bridge';
-import { isNativeOAuthRoute } from './request-payload-builder';
+import { isNativeOAuthRoute, type RequestPayload } from './request-payload-builder';
 import { executeStandardAttempt } from './standard-attempt-request';
 import { TransformerFactory } from './transformer-factory';
 import type { ResolveTimeoutMs } from './upstream-execution';
@@ -66,7 +66,7 @@ export interface RequestManagerHost {
   saveIntermediateError(...args: any[]): void;
   selectTargetApiType(...args: any[]): { targetApiType?: string; selectionReason: string };
   setupHeaders(...args: any[]): Record<string, string>;
-  transformRequestPayload(...args: any[]): Promise<{ payload: any; bypassTransformation: boolean }>;
+  transformRequestPayload(...args: any[]): Promise<RequestPayload>;
 }
 
 export class RequestManager {
@@ -252,19 +252,15 @@ export class RequestManager {
         // Resolve adapters for this specific provider+model combination
         const adapters = resolveAdapters(route, effectiveApiType, currentRequest.incomingApiType);
 
-        const transformStart = performance.now();
-        let transformed;
-        try {
-          transformed = await host.transformRequestPayload(
+        const transformed: RequestPayload = await measureAsync('request_transform', () =>
+          host.transformRequestPayload(
             requestWithTargetModel,
             route,
             transformer,
             effectiveApiType,
             adapters
-          );
-        } finally {
-          recordStage('request_transform', performance.now() - transformStart);
-        }
+          )
+        );
         const { payload: providerPayload, bypassTransformation } = transformed;
         // Capture transformed request
         if (currentRequest.requestId) {

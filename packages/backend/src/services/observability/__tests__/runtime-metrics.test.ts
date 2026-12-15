@@ -2,6 +2,25 @@ import { expect, it, jest } from 'bun:test';
 
 import { recordStage, startRuntimeMetrics } from '../runtime-metrics';
 
+it('shares peaks across subscribers until the last subscriber closes', () => {
+  jest.useFakeTimers();
+  const first = startRuntimeMetrics();
+  const second = startRuntimeMetrics();
+  try {
+    recordStage('json_parse', 73);
+    jest.advanceTimersByTime(60000);
+    expect(second.windows()[1]?.stages.find((s) => s.stage === 'json_parse')?.maxMs).toBe(73);
+    first.close();
+    recordStage('json_parse', 11);
+    jest.advanceTimersByTime(60000);
+    expect(second.windows()[1]?.stages.find((s) => s.stage === 'json_parse')?.maxMs).toBe(11);
+  } finally {
+    first.close();
+    second.close();
+    jest.useRealTimers();
+  }
+});
+
 it('keeps interval counts separate from scrape totals and evicts the oldest minute', () => {
   jest.useFakeTimers();
   const runtime = startRuntimeMetrics();

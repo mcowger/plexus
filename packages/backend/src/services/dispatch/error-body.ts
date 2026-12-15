@@ -16,6 +16,20 @@ export const MAX_PROVIDER_ERROR_BODY_READ_MS = 5_000;
 const BYTE_TRUNCATION_MARKER = `... [truncated after ${MAX_PROVIDER_ERROR_BODY_BYTES} bytes]`;
 const TIMEOUT_TRUNCATION_MARKER = `... [truncated after ${MAX_PROVIDER_ERROR_BODY_READ_MS}ms read timeout]`;
 
+/**
+ * A stream that emits empty chunks can keep resolving `read()` forever in the
+ * microtask queue without making byte progress, starving the deadline timer
+ * (and the rest of the event loop). Yield a turn periodically so the timeout
+ * can actually fire.
+ */
+const EMPTY_READ_YIELD_INTERVAL = 1024;
+
+function yieldToEventLoop(): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  setTimeout(resolve, 0);
+  return promise;
+}
+
 function decodeChunks(chunks: Uint8Array[], totalLength: number): string {
   if (chunks.length === 0) return '';
   if (chunks.length === 1) return new TextDecoder().decode(chunks[0]);
@@ -58,12 +72,24 @@ export async function readProviderErrorBody(response: Response): Promise<string>
     let finished = false;
 
     const timeout = Promise.withResolvers<'timeout'>();
-    const timeoutId = setTimeout(() => timeout.resolve('timeout'), MAX_PROVIDER_ERROR_BODY_READ_MS);
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      timeout.resolve('timeout');
+    }, MAX_PROVIDER_ERROR_BODY_READ_MS);
     timeoutId.unref?.();
+    let emptyReads = 0;
 
     try {
       for (;;) {
-        const result = await Promise.race([reader.read(), timeout.promise]);
+        // A buffered stream can settle `reader.read()` before an already-resolved
+        // timeout promise, so check the flag explicitly rather than relying on
+        // race ordering to observe the deadline.
+        if (timedOut) {
+          truncation = 'timeout';
+          break;
+        }
+        const result = await Promise.race([timeout.promise, reader.read()]);
         if (result === 'timeout') {
           truncation = 'timeout';
           break;
@@ -74,7 +100,12 @@ export async function readProviderErrorBody(response: Response): Promise<string>
         }
 
         const value = result.value;
-        if (!value || value.length === 0) continue;
+        if (!value || value.length === 0) {
+          if (++emptyReads % EMPTY_READ_YIELD_INTERVAL === 0) {
+            await yieldToEventLoop();
+          }
+          continue;
+        }
         bytesRead += value.length;
 
         const remaining = MAX_PROVIDER_ERROR_BODY_BYTES - retainedBytes;

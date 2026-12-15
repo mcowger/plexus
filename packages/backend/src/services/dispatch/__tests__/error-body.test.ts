@@ -52,6 +52,82 @@ describe('readProviderErrorBody', () => {
     expect(cancelled).toBe(true);
   });
 
+  it('propagates a body stream error before the read deadline', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('partial'));
+        controller.error(new Error('connection reset'));
+      },
+    });
+
+    await expect(readProviderErrorBody(new Response(stream, { status: 500 }))).rejects.toThrow(
+      'connection reset'
+    );
+  });
+
+  it('bounds a fast endless stream of empty chunks at the read deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      let cancelled = false;
+      let pulls = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulls++;
+          controller.enqueue(new Uint8Array(0));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      });
+
+      const pending = readProviderErrorBody(new Response(stream, { status: 500 }));
+      await advanceTimersByTimeAsync(MAX_PROVIDER_ERROR_BODY_READ_MS + 25);
+      const text = await pending;
+
+      expect(text).toContain(`[truncated after ${MAX_PROVIDER_ERROR_BODY_READ_MS}ms read timeout]`);
+      expect(pulls).toBeGreaterThan(0);
+      expect(cancelled).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('observes a pending read and cancel rejection after the read deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      let rejectRead!: (error: Error) => void;
+      let cancelled = false;
+      const response = {
+        body: {
+          getReader: () => ({
+            read: () => {
+              const pending = Promise.withResolvers<ReadableStreamReadResult<Uint8Array>>();
+              rejectRead = pending.reject;
+              return pending.promise;
+            },
+            cancel: () => {
+              cancelled = true;
+              return Promise.reject(new Error('cancel rejected'));
+            },
+          }),
+        },
+        text: async () => '',
+      } as unknown as Response;
+
+      const pending = readProviderErrorBody(response);
+      await advanceTimersByTimeAsync(MAX_PROVIDER_ERROR_BODY_READ_MS + 25);
+      expect(await pending).toContain(
+        `[truncated after ${MAX_PROVIDER_ERROR_BODY_READ_MS}ms read timeout]`
+      );
+      expect(cancelled).toBe(true);
+
+      rejectRead(new Error('late connection reset'));
+      await advanceTimersByTimeAsync(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('returns the partial body when a stalled stream hits the read deadline', async () => {
     jest.useFakeTimers();
     try {
