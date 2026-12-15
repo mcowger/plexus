@@ -1,5 +1,6 @@
 import { getConfig } from '../../config';
 import { clampAnthropicEffortAndThinking } from '../../transformers/anthropic/thinking-clamp';
+import { downgradeUnsupportedToolChoice } from '../../transformers/anthropic/tool-choice';
 import { appendUserAfterTextOnlyModelTail } from '../../transformers/gemini/utils/model-tail';
 import type { ResolvedAdapter } from '../../types/provider-adapter';
 import type { UnifiedChatRequest } from '../../types/unified';
@@ -342,6 +343,11 @@ export async function buildRequestPayload(
   ) {
     const outboundModel = typeof payload?.model === 'string' ? payload.model : route.model;
     payload = clampAnthropicEffortAndThinking(payload, outboundModel);
+    // A Messages client picked its own `tool_choice` for this API, so its
+    // request is left to succeed or fail as written.
+    if (incomingBaseType !== 'messages') {
+      payload = downgradeUnsupportedToolChoice(payload, outboundModel);
+    }
   }
 
   // The provider-side `X-OpenAI-Internal-Codex-Responses-Lite` header (set in
