@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { getConfig, ProviderConfigSchema, setConfigForTesting } from '../../../config';
 import { AnthropicTransformer } from '../../../transformers/anthropic';
 import { OpenAITransformer } from '../../../transformers/openai';
+import { countCacheBreakpoints } from '../../models/cache-control-injection';
 import type { RouteResult } from '../../routing/router';
 import { buildRequestPayload } from '../request-payload-builder';
 
@@ -147,5 +148,66 @@ describe('inject_cache_control through buildRequestPayload', () => {
     expect(payload.tools.at(-1)).not.toHaveProperty('cache_control');
     expect(payload.system).toBe('You are a coding agent.');
     expect(payload.messages.at(-1).content).toBe('hello');
+  });
+
+  describe('on a Claude-masking route', () => {
+    const maskedRoute = (): RouteResult => {
+      const target = route('https://api.anthropic.com/v1', 'claude-alias');
+      return { ...target, config: { ...target.config, useClaudeMasking: true } };
+    };
+
+    async function maskedPayload(body: Record<string, any>) {
+      const request = await new OpenAITransformer().parseRequest(body);
+      request.incomingApiType = 'chat';
+      request.originalBody = body;
+      const { payload } = await buildRequestPayload(
+        request,
+        maskedRoute(),
+        new AnthropicTransformer(),
+        'messages'
+      );
+      return payload;
+    }
+
+    it('spends the system breakpoint on the relocated prompt', async () => {
+      setAlias();
+
+      const payload = await maskedPayload(chatBody());
+      const [prompt, user] = payload.messages[0].content;
+
+      expect(payload.system.some((block: any) => block.cache_control)).toBe(false);
+      expect(prompt.text).toContain('You are a coding agent.');
+      expect(prompt.cache_control).toEqual(EPHEMERAL);
+      expect(user).toEqual({ type: 'text', text: 'first' });
+      expect(payload.tools.at(-1).cache_control).toEqual(EPHEMERAL);
+      expect(countCacheBreakpoints(payload)).toBe(4);
+    });
+
+    it('follows the alias system toggle', async () => {
+      setAlias([{ type: 'inject_cache_control', system: false }]);
+
+      const payload = await maskedPayload(chatBody());
+
+      expect(payload.messages[0].content[0]).not.toHaveProperty('cache_control');
+      expect(countCacheBreakpoints(payload)).toBe(3);
+    });
+
+    it('keeps the markers a chat client placed and adds none', async () => {
+      setAlias();
+
+      const body: Record<string, any> = chatBody();
+      body.messages.splice(1, 0, { role: 'system', content: 'Today is Monday.' });
+      body.messages[0].cache_control = EPHEMERAL;
+      body.messages.at(-1).cache_control = EPHEMERAL;
+      const payload = await maskedPayload(body);
+      const [stable, volatile] = payload.messages[0].content;
+
+      expect(stable.text).toContain('You are a coding agent.');
+      expect(stable.cache_control).toEqual(EPHEMERAL);
+      expect(volatile.text).toContain('Today is Monday.');
+      expect(volatile).not.toHaveProperty('cache_control');
+      expect(lastBlock(payload, -1).cache_control).toEqual(EPHEMERAL);
+      expect(countCacheBreakpoints(payload)).toBe(2);
+    });
   });
 });

@@ -58,36 +58,6 @@ describe('applyModelBehaviors inject_cache_control', () => {
     expect(result.tools.at(-1)).not.toHaveProperty('cache_control');
     expect(result.system).toBe('You are a coding agent.');
   });
-
-  it('skips the system site when masking will rebuild the system prompt', () => {
-    const result = applyModelBehaviors(
-      payload(),
-      undefined,
-      ctx({ autoEnableCacheControl: true, systemRewrittenByMasking: true })
-    );
-
-    // The masked system prompt is replaced after behaviors run, so marking it
-    // would be discarded; the original value passes through untouched.
-    expect(result.system).toBe('You are a coding agent.');
-    expect(result.tools.at(-1).cache_control).toEqual(EPHEMERAL);
-    expect(result.messages.at(-1).content.at(-1).cache_control).toEqual(EPHEMERAL);
-    expect(result.messages.at(-2).content.at(-1).cache_control).toEqual(EPHEMERAL);
-  });
-
-  it('still honors a configured trailing depth when masking skips system', () => {
-    const result = applyModelBehaviors(
-      payload(),
-      cacheControl({ message_breakpoints: 3 }),
-      ctx({ systemRewrittenByMasking: true })
-    );
-
-    expect(result.system).toBe('You are a coding agent.');
-    expect(result.messages.map((message: any) => message.content.at(-1).cache_control)).toEqual([
-      EPHEMERAL,
-      EPHEMERAL,
-      EPHEMERAL,
-    ]);
-  });
 });
 
 describe('applyModelBehaviors strip_adaptive_thinking', () => {

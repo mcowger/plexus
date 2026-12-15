@@ -44,6 +44,9 @@ export interface UnifiedMessage {
       arguments: string;
     };
     thought_signature?: string;
+    cache_control?: {
+      type?: string;
+    };
   }>;
   tool_call_id?: string;
   name?: string; // Often used in 'tool' role messages or 'user' name
