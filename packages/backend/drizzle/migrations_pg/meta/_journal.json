@@ -729,6 +729,13 @@
       "when": 1796774445228,
       "tag": "0103_add_alias_image_metadata_overrides",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1797297993097,
+      "tag": "0104_auto_schema_update",
+      "breakpoints": true
     }
   ]
 }
