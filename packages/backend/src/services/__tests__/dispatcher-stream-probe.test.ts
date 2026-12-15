@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { beforeEach, describe, expect, jest, mock, spyOn, test } from 'bun:test';
 
+import { advanceTimersByTimeAsync } from '../../../test/test-utils';
+import { DEFAULT_STALL_CONFIG } from '../../utils/stall';
 import { Dispatcher } from '../dispatch/dispatcher';
 import { probeStreamingStart } from '../probes/stream-probe';
 
@@ -164,6 +166,69 @@ describe('probeStreamingStart', () => {
     expect(result.error.statusCode).toBe(429);
     expect(result.error.cooldownDuration).toBe(29000);
     expect(result.error.isStreamError).toBe(true);
+  });
+
+  test('a multibyte error message split across reads is decoded intact', async () => {
+    const encoder = new TextEncoder();
+    const payload = {
+      type: 'error',
+      error: { code: 429, message: 'temporarily rate-limited 🚀 — please retry' },
+    };
+    const raw = `event: error\ndata: ${JSON.stringify(payload)}\n\n`;
+    const bytes = encoder.encode(raw);
+    // Cut inside the four-byte emoji so neither chunk decodes on its own.
+    const cut = bytes.indexOf(0xf0) + 2;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, cut));
+        controller.enqueue(bytes.slice(cut));
+        controller.close();
+      },
+    });
+
+    const result = await probeStreamingStart(
+      new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+    );
+
+    if (result.ok) throw new Error('expected the multibyte error to be detected');
+    const error = result.error as Error & {
+      statusCode?: number;
+      routingContext?: { providerResponse?: string };
+    };
+    expect(error.message).toBe('temporarily rate-limited 🚀 — please retry');
+    expect(error.statusCode).toBe(429);
+    expect(error.routingContext?.providerResponse).toBe(raw);
+  });
+
+  test('raw JSON error body split mid-character is detected with its raw context', async () => {
+    const encoder = new TextEncoder();
+    const payload = { error: { code: 429, message: 'temporarily rate-limited \u{20000}' } };
+    const json = JSON.stringify(payload);
+    const bytes = encoder.encode(json);
+    const cut = bytes.indexOf(0xf0) + 2;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(' \n'));
+        controller.enqueue(bytes.slice(0, cut));
+        controller.enqueue(bytes.slice(cut));
+        controller.close();
+      },
+    });
+
+    const result = await probeStreamingStart(
+      new Response(stream, { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      { ...DEFAULT_STALL_CONFIG, ttfbMs: 5000, ttfbBytes: 1024 }
+    );
+
+    if (result.ok) throw new Error('expected the raw JSON error to be detected');
+    const error = result.error as Error & {
+      statusCode?: number;
+      routingContext?: { providerResponse?: string };
+    };
+    expect(result.streamStarted).toBe(false);
+    expect(error.message).toBe(payload.error.message);
+    expect(error.statusCode).toBe(429);
+    expect(error.routingContext?.providerResponse).toBe(json);
   });
 
   test('detects Anthropic SSE error event and returns ok: false', async () => {
@@ -350,7 +415,7 @@ describe('probeStreamingStart', () => {
 
       if (result.ok) throw new Error('expected probe to fail over');
       expect(result.streamStarted).toBe(false);
-      // parseInitialStreamError attaches routing fields to a plain Error.
+      // The stream probe attaches routing fields to a plain Error.
       const error = result.error as Error & {
         routingContext?: { cooldownTriggered?: boolean };
         cooldownDuration?: number;
@@ -372,6 +437,9 @@ describe('probeStreamingStart', () => {
       expect(result.ok).toBe(false);
       expect(result.error.message).toBe('slow down');
       expect(result.error.statusCode).toBe(429);
+      expect(result.error.routingContext?.providerResponse).toBe(
+        new TextDecoder().decode(created) + new TextDecoder().decode(rateLimited)
+      );
     });
 
     test('stall-aware probe also fails over on a failure after a prelude that meets ttfbBytes', async () => {
@@ -521,6 +589,79 @@ describe('probeStreamingStart', () => {
 
       expect(result.ok).toBe(false);
       expect(result.error.message).toBe('No one started answering within 85 seconds.');
+    });
+
+    test('a prelude larger than the retained byte budget is committed and replayed intact', async () => {
+      // The startup probe may retain only a bounded prefix. Past that bound it must release
+      // the bytes it already read, not truncate or drop the tail.
+      const huge = frame('response.created', {
+        response: { id: 'resp_1', status: 'queued', tools: 'x'.repeat(300 * 1024) },
+      });
+      expect(huge.length).toBeGreaterThan(256 * 1024);
+
+      for (const stallConfig of [undefined, { ttfbMs: 5000, ttfbBytes: 10 }]) {
+        const result = await (new Dispatcher() as any).probeStreamingStart(
+          sseResponse([huge]),
+          stallConfig
+        );
+        expect(result.ok).toBe(true);
+        const body = new Uint8Array(await new Response(result.response.body).arrayBuffer());
+        expect(body).toEqual(huge);
+      }
+    });
+
+    test('a multibyte prelude past the raw byte budget is committed and replayed intact', async () => {
+      const huge = frame('response.created', {
+        response: { id: 'resp_cjk', status: 'queued', note: '汉'.repeat(100 * 1024) },
+      });
+      expect(huge.length).toBeGreaterThan(256 * 1024);
+
+      for (const stallConfig of [undefined, { ttfbMs: 5000, ttfbBytes: 10 }]) {
+        const result = await (new Dispatcher() as any).probeStreamingStart(
+          sseResponse([huge]),
+          stallConfig
+        );
+        expect(result.ok).toBe(true);
+        const body = new Uint8Array(await new Response(result.response.body).arrayBuffer());
+        expect(body).toEqual(huge);
+      }
+    });
+
+    test('bounds the prelude wait and replays an in-flight read exactly once', async () => {
+      const delta = frame('response.output_text.delta', { delta: 'hi' });
+
+      jest.useFakeTimers();
+      try {
+        const upstream = new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(created);
+              setTimeout(() => {
+                controller.enqueue(delta);
+                controller.close();
+              }, 1200);
+            },
+            pull: () => new Promise<void>(() => {}),
+          }),
+          { status: 200, headers: { 'Content-Type': 'text/event-stream' } }
+        );
+
+        const probe = (new Dispatcher() as any).probeStreamingStart(upstream);
+        // Let the first read and prelude scan run, then cross the wait bound.
+        await advanceTimersByTimeAsync(1500);
+        const result = await probe;
+        expect(result.ok).toBe(true);
+
+        // The upstream read was already in flight when the probe returned. It must deliver
+        // the late chunk exactly once when it arrives.
+        const body = new Response(result.response.body).text();
+        await advanceTimersByTimeAsync(200);
+        expect(await body).toBe(
+          new TextDecoder().decode(created) + new TextDecoder().decode(delta)
+        );
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     test('MartLLM prelude whose response.created spans several reads still fails over', async () => {

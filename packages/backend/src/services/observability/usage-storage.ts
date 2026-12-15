@@ -15,6 +15,15 @@ import {
 } from './bytes-per-token-calibrator';
 import { DebugLogRecord, DebugManager } from './debug-manager';
 import { getCurrentKeyName } from './request-context';
+import { measureAsync, measureSync } from './runtime-metrics';
+
+function totalSerializedBytes(...parts: Array<string | null>): number {
+  let bytes = 0;
+  for (const part of parts) {
+    if (part) bytes += Buffer.byteLength(part);
+  }
+  return bytes;
+}
 
 export interface InFlightCalibrationMeta {
   provider?: string | null;
@@ -546,28 +555,64 @@ export class UsageStorageService extends EventEmitter {
 
   async saveDebugLog(record: DebugLogRecord) {
     try {
-      const serialize = (data: any): string | null => {
+      const serialize = (data: unknown): string | null => {
         if (!data) return null;
         if (typeof data === 'string') return data;
         return JSON.stringify(data);
       };
 
-      await this.ensureDb()
-        .insert(this.schema.debugLogs)
-        .values({
-          requestId: record.requestId,
-          apiKey: record.apiKey ?? null,
-          rawRequest: serialize(record.rawRequest),
-          transformedRequest: serialize(record.transformedRequest),
-          rawResponse: serialize(record.rawResponse),
-          transformedResponse: serialize(record.transformedResponse),
-          rawResponseSnapshot: serialize(record.rawResponseSnapshot),
-          transformedResponseSnapshot: serialize(record.transformedResponseSnapshot),
-          requestHeaders: serialize(record.requestHeaders),
-          responseHeaders: serialize(record.responseHeaders),
-          responseStatus: record.responseStatus ?? null,
-          createdAt: record.createdAt || Date.now(),
-        });
+      const {
+        rawRequest,
+        transformedRequest,
+        rawResponse,
+        transformedResponse,
+        rawResponseSnapshot,
+        transformedResponseSnapshot,
+        requestHeaders,
+        responseHeaders,
+      } = measureSync('debug_serialize', () => ({
+        rawRequest: serialize(record.rawRequest),
+        transformedRequest: serialize(record.transformedRequest),
+        rawResponse: serialize(record.rawResponse),
+        transformedResponse: serialize(record.transformedResponse),
+        rawResponseSnapshot: serialize(record.rawResponseSnapshot),
+        transformedResponseSnapshot: serialize(record.transformedResponseSnapshot),
+        requestHeaders: serialize(record.requestHeaders),
+        responseHeaders: serialize(record.responseHeaders),
+      }));
+      const serializedBytes = totalSerializedBytes(
+        rawRequest,
+        transformedRequest,
+        rawResponse,
+        transformedResponse,
+        rawResponseSnapshot,
+        transformedResponseSnapshot,
+        requestHeaders,
+        responseHeaders
+      );
+
+      await measureAsync(
+        'debug_insert',
+        async () => {
+          await this.ensureDb()
+            .insert(this.schema.debugLogs)
+            .values({
+              requestId: record.requestId,
+              apiKey: record.apiKey ?? null,
+              rawRequest,
+              transformedRequest,
+              rawResponse,
+              transformedResponse,
+              rawResponseSnapshot,
+              transformedResponseSnapshot,
+              requestHeaders,
+              responseHeaders,
+              responseStatus: record.responseStatus ?? null,
+              createdAt: record.createdAt || Date.now(),
+            });
+        },
+        serializedBytes
+      );
 
       logger.debug(`Debug log saved for request ${record.requestId}`);
     } catch (error) {
@@ -629,17 +674,35 @@ export class UsageStorageService extends EventEmitter {
         }
       }
 
-      await this.ensureDb()
-        .insert(this.schema.inferenceErrors)
-        .values({
-          requestId,
-          date: new Date().toISOString(),
-          apiKey: effectiveApiKey,
+      const { errorMessage, errorStack, serializedDetails } = measureSync(
+        'error_serialize',
+        (): {
+          errorMessage: string;
+          errorStack: string | null;
+          serializedDetails: string | null;
+        } => ({
           errorMessage: error.message || String(error),
           errorStack: error.stack || null,
-          details: this.normalizeErrorDetails(details),
-          createdAt: Date.now(),
-        });
+          serializedDetails: this.normalizeErrorDetails(details),
+        })
+      );
+      const serializedBytes = totalSerializedBytes(errorMessage, errorStack, serializedDetails);
+
+      await measureAsync(
+        'error_insert',
+        async () => {
+          await this.ensureDb().insert(this.schema.inferenceErrors).values({
+            requestId,
+            date: new Date().toISOString(),
+            apiKey: effectiveApiKey,
+            errorMessage,
+            errorStack,
+            details: serializedDetails,
+            createdAt: Date.now(),
+          });
+        },
+        serializedBytes
+      );
 
       logger.debug(`Inference error saved for request ${requestId}`);
 

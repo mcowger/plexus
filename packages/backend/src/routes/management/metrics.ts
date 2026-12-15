@@ -5,7 +5,7 @@
  * GET /v0/management/metrics (protected by X-Admin-Key, same as all
  * other management routes).
  *
- * All metrics are computed in parallel from three sources:
+ * Cached metrics use three sources. Runtime diagnostics are sampled separately:
  *   1. The request_usage table (cumulative counters, per-dimension breakdowns,
  *      today's totals, in-flight concurrency counts).
  *   2. CooldownManager (active provider cooldowns – in-memory, no DB query).
@@ -22,6 +22,7 @@ import { and, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { FastifyInstance } from 'fastify';
 
 import { getSchema } from '../../db/client';
+import { startRuntimeMetrics } from '../../services/observability/runtime-metrics';
 import { UsageStorageService } from '../../services/observability/usage-storage';
 import { ConcurrencyTracker } from '../../services/runtime/concurrency-tracker';
 import { CooldownManager } from '../../services/runtime/cooldown-manager';
@@ -161,6 +162,50 @@ export async function registerMetricsRoutes(
   fastify: FastifyInstance,
   usageStorage: UsageStorageService
 ) {
+  const runtime = startRuntimeMetrics();
+  fastify.addHook('onClose', async () => runtime.close());
+  fastify.get('/v0/management/metrics/runtime', async (_, reply) => {
+    return reply.header('Cache-Control', 'no-store').send(runtime.windows());
+  });
+
+  function runtimeBlock() {
+    const { delayMs, stages } = runtime.snapshot();
+    return (
+      [
+        metricBlock(
+          'plexus_event_loop_delay_ms',
+          'gauge',
+          'Gateway event loop delay over the last completed minute (10 ms resolution).',
+          Object.entries(delayMs).map(([stat, value]) => ({ labels: { stat }, value }))
+        ),
+        metricBlock(
+          'plexus_stage_operations_total',
+          'counter',
+          'Timed operations since gateway start, including failures.',
+          stages.map(({ stage, count }) => ({ labels: { stage }, value: count }))
+        ),
+        metricBlock(
+          'plexus_stage_duration_seconds_total',
+          'counter',
+          'Cumulative elapsed seconds per stage, including waits for asynchronous stages.',
+          stages.map(({ stage, ms }) => ({ labels: { stage }, value: ms / 1000 }))
+        ),
+        metricBlock(
+          'plexus_stage_max_duration_ms',
+          'gauge',
+          'Longest operation per stage in the last completed minute.',
+          stages.map(({ stage, maxMs }) => ({ labels: { stage }, value: maxMs }))
+        ),
+        metricBlock(
+          'plexus_stage_bytes_total',
+          'counter',
+          'Bytes processed where sizes are available, counted independently per stage.',
+          stages.map(({ stage, bytes }) => ({ labels: { stage }, value: bytes }))
+        ),
+      ].join('\n\n') + '\n'
+    );
+  }
+
   fastify.get('/v0/management/metrics', async (_request, reply) => {
     reply.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
 
@@ -168,7 +213,7 @@ export async function registerMetricsRoutes(
     const now = Date.now();
     if (cachedMetricsBody !== null && now < cacheExpiresAt) {
       reply.header('X-Metrics-Cache', 'HIT');
-      return reply.send(cachedMetricsBody);
+      return reply.send(cachedMetricsBody + runtimeBlock());
     }
 
     reply.header('X-Metrics-Cache', 'MISS');
@@ -1035,7 +1080,7 @@ export async function registerMetricsRoutes(
       cachedMetricsBody = body;
       cacheExpiresAt = Date.now() + getCacheTtlMs();
 
-      return reply.send(body);
+      return reply.send(body + runtimeBlock());
     } catch (err: any) {
       // Invalidate the cache on error so the next scrape retries immediately.
       cachedMetricsBody = null;

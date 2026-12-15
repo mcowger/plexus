@@ -8,7 +8,7 @@ import { logger } from './logger';
 // Tokenizer (o200k_base, lazy singleton with heuristic fallback)
 // ---------------------------------------------------------------------------
 
-let _encoder: Tiktoken | null = null;
+let _encoder: { tokenizer: Tiktoken; pieces: RegExp } | null = null;
 let _encoderFailed = false;
 
 const MAX_TOKENIZE_CHARS = 256_000;
@@ -17,12 +17,11 @@ const MIN_UNIQUE_CHARS = 8;
 // js-tiktoken's merge loop is quadratic per piece. Use its own boundaries so
 // a long run after an ordinary prefix can't evade the entropy sample.
 const MAX_PIECE_CHARS = 256;
-const TOKEN_PIECES = new RegExp(o200k.pat_str, 'gu');
 
-function getEncoder(): Tiktoken | null {
+function getEncoder() {
   if (_encoder || _encoderFailed) return _encoder;
   try {
-    _encoder = new Tiktoken(o200k);
+    _encoder = { pieces: new RegExp(o200k.pat_str, 'gu'), tokenizer: new Tiktoken(o200k) };
   } catch (err) {
     _encoderFailed = true;
     logger.warn('o200k_base encoder failed to load; falling back to heuristic', err);
@@ -60,15 +59,34 @@ export function estimateTokens(text: string): number {
   if (text.length > MAX_TOKENIZE_CHARS || looksRepetitive(text)) {
     return estimateTokensHeuristic(text);
   }
-  if (text.length >= MAX_PIECE_CHARS) {
-    for (const [piece] of text.matchAll(TOKEN_PIECES)) {
-      if (piece.length >= MAX_PIECE_CHARS) return estimateTokensHeuristic(text);
-    }
-  }
-  const enc = getEncoder();
-  if (enc) {
+  const encoder = getEncoder();
+  if (encoder) {
     try {
-      return enc.encode(text).length;
+      const { tokenizer, pieces } = encoder;
+      if (text.length <= MAX_PIECE_CHARS) return tokenizer.encode(text).length;
+      // Keep ordinary spans intact. A long identifier must not change how we
+      // count the rest of the prompt, and CJK prose can be a single piece.
+      let offset = 0;
+      let total = 0;
+      for (const match of text.matchAll(pieces)) {
+        const piece = match[0];
+        if (piece.length <= MAX_PIECE_CHARS) continue;
+        if (match.index > offset) total += tokenizer.encode(text.slice(offset, match.index)).length;
+        offset = match.index + piece.length;
+        if (looksRepetitive(piece)) {
+          total += estimateTokensHeuristic(piece);
+          continue;
+        }
+        for (let start = 0; start < piece.length;) {
+          let end = Math.min(start + MAX_PIECE_CHARS, piece.length);
+          const last = piece.charCodeAt(end - 1);
+          if (end < piece.length && last >= 0xd800 && last <= 0xdbff) end--;
+          total += tokenizer.encode(piece.slice(start, end)).length;
+          start = end;
+        }
+      }
+      if (offset < text.length) total += tokenizer.encode(text.slice(offset)).length;
+      return total;
     } catch (err) {
       logger.debug('encode failed, using heuristic', err);
     }

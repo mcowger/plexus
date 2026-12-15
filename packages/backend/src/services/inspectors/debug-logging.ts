@@ -4,9 +4,17 @@ import { createParser, type EventSourceParser } from 'eventsource-parser';
 
 import { logger } from '../../utils/logger';
 import { DebugManager } from '../observability/debug-manager';
+import { measureSync } from '../observability/runtime-metrics';
 import { BaseInspector } from './base';
 
 const MAX_DEBUG_BUFFER_SIZE = 10 * 1024 * 1024; // 10MB
+const UTF8_DECODER = new TextDecoder();
+
+function isSillyEnabled(): boolean {
+  return typeof logger.isLevelEnabled === 'function'
+    ? logger.isLevelEnabled('silly')
+    : logger.level === 'silly';
+}
 const RESPONSES_TERMINAL_EVENT_TYPES = new Set([
   'response.completed',
   'response.failed',
@@ -79,19 +87,13 @@ export class DebugLoggingInspector extends BaseInspector {
 
   private captureChunk(chunk: any): void {
     if (this.finalized) return;
-    if (logger.level === 'silly') {
-      logger.silly(
-        `[Inspector:${this.mode}] Request ${this.requestId} received chunk, length: ${chunk.length || chunk.toString().length}: ${chunk.toString()}`
-      );
-    }
-
     let chunkStr: string;
     if (typeof chunk === 'string') {
       chunkStr = chunk;
     } else if (Buffer.isBuffer(chunk)) {
       chunkStr = chunk.toString('utf8');
     } else if (chunk instanceof Uint8Array) {
-      chunkStr = new TextDecoder().decode(chunk);
+      chunkStr = UTF8_DECODER.decode(chunk);
     } else if (chunk && typeof chunk === 'object') {
       chunkStr = `${JSON.stringify(chunk)}\n`;
     } else {
@@ -103,6 +105,12 @@ export class DebugLoggingInspector extends BaseInspector {
       }
     }
 
+    if (isSillyEnabled()) {
+      logger.silly(
+        `[Inspector:${this.mode}] Request ${this.requestId} received chunk, length: ${chunkStr.length}: ${chunkStr}`
+      );
+    }
+
     // Terminal detection keeps running even after the debug body is
     // truncated: a >10MB stream still needs its terminal frame observed so
     // usage and captures finalize before the client can close. The parser is
@@ -111,6 +119,8 @@ export class DebugLoggingInspector extends BaseInspector {
     if (!this.truncated) {
       if (this.totalSize + chunkStr.length > MAX_DEBUG_BUFFER_SIZE) {
         this.truncated = true;
+        // Resume any partial event before adding the truncation marker.
+        this.initializeTruncationParser();
         this.bodyChunks.push('\n\n[DEBUG OUTPUT TRUNCATED - Exceeded 10MB limit]');
         logger.warn(`Request ${this.requestId} debug output truncated at ${this.totalSize} bytes`);
       } else {
@@ -118,17 +128,47 @@ export class DebugLoggingInspector extends BaseInspector {
         this.bodyChunks.push(chunkStr);
       }
     }
-    if (this.truncated && this.providerApiType === 'oauth') {
-      const usage = chunk.message?.usage ?? chunk.error?.usage;
-      if (usage)
-        this.trailingMetadata = { usage: this.mapOAuthUsage(usage), finishReason: chunk.reason };
-    }
     this.terminalEventParser?.feed(chunkStr);
   }
 
   private initializeTerminalEventDetection(): void {
-    if (!['responses', 'chat', 'messages', 'gemini'].includes(this.providerApiType)) return;
-    this.terminalEventParser = createParser({
+    // Responses needs eager parsing for terminal events (and for usage when
+    // the body cap trips); chat needs it to spot `[DONE]`. messages/gemini
+    // usage comes from body reconstruction until truncation, so their parser
+    // is created lazily in initializeTruncationParser().
+    if (this.providerApiType === 'responses' || this.providerApiType === 'chat') {
+      this.terminalEventParser = this.createTerminalEventParser();
+    }
+  }
+
+  private initializeTruncationParser(): void {
+    if (this.terminalEventParser) return;
+    if (this.providerApiType !== 'messages' && this.providerApiType !== 'gemini') return;
+    this.terminalEventParser = this.createTerminalEventParser();
+    // Only the unfinished SSE frame needs replay. Look backwards across
+    // chunks for two line endings, counting a split CRLF as one.
+    let next = '';
+    for (let i = this.bodyChunks.length - 1; i >= 0; i--) {
+      const chunk = this.bodyChunks[i]!;
+      for (let j = chunk.length - 1; j >= 0; j--) {
+        const ch = chunk[j]!;
+        if (ch === '\n' || ch === '\r') {
+          if (next === '\r' || (next === '\n' && ch === '\n')) {
+            this.terminalEventParser.feed(chunk.slice(j + 1));
+            for (let k = i + 1; k < this.bodyChunks.length; k++) {
+              this.terminalEventParser.feed(this.bodyChunks[k]!);
+            }
+            return;
+          }
+        }
+        next = ch;
+      }
+    }
+    for (const chunk of this.bodyChunks) this.terminalEventParser.feed(chunk);
+  }
+
+  private createTerminalEventParser(): EventSourceParser {
+    return createParser({
       onEvent: ({ data }) => {
         if (this.finalized) return;
         if (this.providerApiType === 'chat' && data.trim() === CHAT_TERMINAL_EVENT_DATA) {
@@ -199,49 +239,54 @@ export class DebugLoggingInspector extends BaseInspector {
     if (this.finalized) return;
     this.finalized = true;
 
-    const rawBody = this.bodyChunks.join('');
-    logger.silly(
-      `[Inspector:${this.mode}] Request ${this.requestId} capture finalized, captured ${this.bodyChunks.length} chunks, total size: ${rawBody.length} bytes`
-    );
+    const chunkCount = this.bodyChunks.length;
+    const rawBody = chunkCount === 1 ? this.bodyChunks[0]! : this.bodyChunks.join('');
+    const rawBodyBytes = Buffer.byteLength(rawBody);
+    this.bodyChunks.length = 0;
+    if (isSillyEnabled()) {
+      logger.silly(
+        `[Inspector:${this.mode}] Request ${this.requestId} capture finalized, captured ${chunkCount} chunks, total size: ${rawBodyBytes} bytes`
+      );
+    }
     try {
-      let reconstructed: any = null;
-      switch (this.providerApiType) {
-        case 'chat':
-          reconstructed = this.reconstructChatCompletions(rawBody);
-          break;
-        case 'responses':
-          reconstructed = this.reconstructResponses(rawBody);
-          break;
-        case 'messages':
-          reconstructed = this.reconstructMessages(rawBody);
-          break;
-        case 'gemini':
-          reconstructed = this.reconstructGemini(rawBody);
-          break;
-        // Bedrock Converse unary responses are a single JSON object; the chat
-        // reconstructor returns the parsed object unchanged for that shape.
-        // ConverseStream is an AWS event-stream binary and is intentionally
-        // NOT reconstructed here (no SSE frames to read); raw-passthrough
-        // observes its `metadata` event with BedrockEventStreamMetadataObserver.
-        case 'bedrock-converse':
-          reconstructed = this.reconstructChatCompletions(rawBody);
-          break;
-        case 'bedrock-converse-stream':
-          break;
-        case 'oauth':
-          reconstructed = this.reconstructOAuth(rawBody);
-          break;
-        // Bridged image output (services/dispatch/image-model-bridge.ts) is
-        // already unified — there is no provider wire format to reconstruct,
-        // and its usage is recorded from the client-facing transformed
-        // snapshot instead. No-op rather than a spurious "Unknown
-        // providerApiType" warning on every bridged stream.
-        case 'images':
-        case 'unknown':
-          break;
-        default:
-          logger.warn(`Unknown providerApiType: ${this.providerApiType}`);
-      }
+      let reconstructed = measureSync(
+        'reconstruction',
+        () => {
+          switch (this.providerApiType) {
+            case 'chat':
+              return this.reconstructChatCompletions(rawBody);
+            case 'responses':
+              return this.reconstructResponses(rawBody);
+            case 'messages':
+              return this.reconstructMessages(rawBody);
+            case 'gemini':
+              return this.reconstructGemini(rawBody);
+            // Bedrock Converse unary responses are a single JSON object; the chat
+            // reconstructor returns the parsed object unchanged for that shape.
+            // ConverseStream is an AWS event-stream binary and is intentionally
+            // NOT reconstructed here (no SSE frames to read); raw-passthrough
+            // observes its `metadata` event with BedrockEventStreamMetadataObserver.
+            case 'bedrock-converse':
+              return this.reconstructChatCompletions(rawBody);
+            case 'bedrock-converse-stream':
+              return null;
+            case 'oauth':
+              return this.reconstructOAuth(rawBody);
+            // Bridged image output (services/dispatch/image-model-bridge.ts) is
+            // already unified — there is no provider wire format to reconstruct,
+            // and its usage is recorded from the client-facing transformed
+            // snapshot instead. No-op rather than a spurious "Unknown
+            // providerApiType" warning on every bridged stream.
+            case 'images':
+            case 'unknown':
+              return null;
+            default:
+              logger.warn(`Unknown providerApiType: ${this.providerApiType}`);
+              return null;
+          }
+        },
+        rawBodyBytes
+      );
       if (this.trailingMetadata) {
         reconstructed ??= {};
         // Anthropic sends input and output counts in separate events.
@@ -283,8 +328,7 @@ export class DebugLoggingInspector extends BaseInspector {
    * alongside the standard `data:` events. These are ignored by eventsource-parser
    * but contain valuable actual cost information.
    */
-  private extractProviderCostFromSSEComments(fullBody: string): any | null {
-    const lines = fullBody.split(/\r?\n/);
+  private extractProviderCostFromSSEComments(lines: readonly string[]): any | null {
     let lastCost: any = null;
 
     for (const line of lines) {
@@ -307,8 +351,7 @@ export class DebugLoggingInspector extends BaseInspector {
    * Providers emit `: energy {"energy_kwh": ...}` as SSE comments
    * alongside the standard `data:` events. These contain actual energy usage.
    */
-  private extractProviderEnergyFromSSEComments(fullBody: string): any | null {
-    const lines = fullBody.split(/\r?\n/);
+  private extractProviderEnergyFromSSEComments(lines: readonly string[]): any | null {
     let lastEnergy: any = null;
 
     for (const line of lines) {
@@ -329,13 +372,14 @@ export class DebugLoggingInspector extends BaseInspector {
   private reconstructChatCompletions(fullBody: string): any {
     const trimmed = fullBody.trim();
     if (!trimmed) return null;
+    const lines = fullBody.split(/\r?\n/);
 
     // Try parsing as a single JSON object (non-streaming)
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
       try {
         const parsed = JSON.parse(trimmed);
         // Check for provider-reported cost in SSE comments even for non-streaming
-        const providerCost = this.extractProviderCostFromSSEComments(fullBody);
+        const providerCost = this.extractProviderCostFromSSEComments(lines);
         if (providerCost) {
           parsed.providerReportedCost = providerCost;
         }
@@ -345,12 +389,11 @@ export class DebugLoggingInspector extends BaseInspector {
       }
     }
 
-    const lines = fullBody.split(/\r?\n/);
     let snapshot: any = null;
 
     // Extract provider-reported cost and energy from SSE comment lines
-    const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-    const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+    const providerCost = this.extractProviderCostFromSSEComments(lines);
+    const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
 
     for (const line of lines) {
       if (!line.startsWith('data:')) continue;
@@ -381,13 +424,14 @@ export class DebugLoggingInspector extends BaseInspector {
   private reconstructResponses(fullBody: string): any {
     const trimmed = fullBody.trim();
     if (!trimmed) return null;
+    const lines = fullBody.split(/\r?\n/);
 
     // Try parsing as a single JSON object (non-streaming)
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
       try {
         const parsed = JSON.parse(trimmed);
-        const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-        const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+        const providerCost = this.extractProviderCostFromSSEComments(lines);
+        const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
         if (providerCost) {
           parsed.providerReportedCost = providerCost;
         }
@@ -400,12 +444,11 @@ export class DebugLoggingInspector extends BaseInspector {
       }
     }
 
-    const lines = fullBody.split(/\r?\n/);
     let snapshot: any = null;
 
     // Extract provider-reported cost and energy from SSE comment lines
-    const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-    const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+    const providerCost = this.extractProviderCostFromSSEComments(lines);
+    const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
 
     for (const line of lines) {
       if (!line.startsWith('data:')) continue;
@@ -434,13 +477,14 @@ export class DebugLoggingInspector extends BaseInspector {
   private reconstructMessages(fullBody: string): any {
     const trimmed = fullBody.trim();
     if (!trimmed) return null;
+    const lines = fullBody.split(/\r?\n/);
 
     // Try parsing as a single JSON object (non-streaming)
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
       try {
         const parsed = JSON.parse(trimmed);
-        const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-        const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+        const providerCost = this.extractProviderCostFromSSEComments(lines);
+        const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
         if (providerCost) {
           parsed.providerReportedCost = providerCost;
         }
@@ -453,12 +497,11 @@ export class DebugLoggingInspector extends BaseInspector {
       }
     }
 
-    const lines = fullBody.split(/\r?\n/);
     let snapshot: any = null;
 
     // Extract provider-reported cost and energy from SSE comment lines
-    const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-    const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+    const providerCost = this.extractProviderCostFromSSEComments(lines);
+    const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
 
     for (const line of lines) {
       if (!line.startsWith('data:')) continue;
@@ -487,13 +530,14 @@ export class DebugLoggingInspector extends BaseInspector {
   private reconstructGemini(fullBody: string): any {
     const trimmed = fullBody.trim();
     if (!trimmed) return null;
+    const lines = fullBody.split(/\r?\n/);
 
     // Try parsing as a single JSON object (non-streaming)
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
       try {
         const parsed = JSON.parse(trimmed);
-        const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-        const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+        const providerCost = this.extractProviderCostFromSSEComments(lines);
+        const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
         if (providerCost) {
           parsed.providerReportedCost = providerCost;
         }
@@ -506,7 +550,6 @@ export class DebugLoggingInspector extends BaseInspector {
       }
     }
 
-    const lines = fullBody.split(/\r?\n/);
     let snapshot: any = null;
 
     for (const line of lines) {
@@ -523,8 +566,8 @@ export class DebugLoggingInspector extends BaseInspector {
     }
 
     // Attach provider-reported cost and energy if found in SSE comments
-    const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-    const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+    const providerCost = this.extractProviderCostFromSSEComments(lines);
+    const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
     if (providerCost && snapshot) {
       snapshot.providerReportedCost = providerCost;
     }
@@ -614,8 +657,8 @@ export class DebugLoggingInspector extends BaseInspector {
     }
 
     // Extract provider-reported cost and energy from SSE comment lines
-    const providerCost = this.extractProviderCostFromSSEComments(fullBody);
-    const providerEnergy = this.extractProviderEnergyFromSSEComments(fullBody);
+    const providerCost = this.extractProviderCostFromSSEComments(lines);
+    const providerEnergy = this.extractProviderEnergyFromSSEComments(lines);
     if (providerCost) {
       snapshot.providerReportedCost = providerCost;
     }

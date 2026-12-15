@@ -589,6 +589,13 @@
       "when": 1797297992620,
       "tag": "0083_auto_schema_update",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "6",
+      "when": 1797299897394,
+      "tag": "0084_add_legacy_provider_estimate_column",
+      "breakpoints": true
     }
   ]
 }

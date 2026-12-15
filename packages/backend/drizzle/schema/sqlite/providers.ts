@@ -19,6 +19,8 @@ export const providers = sqliteTable(
     stallCooldown: integer('stall_cooldown').notNull().default(0),
     allow100PercentUtilization: integer('allow_100_percent_utilization').notNull().default(0),
     discount: real('discount'),
+    // Deprecated. Older releases select this column when loading providers.
+    estimateTokens: integer('estimate_tokens').notNull().default(0),
     useClaudeMasking: integer('use_claude_masking').notNull().default(0),
     messagesBearerAuth: integer('messages_bearer_auth').notNull().default(0), // Also send Authorization: Bearer on Messages
     geminiThinkingEnabled: integer('gemini_thinking_enabled').notNull().default(0),

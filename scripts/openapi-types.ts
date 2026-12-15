@@ -3662,12 +3662,24 @@ export interface paths {
      *
      *     ## Caching
      *
-     *     Results are cached for `PLEXUS_METRICS_CACHE_TTL_MS` milliseconds
+     *     Results except runtime diagnostics are cached for `PLEXUS_METRICS_CACHE_TTL_MS` milliseconds
      *     (default 15 seconds). The `X-Metrics-Cache` response header indicates:
      *     - `HIT` — Response served from cache
      *     - `MISS` — Fresh scrape performed
      *
      *     ## Metric families (~40 total)
+     *
+     *     ### Runtime diagnostics
+     *     - `plexus_event_loop_delay_ms{stat}` — p50, p95, p99 and max sampled at 10 ms resolution
+     *     - `plexus_stage_max_duration_ms{stage}` — longest operation per stage
+     *     - `plexus_stage_operations_total{stage}` — operations including failures
+     *     - `plexus_stage_duration_seconds_total{stage}` — elapsed time, including waits for async stages
+     *     - `plexus_stage_bytes_total{stage}` — bytes where available, counted independently per stage
+     *
+     *     Gauges cover the last completed minute, or the current partial minute during startup.
+     *     Counters start at process launch. Compare `probe_wait` (including upstream reads) with
+     *     `probe_parse` (local work only). `error_read`, `request_transform` and database inserts
+     *     can also include waits. Stages overlap, so don't sum their durations as CPU time.
      *
      *     ### Cumulative counters
      *     - `plexus_requests_total` — Total inference requests by API type
@@ -3717,6 +3729,26 @@ export interface paths {
      *     **Admin only** — limited principals receive 403.
      */
     get: operations['getV0ManagementMetrics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/v0/management/metrics/runtime': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Gateway runtime history (admin only)
+     * @description The live partial minute followed by up to 60 completed minutes, newest first. History resets on restart. Stage values cover each interval, not process totals.
+     */
+    get: operations['getV0ManagementMetricsRuntime'];
     put?: never;
     post?: never;
     delete?: never;
@@ -14316,6 +14348,58 @@ export interface operations {
       };
       /** @description Scrape failed; an error comment is returned in the body. */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getV0ManagementMetricsRuntime: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Event loop delay and stage measurements in milliseconds. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @description Unix timestamp in milliseconds */
+            startedAt: number;
+            delayMs: {
+              p50: number;
+              p95: number;
+              p99: number;
+              max: number;
+            };
+            stages: {
+              stage: string;
+              count: number;
+              /** @description Total elapsed time */
+              ms: number;
+              maxMs: number;
+              /** @description Zero when unavailable */
+              bytes: number;
+            }[];
+          }[];
+        };
+      };
+      /** @description Authentication required. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admin access required. */
+      403: {
         headers: {
           [name: string]: unknown;
         };

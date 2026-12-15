@@ -1,16 +1,17 @@
-import { BarChart3, Gauge, LayoutDashboard, Zap } from 'lucide-react';
+import { Activity, BarChart3, Gauge, LayoutDashboard, Zap } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import { LiveTab } from '../components/dashboard/tabs/LiveTab';
 import { OverallTab } from '../components/dashboard/tabs/OverallTab';
 import { PerformanceTab } from '../components/dashboard/tabs/PerformanceTab';
+import { RuntimeTab } from '../components/dashboard/tabs/RuntimeTab';
 import { UsageTab } from '../components/dashboard/tabs/UsageTab';
 import { Tabs } from '../components/ui/Tabs';
 import { useAuth } from '../contexts/AuthContext';
 import type { CustomDateRange } from '../lib/date';
 
-type TabId = 'overall' | 'live' | 'usage' | 'performance';
+type TabId = 'overall' | 'live' | 'usage' | 'performance' | 'runtime';
 type TimeRange = 'hour' | 'day' | 'week' | 'month' | 'custom';
 type LiveWindowPeriod = 5 | 15 | 30 | 1440 | 10080 | 43200;
 
@@ -58,7 +59,23 @@ export const Dashboard = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab') as TabId | null;
 
-  const tabs = useMemo(() => (isLimited ? [OVERALL_TAB, ...BASE_TABS] : BASE_TABS), [isLimited]);
+  const tabs = useMemo(
+    () =>
+      isLimited
+        ? [OVERALL_TAB, ...BASE_TABS]
+        : [
+            ...BASE_TABS,
+            {
+              value: 'runtime' as const,
+              label: (
+                <span className="inline-flex items-center gap-2">
+                  <Activity size={14} /> Runtime
+                </span>
+              ),
+            },
+          ],
+    [isLimited]
+  );
 
   const defaultTabId: TabId = isLimited ? 'overall' : 'live';
   const activeTab: TabId =
@@ -128,6 +145,7 @@ export const Dashboard = () => {
           />
         )}
         {activeTab === 'performance' && <PerformanceTab />}
+        {activeTab === 'runtime' && !isLimited && <RuntimeTab />}
       </div>
     </div>
   );

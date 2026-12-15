@@ -37,6 +37,7 @@ export const api = {
   getSummaryData: usageApi.getSummaryData,
   getUsageData: usageApi.getUsageData,
   getTodayMetrics: usageApi.getTodayMetrics,
+  getRuntimeMetrics: usageApi.getRuntimeMetrics,
   getProviderPerformance: usageApi.getProviderPerformance,
   clearProviderPerformance: usageApi.clearProviderPerformance,
   getLogs: usageApi.getLogs,

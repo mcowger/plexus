@@ -1,0 +1,1 @@
+ALTER TABLE "providers" ADD COLUMN "estimate_tokens" boolean DEFAULT false NOT NULL;

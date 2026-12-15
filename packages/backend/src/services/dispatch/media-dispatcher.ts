@@ -51,6 +51,7 @@ import {
 } from '../videos/video-upstream';
 import type { RetryAttemptRecord } from './dispatcher-types';
 import { EmbeddingsTransformerFactory } from './embeddings-transformer-factory';
+import { readProviderErrorBody } from './error-body';
 import { ImageGenerationTransformerFactory } from './image-transformer-factory';
 import {
   type AttemptTimeout,
@@ -775,7 +776,7 @@ export class MediaDispatcher {
         }
 
         if (!response.ok) {
-          const errorText = await response.text();
+          const errorText = await readProviderErrorBody(response);
           attemptTimeout.signal.throwIfAborted();
           logger.error(`Embeddings request failed: ${url}`, {
             status: response.status,
@@ -1029,7 +1030,7 @@ export class MediaDispatcher {
         }
 
         if (!response.ok) {
-          const errorText = await response.text();
+          const errorText = await readProviderErrorBody(response);
           attemptTimeout.signal.throwIfAborted();
           const canRetry =
             failoverEnabled &&
@@ -1285,7 +1286,7 @@ export class MediaDispatcher {
         }
 
         if (!response.ok) {
-          const errorText = await response.text();
+          const errorText = await readProviderErrorBody(response);
           attemptTimeout.signal.throwIfAborted();
           const canRetry =
             failoverEnabled &&
@@ -1570,7 +1571,7 @@ export class MediaDispatcher {
         }
 
         if (!response.ok) {
-          const errorText = await response.text();
+          const errorText = await readProviderErrorBody(response);
           attemptTimeout.signal.throwIfAborted();
           await host.handleProviderError(
             response,
@@ -1758,7 +1759,7 @@ export class MediaDispatcher {
         }
 
         if (!response.ok) {
-          const errorText = await response.text();
+          const errorText = await readProviderErrorBody(response);
           attemptTimeout.signal.throwIfAborted();
           await host.handleProviderError(
             response,
@@ -1921,7 +1922,7 @@ export class MediaDispatcher {
         }
 
         if (!response.ok) {
-          const errorText = await response.text();
+          const errorText = await readProviderErrorBody(response);
           attemptTimeout.signal.throwIfAborted();
           await host.handleProviderError(
             response,

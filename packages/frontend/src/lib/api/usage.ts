@@ -3,6 +3,7 @@ import type {
   ConcurrencyData,
   DashboardData,
   ProviderPerformanceData,
+  RuntimeWindow,
   Stat,
   TodayMetrics,
   UsageData,
@@ -25,6 +26,12 @@ import {
   STAT_LABELS,
 } from './core';
 import { getCooldowns } from './settings';
+
+export async function getRuntimeMetrics(signal: AbortSignal): Promise<RuntimeWindow[]> {
+  const response = await fetchWithAuth(`${API_BASE}/v0/management/metrics/runtime`, { signal });
+  if (!response.ok) throw new Error('Failed to load runtime metrics');
+  return response.json();
+}
 
 export const USAGE_CACHE_TTL_MS = 20000;
 export const usageRequestCache = new Map<

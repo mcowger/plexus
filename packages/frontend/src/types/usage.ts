@@ -17,6 +17,12 @@ export interface UsageData {
   cacheWriteTokens: number;
 }
 
+export interface RuntimeWindow {
+  startedAt: number;
+  delayMs: Record<'p50' | 'p95' | 'p99' | 'max', number>;
+  stages: { stage: string; count: number; ms: number; maxMs: number; bytes: number }[];
+}
+
 export interface TodayMetrics {
   requests: number;
   inputTokens: number;

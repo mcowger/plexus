@@ -1,6 +1,7 @@
 import { getConfig } from '../../config';
 import { fetchWithSession } from '../../utils/fetch-sessions';
 import type { StallConfig } from '../inspectors/stall-inspector';
+import { measureSync } from '../observability/runtime-metrics';
 import { probeStreamingStart as probeStreamStart } from '../probes/stream-probe';
 
 export type AttemptTimeout = {
@@ -40,10 +41,11 @@ export async function executeUpstreamRequest(
   payload: any,
   signal?: AbortSignal
 ): Promise<Response> {
+  const body: string | undefined = measureSync('request_serialize', () => JSON.stringify(payload));
   return fetchWithSession(url, {
     method: 'POST',
     headers,
-    body: JSON.stringify(payload),
+    body,
     signal,
   });
 }

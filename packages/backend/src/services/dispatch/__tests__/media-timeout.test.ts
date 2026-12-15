@@ -5,6 +5,7 @@ import { setConfigForTesting, validateConfig } from '../../../config';
 import { ConcurrencyTracker } from '../../runtime/concurrency-tracker';
 import { CooldownManager } from '../../runtime/cooldown-manager';
 import { Dispatcher } from '../dispatcher';
+import { MAX_PROVIDER_ERROR_BODY_BYTES } from '../error-body';
 
 const model = 'media-timeout';
 const upstreamModel = 'upstream-model';
@@ -120,6 +121,37 @@ describe('media provider timeouts', () => {
 
       await advanceTimersByTimeAsync(1000);
       expect(fetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(false);
+    }
+  );
+
+  test.each(['embeddings', 'transcriptions', 'speech'] as const)(
+    '%s caps a large non-2xx error body',
+    async (type) => {
+      configure(type, undefined, false);
+      const largeDetail = 'invalid input '.repeat(10_000);
+      fetch.mockImplementation(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: { message: 'upstream rejected', detail: largeDetail },
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } }
+          )
+      );
+
+      let failure: { routingContext?: { providerResponse?: string } } | undefined;
+      try {
+        await media[type].dispatch(new Dispatcher());
+      } catch (caught) {
+        failure = caught as { routingContext?: { providerResponse?: string } };
+      }
+      expect(failure).toBeDefined();
+      const providerResponse = failure?.routingContext?.providerResponse;
+
+      expect(providerResponse).toContain('upstream rejected');
+      expect(providerResponse).toContain('[truncated after');
+      expect(providerResponse).not.toContain(largeDetail);
+      expect(providerResponse?.length).toBeLessThan(MAX_PROVIDER_ERROR_BODY_BYTES + 128);
     }
   );
 

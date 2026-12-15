@@ -2,6 +2,7 @@ import bearerAuth from '@fastify/bearer-auth';
 import { FastifyInstance } from 'fastify';
 
 import { Dispatcher } from '../../services/dispatch/dispatcher';
+import { recordStage } from '../../services/observability/runtime-metrics';
 import { UsageStorageService } from '../../services/observability/usage-storage';
 import { QuotaEnforcer } from '../../services/quota/quota-enforcer';
 import { VideoJobStorageService } from '../../services/videos/video-job-storage';
@@ -31,6 +32,29 @@ export async function registerInferenceRoutes(
 
   // Protected Routes (v1 and v1beta)
   fastify.register(async (protectedRoutes) => {
+    // Time just Fastify's parser, excluding upload and the downstream done callback.
+    const { onProtoPoisoning, onConstructorPoisoning } = protectedRoutes.initialConfig;
+    const parse = protectedRoutes.getDefaultJsonParser(
+      onProtoPoisoning ?? 'error',
+      onConstructorPoisoning ?? 'error'
+    );
+    protectedRoutes.removeContentTypeParser('application/json');
+    protectedRoutes.addContentTypeParser<string>(
+      'application/json',
+      { parseAs: 'string' },
+      (request, body, done) => {
+        const start = performance.now();
+        parse(request, body, (error, parsed) => {
+          recordStage(
+            'json_parse',
+            performance.now() - start,
+            Number(request.headers['content-length'] ?? Buffer.byteLength(body))
+          );
+          done(error, parsed);
+        });
+      }
+    );
+
     const auth = createAuthHook();
 
     protectedRoutes.addHook('onRequest', auth.onRequest);

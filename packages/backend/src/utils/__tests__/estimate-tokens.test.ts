@@ -58,25 +58,28 @@ describe('estimateTokens', () => {
   // not hide a trailing long run. A single huge run becomes one tokenizer
   // piece, and js-tiktoken's BPE merge loop is quadratic in piece length.
   // Scaled down: the run is still far below MAX_TOKENIZE_CHARS.
-  test('routes long whitespace run after varied prefix to heuristic', () => {
-    const prefix = 'The quick brown fox jumps over the lazy dog. '.repeat(20);
-    const text = `${prefix}${' '.repeat(6000)}`;
-
-    expect(estimateTokens(text)).toBe(estimateTokensHeuristic(text));
+  test('counts long CJK prose in bounded chunks without replacing the whole message with a heuristic', () => {
+    const sentence = '日本語の文章を正確に処理する必要があります';
+    const text = sentence.repeat(32);
+    const expected = estimateTokens(sentence) * 32;
+    expect(Math.abs(estimateTokens(text) - expected)).toBeLessThan(expected * 0.1);
   });
 
-  test('routes long non-whitespace run after varied prefix to heuristic', () => {
-    const prefix = 'The quick brown fox jumps over the lazy dog. '.repeat(20);
-
-    // Mixed scripts and alternating whitespace can each form a single piece.
+  test('uses a heuristic only for a repetitive run between varied spans', () => {
+    const prefix = 'The quick brown fox jumps over the lazy dog.'.repeat(20);
+    const suffix = '. Another unrelated sentence.';
     for (const run of [
+      ' '.repeat(6000),
       'x'.repeat(6000),
       'aé'.repeat(3000),
       'ab'.repeat(3000),
       ' \t'.repeat(3000),
     ]) {
-      const text = `${prefix}${run}`;
-      expect(estimateTokens(text)).toBe(estimateTokensHeuristic(text));
+      const text = `${prefix}\n${run}\n${suffix}`;
+      // The tokenizer may group the adjacent newlines into the run.
+      const expected =
+        estimateTokens(prefix) + estimateTokensHeuristic(run) + estimateTokens(suffix);
+      expect(Math.abs(estimateTokens(text) - expected)).toBeLessThan(5);
     }
   });
 });
