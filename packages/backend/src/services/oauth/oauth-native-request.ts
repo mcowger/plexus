@@ -28,6 +28,7 @@ import {
   applyClaudeCodeMasking,
   getStainlessHeaders,
   REQUIRED_BETAS,
+  restoreToolUseNames,
   reverseToolRenames,
 } from '../../transformers/oauth/masking';
 import type { RenamePair } from '../../transformers/oauth/masking/types';
@@ -408,8 +409,11 @@ function prepareAnthropicOAuthRequest(
  *
  * This is a single map inverted — it never touches names the caller didn't send
  * (e.g. injected synthetic Claude Code tools), and it restores the caller's
- * EXACT original name (not a blind lowercase guess). Identity when no caller
- * tool was renamed.
+ * EXACT original name (not a blind lowercase guess).
+ *
+ * The model can still call a tool by a name that was never on the wire, so
+ * `restoreToolUseNames` then maps a near miss back to the one declared tool it
+ * matches. Identity when the caller declared no tools.
  */
 function buildFrameReverser(
   callerToolNames: readonly string[],
@@ -427,10 +431,10 @@ function buildFrameReverser(
     }
   }
 
-  if (reversePairs.length === 0) {
+  if (callerToolNames.length === 0) {
     return (frame) => frame;
   }
-  return (frame) => reverseToolRenames(frame, reversePairs);
+  return (frame) => restoreToolUseNames(reverseToolRenames(frame, reversePairs), callerToolNames);
 }
 
 // ─── Codex (OpenAI Responses via the ChatGPT backend) ───────────────────────
