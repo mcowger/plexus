@@ -162,7 +162,9 @@ export function transformResponsesStream(stream: ReadableStream): ReadableStream
               // Tool call arguments delta
               hasFunctionCall = true;
               const toolCallIndex = getToolCallIndex(data);
-              functionCallIndexesWithHandledArguments.add(toolCallIndex);
+              // An empty delta carries nothing, so the arguments can still
+              // arrive whole in a later `done` event.
+              if (data.delta) functionCallIndexesWithHandledArguments.add(toolCallIndex);
               controller.enqueue({
                 id: responseId,
                 model: responseModel,
