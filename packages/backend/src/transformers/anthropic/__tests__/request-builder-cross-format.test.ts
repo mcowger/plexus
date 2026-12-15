@@ -56,6 +56,7 @@ describe('leading system and developer messages', () => {
     const built = await fromChat({
       messages: [
         { role: 'system', content: '' },
+        { role: 'system', content: [text(' '), text('')] },
         { role: 'system', content: 'real' },
         { role: 'user', content: 'hi' },
       ],

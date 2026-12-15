@@ -68,8 +68,8 @@ function withMessageCacheControl<T extends { cache_control?: unknown }>(
 }
 
 /**
- * The text blocks of a system/developer message. Claude Code-specific billing
- * header blocks are dropped: they are only valid for the pi-ai OAuth Claude
+ * The text blocks of a system/developer message, without blank ones, which
+ * Anthropic rejects. Claude Code-specific billing header blocks are dropped: they are only valid for the pi-ai OAuth Claude
  * Code path and must not be forwarded via the translation path to upstream
  * messages endpoints.
  */
@@ -84,7 +84,8 @@ function toSystemBlocks({ content, cache_control }: UnifiedMessage): SystemBlock
         !(
           block.type === 'text' &&
           typeof block.text === 'string' &&
-          block.text.trimStart().startsWith('x-anthropic-billing-header:')
+          (block.text.trim() === '' ||
+            block.text.trimStart().startsWith('x-anthropic-billing-header:'))
         )
     )
     .map((block: any) => ({
