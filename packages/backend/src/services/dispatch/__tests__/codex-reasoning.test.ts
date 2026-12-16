@@ -6,6 +6,7 @@ import { OAuthAuthManager } from '../../oauth/oauth-auth-manager';
 import * as discovery from '../../providers/provider-model-discovery';
 import type { CodexReasoningCapabilities } from '../../providers/provider-model-discovery';
 import type { RouteResult } from '../../routing/router';
+import { migrateCodexReasoningEffort } from '../codex-reasoning';
 import { buildRequestPayload } from '../request-payload-builder';
 
 const luna = 'gpt-6-luna';
@@ -116,6 +117,21 @@ test('uses the catalog of the selected Codex model for top-level and replayed ef
   ]);
   expect(body.input[0]).toEqual(update('minimal'));
   expect(body.input[2]).toEqual(update('persistent'));
+});
+
+test('migrateCodexReasoningEffort moves top-level effort without overriding an existing one', () => {
+  const payload = { model: 'm', reasoning_effort: 'off', input: [] };
+  const migrated = migrateCodexReasoningEffort(payload);
+
+  expect(migrated).toEqual({ model: 'm', reasoning: { effort: 'off' }, input: [] });
+  expect(payload).toHaveProperty('reasoning_effort', 'off');
+
+  const existing = migrateCodexReasoningEffort({
+    reasoning: { effort: 'high', summary: 'auto' },
+    reasoning_effort: 'off',
+  });
+  expect(existing.reasoning).toEqual({ effort: 'high', summary: 'auto' });
+  expect(existing).not.toHaveProperty('reasoning_effort');
 });
 
 test('leaves effort unset through fallback and uses bundled Luna limits during an outage', async () => {

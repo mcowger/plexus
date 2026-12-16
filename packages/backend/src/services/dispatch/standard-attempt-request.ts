@@ -27,6 +27,7 @@ import {
   planStrictToolSchemaStrip,
   planThinkingSignatureStrip,
   planUnsupportedParamStrip,
+  recordRejectedEncryptedReasoning,
   refundAdvisorResultStrip,
   refundEncryptedReasoningStrip,
   refundStrictToolSchemaStrip,
@@ -35,6 +36,7 @@ import {
   stripEncryptedReasoningItems,
   stripLiteUnsupportedTools,
   stripOptionalToolSchemaProperties,
+  stripPreviouslyRejectedEncryptedReasoning,
   stripThinkingSignatureBlocks,
 } from './dispatcher-auto-compat';
 import type { RetryAttemptRecord } from './dispatcher-types';
@@ -265,6 +267,19 @@ async function runStandardAttempt(
     // iteration — see the comment on `pristineStallConfig` above.
     effectiveStallConfig = pristineStallConfig;
 
+    if (getApiBaseType(targetApiType) === 'responses') {
+      const proactiveStrip = stripPreviouslyRejectedEncryptedReasoning(
+        providerPayload,
+        route.config
+      );
+      if (proactiveStrip.strippedCount > 0) {
+        providerPayload = proactiveStrip.payload;
+        logger.debug(
+          `Auto-compat: ${route.provider}/${route.model} replayed encrypted reasoning previously rejected by this target — stripped ${proactiveStrip.strippedCount} reasoning item(s) before sending`
+        );
+      }
+    }
+
     // Rebuild from the client/base headers and layer on the beta implied by the
     // current payload, so a strip that removed `speed` also loses the auto beta.
     headers = { ...baseHeaders };
@@ -455,6 +470,7 @@ async function runStandardAttempt(
         if (rejectedReasoningId) {
           const stripResult = stripEncryptedReasoningItems(providerPayload, rejectedReasoningId);
           if (stripResult.strippedCount > 0) {
+            recordRejectedEncryptedReasoning(route.config, rejectedReasoningId);
             providerPayload = stripResult.payload;
             logger.warn(
               `Auto-compat: ${route.provider}/${route.model} rejected encrypted reasoning — ` +
