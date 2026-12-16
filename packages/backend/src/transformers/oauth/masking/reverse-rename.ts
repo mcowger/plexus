@@ -30,6 +30,15 @@ import { logger } from '../../../utils/logger';
 import { NON_CC_TOOL_NAMESPACE } from './cc-namespace-shape';
 import type { RenamePair } from './types';
 
+/** `JSON` with number source text, which TypeScript's lib does not type yet. */
+const SourceJSON = JSON as unknown as {
+  parse(
+    text: string,
+    reviver: (key: string, value: unknown, context: { source: string }) => unknown
+  ): any;
+  rawJSON(text: string): unknown;
+};
+
 function escapeForRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -94,7 +103,10 @@ export function restoreToolUseNames(frame: string, declared: readonly string[]):
 
   let payload: any;
   try {
-    payload = JSON.parse(match[2]!);
+    // Keep each number's source text: a double would round a large ID in `input`.
+    payload = SourceJSON.parse(match[2]!, (_key, value, { source }) =>
+      typeof value === 'number' ? SourceJSON.rawJSON(source) : value
+    );
   } catch {
     return frame;
   }

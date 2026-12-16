@@ -79,6 +79,18 @@ describe('masked response tool names', () => {
     }
   });
 
+  it('keeps numbers exactly as the model wrote them when it repairs a name', () => {
+    const { reverseResponseFrame } = prepare(KILO_TOOLS);
+    const block = (name: string) =>
+      `{"type":"tool_use","id":"t1","name":"${name}","input":{"record_id":9007199254740993,"ratio":1.0,"list":[-0,1e400]}}`;
+    const full = (name: string) => `{"type":"message","content":[${block(name)}]}`;
+    const stream = (name: string) =>
+      `data: {"type":"content_block_start","index":0,"content_block":${block(name)}}`;
+
+    expect(reverseResponseFrame(full('Read'))).toBe(full('read'));
+    expect(reverseResponseFrame(stream('Read'))).toBe(stream('read'));
+  });
+
   it('works when no declared tool had to be renamed', () => {
     const { reverseResponseFrame } = prepare(['mcp__files__read']);
 
