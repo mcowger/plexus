@@ -26,7 +26,18 @@
  * from a real tool_use.name match without this scoping.
  */
 
+import { logger } from '../../../utils/logger';
+import { NON_CC_TOOL_NAMESPACE } from './cc-namespace-shape';
 import type { RenamePair } from './types';
+
+/** `JSON` with number source text, which TypeScript's lib does not type yet. */
+const SourceJSON = JSON as unknown as {
+  parse(
+    text: string,
+    reviver: (key: string, value: unknown, context: { source: string }) => unknown
+  ): any;
+  rawJSON(text: string): unknown;
+};
 
 function escapeForRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -56,4 +67,60 @@ export function reverseToolRenames(text: string, pairs: readonly RenamePair[]): 
     }
   }
   return result;
+}
+
+/** The one declared tool `name` can only mean, or undefined when unsure. */
+function matchDeclaredTool(name: string, declared: readonly string[]): string | undefined {
+  const candidates = [name.toLowerCase()];
+  if (candidates[0]!.startsWith(NON_CC_TOOL_NAMESPACE)) {
+    candidates.push(candidates[0]!.slice(NON_CC_TOOL_NAMESPACE.length));
+  }
+  for (const candidate of candidates) {
+    const matches = declared.filter((tool) => tool.toLowerCase() === candidate);
+    if (matches.length > 0) return matches.length === 1 ? matches[0] : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Fallback for a `tool_use` name that `reverseToolRenames()` could not restore.
+ *
+ * Under masking the model sometimes calls a tool by a name that was never on
+ * the wire, such as `Read` for a tool sent as `mcp__client__read`. The client
+ * then fails the call as an unknown tool. When the name matches exactly one
+ * declared tool, ignoring case and the masking namespace, use that tool's name.
+ *
+ * Only `tool_use` blocks are read, so text and tool arguments never match, and
+ * a frame that needs no repair is returned byte-identical.
+ *
+ * @param frame - One SSE line, or a full JSON body
+ * @param declared - Tool names exactly as the caller sent them
+ */
+export function restoreToolUseNames(frame: string, declared: readonly string[]): string {
+  if (!frame.includes('"tool_use"')) return frame;
+  const match = /^(data:\s*)?(\{.*\})(\s*)$/s.exec(frame);
+  if (!match) return frame;
+
+  let payload: any;
+  try {
+    // Keep each number's source text: a double would round a large ID in `input`.
+    payload = SourceJSON.parse(match[2]!, (_key, value, { source }) =>
+      typeof value === 'number' ? SourceJSON.rawJSON(source) : value
+    );
+  } catch {
+    return frame;
+  }
+
+  let repaired = false;
+  const blocks = Array.isArray(payload.content) ? payload.content : [payload.content_block];
+  for (const block of blocks) {
+    if (block?.type !== 'tool_use' || typeof block.name !== 'string') continue;
+    if (declared.includes(block.name)) continue;
+    const tool = matchDeclaredTool(block.name, declared);
+    if (tool === undefined) continue;
+    logger.debug(`Claude masking: mapped tool call '${block.name}' to declared tool '${tool}'`);
+    block.name = tool;
+    repaired = true;
+  }
+  return repaired ? `${match[1] ?? ''}${JSON.stringify(payload)}${match[3]}` : frame;
 }
