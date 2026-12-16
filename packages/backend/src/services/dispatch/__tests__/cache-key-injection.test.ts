@@ -52,6 +52,12 @@ describe('resolveCacheKeyInjection', () => {
       'prompt_cache_key'
     );
   });
+
+  it('defaults Codex OAuth to prompt_cache_key unless turned off', () => {
+    const codex = { oauth_provider: 'openai-codex' } as ProviderConfig;
+    expect(resolveCacheKeyInjection(codex)).toBe('prompt_cache_key');
+    expect(resolveCacheKeyInjection({ ...codex, cache_key_injection: 'off' })).toBeUndefined();
+  });
 });
 
 describe('deriveCacheInjectionKey', () => {
@@ -94,6 +100,17 @@ describe('deriveCacheInjectionKey', () => {
     expect(deriveCacheInjectionKey(req)).toBe<unknown>(StickySessionManager.computeSessionKey(req));
   });
 
+  it('ignores x-client-request-id, which changes on every request', () => {
+    const req = request({
+      cacheRoutingHeaders: { 'x-client-request-id': 'req-1' },
+      messages: [
+        { role: 'system', content: 'sys' },
+        { role: 'user', content: 'hi' },
+      ] as any,
+    });
+    expect(deriveCacheInjectionKey(req)).toBe<unknown>(StickySessionManager.computeSessionKey(req));
+  });
+
   it('returns undefined when no client or Plexus key exists', () => {
     expect(deriveCacheInjectionKey(request({ messages: [] }))).toBeUndefined();
   });
@@ -108,6 +125,23 @@ describe('applyBodyCacheKeyInjection', () => {
       'responses'
     );
     expect(out.prompt_cache_key).toBe('k');
+  });
+
+  it('keeps the key already in the body on the Codex default, but not on an explicit setting', () => {
+    const body = { input: [], prompt_cache_key: 'thread-1' };
+    const req = request({ cacheRoutingHeaders: { session_id: 'sess-1' } });
+    const codex = { oauth_provider: 'openai-codex' } as const;
+    expect(applyBodyCacheKeyInjection(body, route(codex), req, 'responses').prompt_cache_key).toBe(
+      'thread-1'
+    );
+    expect(
+      applyBodyCacheKeyInjection(
+        body,
+        route({ ...codex, cache_key_injection: 'prompt_cache_key' }),
+        req,
+        'responses'
+      ).prompt_cache_key
+    ).toBe('sess-1');
   });
 
   it('does not add unknown fields to messages targets', () => {

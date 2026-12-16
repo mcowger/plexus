@@ -1252,8 +1252,8 @@ export function ProviderAdvancedEditor({
                     style={{ lineHeight: 1.35 }}
                   >
                     Inject Plexus's derived per-run cache/session key into this field so upstream
-                    prompt-cache routing doesn't depend on the client. Meta OAuth defaults to
-                    prompt_cache_key.
+                    prompt-cache routing doesn't depend on the client. Meta and Codex OAuth default
+                    to prompt_cache_key.
                   </div>
                 </div>
               </div>

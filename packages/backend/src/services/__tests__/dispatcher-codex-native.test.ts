@@ -14,6 +14,7 @@ import * as discovery from '../providers/provider-model-discovery';
 // Cross-format requests and unsupported extensions are transformed.
 
 const { Dispatcher } = await import('../dispatch/dispatcher');
+const { OpenAITransformer } = await import('../../transformers/openai');
 const { ResponsesTransformer } = await import('../../transformers/responses');
 
 // A minimal but real-shaped Codex Responses SSE stream from the backend. The
@@ -666,6 +667,80 @@ describe('Native Codex OAuth pass-through', () => {
       content: [{ type: 'input_text', text: 'Alpha' }],
     });
     expect(sent.instructions).toBe('');
+  });
+
+  describe('prompt cache key', () => {
+    async function sendChat(body: Record<string, unknown>, config = codexOAuthConfig()) {
+      setConfigForTesting(config);
+      fetchSpy.mockClear();
+      fetchSpy.mockResolvedValue(
+        new Response(UPSTREAM_SSE, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      );
+      const originalBody = { model: 'codex-alias', stream: true, ...body };
+      const request = await new OpenAITransformer().parseRequest(originalBody);
+      request.incomingApiType = 'chat';
+      request.originalBody = originalBody;
+      await new Dispatcher().dispatch(request);
+      const [, init] = fetchSpy.mock.calls[0] as [unknown, RequestInit];
+      const headers = new Headers(init.headers);
+      return {
+        body: JSON.parse(init.body as string).prompt_cache_key,
+        sessionId: headers.get('session-id'),
+        clientRequestId: headers.get('x-client-request-id'),
+      };
+    }
+
+    const opening = (question: string) => [
+      { role: 'system', content: 'sys' },
+      { role: 'user', content: question },
+    ];
+
+    test("sends a Chat client's own key in the body and session headers", async () => {
+      expect(await sendChat({ messages: opening('a'), prompt_cache_key: 'chat-1' })).toEqual({
+        body: 'chat-1',
+        sessionId: 'chat-1',
+        clientRequestId: 'chat-1',
+      });
+    });
+
+    test('gives each Chat conversation one key that lasts across its turns', async () => {
+      const first = await sendChat({ messages: opening('a') });
+      const later = await sendChat({
+        messages: [
+          ...opening('a'),
+          { role: 'assistant', content: 'b' },
+          { role: 'user', content: 'c' },
+        ],
+      });
+      const other = await sendChat({ messages: opening('different') });
+
+      expect(first.body).toBeString();
+      expect(first.sessionId).toBe(first.body);
+      expect(later).toEqual(first);
+      expect(other.body).not.toBe(first.body);
+    });
+
+    test('sends no key when injection is off', async () => {
+      const config = codexOAuthConfig();
+      config.providers.Codex.cache_key_injection = 'off';
+      expect(await sendChat({ messages: opening('a') }, config)).toEqual({
+        body: undefined,
+        sessionId: null,
+        clientRequestId: null,
+      });
+    });
+
+    test("keeps Codex CLI's own key when its session header differs", async () => {
+      setConfigForTesting(codexOAuthConfig());
+      const request = codexCliRequest();
+      request.cacheRoutingHeaders = { session_id: 'parent-session' };
+      await new Dispatcher().dispatch(request);
+      const [, init] = fetchSpy.mock.calls[0] as [unknown, RequestInit];
+      expect(JSON.parse(init.body as string).prompt_cache_key).toBe('sess-cli-1');
+    });
   });
 
   test('aggregates backend Responses SSE for a non-streaming Chat Completions client', async () => {

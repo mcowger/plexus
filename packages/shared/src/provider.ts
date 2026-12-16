@@ -44,13 +44,15 @@ export function isBodyCacheKeyInjectionField(value: string): boolean {
  * leave the client request untouched. Shared by the backend resolver and the
  * frontend editor so the two cannot drift.
  *
- * Meta (Muse) OAuth defaults to `prompt_cache_key` because its Responses
- * prompt caching depends on a routing key clients may omit or vary.
+ * Meta (Muse) and Codex OAuth default to `prompt_cache_key` because their
+ * Responses prompt caching depends on a routing key clients may omit or vary.
  */
 export function getDefaultCacheKeyInjection(
   oauthProvider: string | undefined
 ): ProviderCacheKeyInjection | undefined {
-  return oauthProvider === 'meta' ? 'prompt_cache_key' : undefined;
+  return oauthProvider === 'meta' || oauthProvider === 'openai-codex'
+    ? 'prompt_cache_key'
+    : undefined;
 }
 
 export interface ProviderCacheKeyInjectionOption {
@@ -69,7 +71,7 @@ export const PROVIDER_CACHE_KEY_INJECTION_OPTIONS: ProviderCacheKeyInjectionOpti
     value: 'prompt_cache_key',
     label: 'Body: prompt_cache_key',
     description:
-      'OpenAI / Meta Responses (and Chat Completions) prompt-cache routing key. The default for Meta OAuth.',
+      'OpenAI / Meta Responses (and Chat Completions) prompt-cache routing key. The default for Meta and Codex OAuth.',
   },
   {
     value: 'session_id',

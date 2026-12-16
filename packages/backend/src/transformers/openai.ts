@@ -124,6 +124,9 @@ export class OpenAITransformer implements Transformer {
       tool_choice: input.tool_choice,
       reasoning: input.reasoning,
       ...(responseFormat !== undefined ? { response_format: responseFormat } : {}),
+      ...(typeof input.prompt_cache_key === 'string'
+        ? { prompt_cache_key: input.prompt_cache_key }
+        : {}),
     };
   }
 

@@ -36,7 +36,7 @@ function toHeaderSafeValue(value: string): string {
  *
  * - Explicit `off` disables injection.
  * - Any other explicit value wins.
- * - Unset falls back to `getDefaultCacheKeyInjection` (Meta OAuth →
+ * - Unset falls back to `getDefaultCacheKeyInjection` (Meta and Codex OAuth →
  *   `prompt_cache_key`); otherwise the client request is left untouched.
  */
 export function resolveCacheKeyInjection(
@@ -60,6 +60,9 @@ export function resolveCacheKeyInjection(
  *    every turn and is not a stable cache key.
  * 3. Nothing — when neither is available, inject nothing rather than bucket all
  *    callers under one shared key.
+ *
+ * `x-client-request-id` is not used: clients may send a new one per request,
+ * which would change the key every turn.
  */
 export function deriveCacheInjectionKey(request: UnifiedChatRequest): string | undefined {
   const routing = request.cacheRoutingHeaders;
@@ -67,7 +70,6 @@ export function deriveCacheInjectionKey(request: UnifiedChatRequest): string | u
     routing?.session_id ??
     routing?.['x-session-affinity'] ??
     routing?.['x-session-id'] ??
-    routing?.['x-client-request-id'] ??
     routing?.['x-multi-turn-session-id'] ??
     request.prompt_cache_key;
   if (session) return session;
@@ -89,6 +91,15 @@ export function applyBodyCacheKeyInjection(
   const field = resolveCacheKeyInjection(route.config);
   if (!field || !isBodyCacheKeyInjectionField(field)) return payload;
   if (!BODY_INJECTION_API_TYPES.has(getApiBaseType(targetApiType))) return payload;
+  // Codex CLI sends its own thread key, which can differ from its session header.
+  // Only an explicit setting may replace it.
+  if (
+    payload[field] &&
+    !route.config.cache_key_injection &&
+    route.config.oauth_provider === 'openai-codex'
+  ) {
+    return payload;
+  }
   const value = deriveCacheInjectionKey(request);
   if (!value) return payload;
   return { ...payload, [field]: value };

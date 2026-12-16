@@ -343,7 +343,7 @@ export const ProviderConfigSchema = z
     /**
      * Inject Plexus's derived per-run cache/session key into this field on
      * upstream requests. `undefined` leaves the client's request unchanged,
-     * except Meta OAuth routes which default to `prompt_cache_key`.
+     * except Meta and Codex OAuth routes which default to `prompt_cache_key`.
      */
     cache_key_injection: ProviderCacheKeyInjectionSchema.optional(),
     /**
