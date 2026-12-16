@@ -89,46 +89,61 @@ const STATIC_CLAUDE_CODE_PROMPT = [
 
 const CLAUDE_CODE_IDENTITY_TEXT = "You are Claude Code, Anthropic's official CLI for Claude.";
 
+const REMINDER_OPENING = `<system-reminder>
+As you answer the user's questions, you can use the following context from the system:
+`;
+
+const REMINDER_CLOSING = `
+
+IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.
+</system-reminder>
+`;
+
+type TextBlock = { type: 'text'; text: string; cache_control?: unknown };
+
 /**
- * Returns a NEW messages array with a `<system-reminder>` block prepended
- * to the first user message's content. Never mutates the input array or
- * any message object within it — builds a new message object and a new
- * array via `slice`/spread instead of `unshift`/property assignment, so
- * callers can safely retain a reference to the original `messages` (or
- * `body.messages`) after calling this.
+ * Wraps the caller's system blocks in ONE `<system-reminder>` that spans a
+ * text part per block. Separate parts let each block keep its own
+ * `cache_control`, and leave an earlier block byte-identical (so still cached)
+ * when a later one changes.
  */
-function prependToFirstUserMessage(messages: any[], text: string): any[] {
+function buildReminderParts(blocks: TextBlock[]): TextBlock[] {
+  return blocks.map(({ text, cache_control }, index) => ({
+    type: 'text',
+    text:
+      (index === 0 ? REMINDER_OPENING : '\n\n') +
+      text +
+      (index === blocks.length - 1 ? REMINDER_CLOSING : ''),
+    ...(cache_control != null ? { cache_control } : {}),
+  }));
+}
+
+/**
+ * Returns a NEW messages array with `parts` prepended to the first user
+ * message's content, or as a new first message when there is no user message.
+ * Never mutates the input array or any message object within it — builds a new
+ * message object and a new array via `slice`/spread instead of
+ * `unshift`/property assignment, so callers can safely retain a reference to
+ * the original `messages` (or `body.messages`) after calling this.
+ */
+function prependToFirstUserMessage(messages: any[], parts: TextBlock[]): any[] {
   if (!Array.isArray(messages)) {
     return messages;
   }
 
   const firstUserIdx = messages.findIndex((m) => m?.role === 'user');
   if (firstUserIdx < 0) {
-    return messages;
+    return [{ role: 'user', content: parts }, ...messages];
   }
-
-  const prefixBlock = `<system-reminder>
-As you answer the user's questions, you can use the following context from the system:
-${text}
-
-IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.
-</system-reminder>
-`;
 
   const msg = messages[firstUserIdx];
-  let newContent: any;
-  if (Array.isArray(msg.content)) {
-    newContent =
-      msg.content.length === 0
-        ? [{ type: 'text', text: prefixBlock }]
-        : [{ type: 'text', text: prefixBlock }, ...msg.content];
-  } else if (typeof msg.content === 'string') {
-    newContent = prefixBlock + msg.content;
-  } else {
-    return messages;
-  }
+  const ownContent = Array.isArray(msg.content)
+    ? msg.content
+    : typeof msg.content === 'string' && msg.content.trim()
+      ? [{ type: 'text', text: msg.content }]
+      : [];
 
-  const newMsg = { ...msg, content: newContent };
+  const newMsg = { ...msg, content: [...parts, ...ownContent] };
   return [...messages.slice(0, firstUserIdx), newMsg, ...messages.slice(firstUserIdx + 1)];
 }
 
@@ -137,7 +152,7 @@ IMPORTANT: this context may or may not be relevant to your tasks. You should not
  * (billing header placeholder + CC identity + static CC system prompt) and
  * relocates whatever real system content was present (pi-ai's own
  * `context.systemPrompt` block, i.e. the caller's real system prompt) into
- * the first user message as a `<system-reminder>` block.
+ * the first user message as a `<system-reminder>` block, markers included.
  *
  * Must run BEFORE CCH signing (`sign-billing.ts`), since signing hashes
  * over the finalized body and this function is what produces the unsigned
@@ -162,7 +177,7 @@ export function injectClaudeCodeIdentity(body: any): any {
   // Collect all real text content (identity/billing blocks excluded) for
   // relocation — i.e. the caller's own system prompt, however pi-ai framed
   // it. Mirrors v1's injectClaudeCodeSystemPrompt exactly.
-  const userSystemParts: string[] = [];
+  const userSystemBlocks: TextBlock[] = [];
   for (const part of existingSystem) {
     if (part?.type !== 'text') continue;
     const txt = typeof part.text === 'string' ? part.text : '';
@@ -170,7 +185,7 @@ export function injectClaudeCodeIdentity(body: any): any {
     if (!trimmed) continue;
     if (trimmed.startsWith(BILLING_HEADER_PREFIX)) continue;
     if (trimmed === CLAUDE_CODE_IDENTITY_TEXT) continue;
-    userSystemParts.push(txt);
+    userSystemBlocks.push({ type: 'text', text: txt, cache_control: part.cache_control });
   }
 
   result.system = [
@@ -179,8 +194,11 @@ export function injectClaudeCodeIdentity(body: any): any {
     { type: 'text', text: STATIC_CLAUDE_CODE_PROMPT },
   ];
 
-  if (userSystemParts.length > 0) {
-    result.messages = prependToFirstUserMessage(body.messages, userSystemParts.join('\n\n'));
+  if (userSystemBlocks.length > 0) {
+    result.messages = prependToFirstUserMessage(
+      body.messages,
+      buildReminderParts(userSystemBlocks)
+    );
   }
 
   return result;

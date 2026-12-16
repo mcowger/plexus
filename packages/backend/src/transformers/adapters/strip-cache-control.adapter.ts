@@ -16,9 +16,10 @@ import type { ProviderAdapter } from '../../types/provider-adapter';
  * and Mistral last keeps its markers on Claude and loses them on Mistral.
  *
  * Touched: top-level `cache_control`, message / system / Responses input
- * entries, their content blocks (and blocks nested in `content`), and
- * top-level tool entries. Tool JSON schemas are never walked, so a parameter
- * named `cache_control` survives. Unchanged payloads keep their reference.
+ * entries, their content blocks (and blocks nested in `content`), their tool
+ * calls, and top-level tool entries. Tool JSON schemas and call arguments are
+ * never walked, so a parameter named `cache_control` survives. Unchanged
+ * payloads keep their reference.
  */
 export const stripCacheControlAdapter: ProviderAdapter = {
   name: 'strip_cache_control',
@@ -63,7 +64,7 @@ function withoutCacheControl(obj: Record<string, any>): Record<string, any> {
   return rest;
 }
 
-/** Message, system block, content block or tool_result block (recurses into `content`). */
+/** Message (with its tool calls), system block or content block; recurses into `content`. */
 function stripEntry(entry: any): any {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
   let out = entry;
@@ -71,6 +72,10 @@ function stripEntry(entry: any): any {
   if (Array.isArray(entry.content)) {
     const content = mapArray(entry.content, stripEntry);
     if (content !== entry.content) out = { ...out, content };
+  }
+  if (Array.isArray(entry.tool_calls)) {
+    const toolCalls = mapArray(entry.tool_calls, stripTool);
+    if (toolCalls !== entry.tool_calls) out = { ...out, tool_calls: toolCalls };
   }
   return out;
 }

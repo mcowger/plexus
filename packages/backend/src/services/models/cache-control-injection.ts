@@ -3,9 +3,11 @@
  *
  * An Anthropic prompt cache is a prefix cache keyed on `cache_control`
  * breakpoints. A request that arrives on `/v1/chat/completions` or
- * `/v1/responses` and is translated to Messages never carries breakpoints (the
- * incoming formats have no way to express them), so every turn pays full input
+ * `/v1/responses` and is translated to Messages rarely carries breakpoints (the
+ * incoming formats have no standard way to express them), so every turn pays full input
  * price. This module fills those breakpoints in at the highest-value positions.
+ * A chat client may still send `cache_control` as an extension; the Messages
+ * builder maps it, and such a client then owns its own placement.
  *
  * Placement follows Anthropic's render order — `tools` → `system` → `messages`
  * — and the documented cap of four breakpoints per request:
@@ -126,14 +128,43 @@ function buildMarker(ttl: CacheControlTtl | undefined): CacheControlMarker {
   return ttl === '5m' || ttl === '1h' ? { type: 'ephemeral', ttl } : { type: 'ephemeral' };
 }
 
-function isCacheableBlock(block: any): boolean {
+/** Whether Anthropic accepts a breakpoint on this block, marked already or not. */
+export function acceptsCacheControl(block: any): boolean {
   if (!block || typeof block !== 'object' || Array.isArray(block)) return false;
-  if (!isNil(block.cache_control)) return false;
   if (!CACHEABLE_BLOCK_TYPES.has(block.type)) return false;
   if (block.type === 'text' && (typeof block.text !== 'string' || block.text.trim() === '')) {
     return false;
   }
   return true;
+}
+
+function isCacheableBlock(block: any): boolean {
+  return acceptsCacheControl(block) && isNil(block.cache_control);
+}
+
+/**
+ * Drops the earliest breakpoints, in render order, until a payload fits
+ * Anthropic's limit. The latest ones cover the longest prefixes.
+ */
+export function trimCacheBreakpoints(payload: any): any {
+  let excess = countCacheBreakpoints(payload) - MAX_CACHE_BREAKPOINTS;
+  if (excess <= 0) return payload;
+
+  const trim = (block: any): any => {
+    if (excess <= 0 || !hasBreakpoint(block)) return block;
+    excess -= 1;
+    const { cache_control: _dropped, ...rest } = block;
+    return rest;
+  };
+  const trimAll = (blocks: any): any => (Array.isArray(blocks) ? blocks.map(trim) : blocks);
+
+  const tools = trimAll(payload.tools);
+  const system = trimAll(payload.system);
+  const messages = payload.messages.map((message: any) => ({
+    ...message,
+    content: trimAll(message.content),
+  }));
+  return { ...payload, tools, system, messages };
 }
 
 /** Returns the marked system value, or undefined when there is nothing to mark. */

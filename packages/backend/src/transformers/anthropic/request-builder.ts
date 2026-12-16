@@ -1,3 +1,7 @@
+import {
+  acceptsCacheControl,
+  trimCacheBreakpoints,
+} from '../../services/models/cache-control-injection';
 import type { UnifiedChatRequest, UnifiedMessage } from '../../types/unified';
 import { clampAnthropicEffortAndThinking } from './thinking-clamp';
 import { buildAnthropicToolChoice } from './tool-choice';
@@ -41,18 +45,40 @@ function toAnthropicImageSource(url: unknown, fallbackMediaType?: string): Anthr
 
 type SystemBlock = { type: string; text: string; cache_control?: unknown };
 
+/** `cache_control` as a spreadable field, absent rather than undefined. */
+function markerField(marker: unknown): { cache_control?: unknown } {
+  return marker !== undefined ? { cache_control: marker } : {};
+}
+
+/**
+ * Chat clients set `cache_control` on the message itself. Anthropic only takes
+ * it on a block, so it moves to the last block that can carry one. A marker
+ * already on that block wins.
+ */
+function withMessageCacheControl<T extends { cache_control?: unknown }>(
+  blocks: T[],
+  marker: unknown
+): T[] {
+  const index = marker ? blocks.findLastIndex(acceptsCacheControl) : -1;
+  if (index < 0) return blocks;
+  return blocks.with(index, {
+    ...blocks[index]!,
+    cache_control: blocks[index]!.cache_control ?? marker,
+  });
+}
+
 /**
  * The text blocks of a system/developer message, without blank ones, which
  * Anthropic rejects. Claude Code-specific billing header blocks are dropped: they are only valid for the pi-ai OAuth Claude
  * Code path and must not be forwarded via the translation path to upstream
  * messages endpoints.
  */
-function toSystemBlocks(content: UnifiedMessage['content']): SystemBlock[] {
+function toSystemBlocks({ content, cache_control }: UnifiedMessage): SystemBlock[] {
   if (typeof content === 'string') {
-    return content.trim() ? [{ type: 'text', text: content }] : [];
+    return content.trim() ? [{ type: 'text', text: content, ...markerField(cache_control) }] : [];
   }
   if (!Array.isArray(content)) return [];
-  return content
+  const blocks = content
     .filter(
       (block: any) =>
         !(
@@ -65,18 +91,20 @@ function toSystemBlocks(content: UnifiedMessage['content']): SystemBlock[] {
     .map((block: any) => ({
       type: block.type as string,
       text: block.text as string,
-      ...(block.cache_control !== undefined ? { cache_control: block.cache_control } : {}),
+      ...markerField(block.cache_control),
     }));
+  return withMessageCacheControl(blocks, cache_control);
 }
 
 /**
  * The request-level `system` value for the instructions that open the
- * conversation: one block per prompt, in order. A lone string stays a string.
+ * conversation: one block per prompt, in order. A lone string stays a string
+ * unless it needs a block to carry a cache marker.
  */
 function buildSystem(instructions: UnifiedMessage[]): string | SystemBlock[] | undefined {
-  const only = instructions.length === 1 ? instructions[0]!.content : undefined;
-  if (typeof only === 'string') return only;
-  const blocks = instructions.flatMap((message) => toSystemBlocks(message.content));
+  const only = instructions.length === 1 ? instructions[0]! : undefined;
+  if (typeof only?.content === 'string' && !only.cache_control) return only.content;
+  const blocks = instructions.flatMap(toSystemBlocks);
   return blocks.length > 0 ? blocks : undefined;
 }
 
@@ -154,12 +182,19 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
       }
       // Hoisting a later instruction into `system` would change the prompt and
       // invalidate its cache, so it stays where the caller put it.
-      const blocks = toSystemBlocks(msg.content);
+      const blocks = toSystemBlocks(msg);
       if (blocks.length > 0) {
         const reminder = blocks.map((block) => block.text).join('\n\n');
+        const marker = blocks.findLast((block) => block.cache_control)?.cache_control;
         messages.push({
           role: 'user',
-          content: [{ type: 'text', text: `<system-reminder>\n${reminder}\n</system-reminder>` }],
+          content: [
+            {
+              type: 'text',
+              text: `<system-reminder>\n${reminder}\n</system-reminder>`,
+              ...markerField(marker),
+            },
+          ],
         });
       }
     } else if (msg.role === 'user' || msg.role === 'assistant') {
@@ -195,13 +230,13 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
               content.push({
                 type: 'text',
                 text: part.text,
-                ...(part.cache_control !== undefined ? { cache_control: part.cache_control } : {}),
+                ...markerField(part.cache_control),
               });
             } else if (part.type === 'image_url') {
               content.push({
                 type: 'image',
                 source: toAnthropicImageSource(part.image_url?.url, part.media_type),
-                ...(part.cache_control !== undefined ? { cache_control: part.cache_control } : {}),
+                ...markerField(part.cache_control),
               });
             }
           }
@@ -215,11 +250,15 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
             id: tc.id,
             name: tc.function.name,
             input: parseToolCallInput(tc.function.arguments, tc.function.name),
+            ...markerField(tc.cache_control),
           });
         }
       }
 
-      messages.push({ role: msg.role, content });
+      messages.push({
+        role: msg.role,
+        content: withMessageCacheControl(content, msg.cache_control),
+      });
     } else if (msg.role === 'tool') {
       messages.push({
         role: 'user',
@@ -228,6 +267,7 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
             type: 'tool_result',
             tool_use_id: msg.tool_call_id,
             content: toToolResultContent(msg.content),
+            ...markerField(msg.cache_control),
           },
         ],
       });
@@ -282,6 +322,7 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
       'top_k',
       'stop_sequences',
       'prompt_cache_key',
+      'cache_control',
     ];
     for (const field of passthroughFields) {
       if (request.originalBody[field] !== undefined && payload[field] === undefined) {
@@ -330,5 +371,9 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
     };
   }
 
-  return clampAnthropicEffortAndThinking(payload, request.model);
+  const built = clampAnthropicEffortAndThinking(payload, request.model);
+  // A Messages client owns its markers; the API answers for an excess there.
+  return request.incomingApiType?.toLowerCase() === 'messages'
+    ? built
+    : trimCacheBreakpoints(built);
 }

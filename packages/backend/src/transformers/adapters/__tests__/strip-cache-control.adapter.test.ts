@@ -50,6 +50,43 @@ describe('strip_cache_control: chat completions target', () => {
     expect(stripped.messages.some((m: any) => m.role === 'system')).toBe(true);
   });
 
+  it('strips a marked tool call and keeps its arguments', async () => {
+    const body = {
+      ...ANTHROPIC_REQUEST,
+      messages: [
+        {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 't1',
+              name: 'get_time',
+              input: { cache_control: 'mine' },
+              cache_control: ephemeral,
+            },
+          ],
+        },
+      ],
+    };
+    const built = await new OpenAITransformer().transformRequest({
+      ...(await parseAnthropicRequest(body)),
+      incomingApiType: 'messages',
+      originalBody: body,
+    } as any);
+    const toolCall = (payload: any) =>
+      payload.messages.find((m: any) => m.tool_calls).tool_calls[0];
+    // Guard: gateways that forward markers to Claude do receive this one.
+    expect(toolCall(built).cache_control).toEqual(ephemeral);
+
+    const stripped = run(built);
+    expect(toolCall(stripped)).toEqual({
+      id: 't1',
+      type: 'function',
+      function: { name: 'get_time', arguments: '{"cache_control":"mine"}' },
+    });
+    expect(toolCall(built).cache_control).toEqual(ephemeral);
+  });
+
   it('keeps a tool parameter that happens to be named cache_control', () => {
     const out = run({
       tools: [

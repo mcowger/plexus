@@ -14,6 +14,15 @@ import { describe, expect, it } from 'bun:test';
 
 import { injectClaudeCodeIdentity } from '../cc-identity';
 
+/** The wrapper text is part of the prompt, so it is spelled out here in full. */
+const wrapped = (prompt: string) => `<system-reminder>
+As you answer the user's questions, you can use the following context from the system:
+${prompt}
+
+IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.
+</system-reminder>
+`;
+
 describe('injectClaudeCodeIdentity — non-mutation', () => {
   it('does not mutate the original message object when content is an array', () => {
     const originalMessage = { role: 'user', content: [{ type: 'text', text: 'hello' }] };
@@ -62,14 +71,16 @@ describe('injectClaudeCodeIdentity — non-mutation', () => {
     };
 
     const result = injectClaudeCodeIdentity(body);
-    const firstUser = result.messages.find((m: any) => m.role === 'user');
-    const content = Array.isArray(firstUser.content)
-      ? firstUser.content[0].text
-      : firstUser.content;
 
-    expect(content).toContain('<system-reminder>');
-    expect(content).toContain('caller system prompt');
-    expect(content).toContain('hello');
+    expect(result.messages).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: wrapped('caller system prompt') },
+          { type: 'text', text: 'hello' },
+        ],
+      },
+    ]);
   });
 
   it('preserves multiple instruction blocks and whitespace in array content', () => {
@@ -84,8 +95,9 @@ describe('injectClaudeCodeIdentity — non-mutation', () => {
       messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
     };
     const result = injectClaudeCodeIdentity(body);
-    expect(result.messages[0].content[0].text).toContain(`${first}\n\n${second}`);
-    expect(result.messages[0].content[1].text).toBe('hello');
+    const [a, b, user] = result.messages[0].content;
+    expect(a.text + b.text).toBe(wrapped(`${first}\n\n${second}`));
+    expect(user.text).toBe('hello');
     expect(result.system[2].text).not.toContain(first);
   });
 
@@ -95,7 +107,53 @@ describe('injectClaudeCodeIdentity — non-mutation', () => {
       system: instructions,
       messages: [{ role: 'user', content: 'Review this.' }],
     });
-    expect(result.messages[0].content).toContain(instructions);
-    expect(result.messages[0].content).toContain('Review this.');
+    expect(result.messages[0].content.map((part: any) => part.text)).toEqual([
+      wrapped(instructions),
+      'Review this.',
+    ]);
+  });
+
+  it('carries each block its own cache_control', () => {
+    const result = injectClaudeCodeIdentity({
+      system: [
+        { type: 'text', text: 'stable', cache_control: { type: 'ephemeral', ttl: '1h' } },
+        { type: 'text', text: 'middle' },
+        { type: 'text', text: 'last', cache_control: { type: 'ephemeral' } },
+      ],
+      messages: [{ role: 'user', content: 'hello' }],
+    });
+
+    expect(result.messages[0].content.map((part: any) => part.cache_control)).toEqual([
+      { type: 'ephemeral', ttl: '1h' },
+      undefined,
+      { type: 'ephemeral' },
+      undefined,
+    ]);
+  });
+
+  it('keeps a relocated block byte-identical when the blocks after it change', () => {
+    const firstPart = (later: string) =>
+      injectClaudeCodeIdentity({
+        system: [
+          { type: 'text', text: 'stable' },
+          { type: 'text', text: later },
+        ],
+        messages: [{ role: 'user', content: 'hello' }],
+      }).messages[0].content[0];
+
+    expect(firstPart('today is Monday')).toEqual(firstPart('today is Tuesday'));
+  });
+
+  it('adds a user message when there is none, so the prompt is not lost', () => {
+    const assistant = { role: 'assistant', content: 'hi' };
+    const relocated = {
+      role: 'user',
+      content: [{ type: 'text', text: wrapped('caller system prompt') }],
+    };
+    const run = (messages: unknown[]) =>
+      injectClaudeCodeIdentity({ system: 'caller system prompt', messages }).messages;
+
+    expect(run([])).toEqual([relocated]);
+    expect(run([assistant])).toEqual([relocated, assistant]);
   });
 });

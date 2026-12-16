@@ -86,6 +86,7 @@ export async function parseAnthropicRequest(input: any): Promise<UnifiedChatRequ
                 name: t.name,
                 arguments: JSON.stringify(t.input || {}),
               },
+              cache_control: t.cache_control,
             }));
           }
 
