@@ -130,6 +130,13 @@ export function ProviderQuotaEditor({
     ? QUOTA_CONFIG_MAP[selectedQuotaCheckerType]
     : null;
 
+  // Custom checkers first, then built-ins, each A-Z.
+  const sortedQuotaCheckerTypes = [...selectableQuotaCheckerTypes].sort(
+    (a, b) =>
+      Number(customCheckerIds.includes(b)) - Number(customCheckerIds.includes(a)) ||
+      a.localeCompare(b)
+  );
+
   return (
     <div className="flex flex-col gap-2">
       <label className="font-body text-text-secondary text-[13px] font-medium">Quota Checker</label>
@@ -142,7 +149,7 @@ export function ProviderQuotaEditor({
             onChange={(e) => setQuotaType(e.target.value)}
           >
             <option value="">&lt;none&gt;</option>
-            {selectableQuotaCheckerTypes.map((type) => (
+            {sortedQuotaCheckerTypes.map((type) => (
               <option key={type} value={type}>
                 {customCheckerIds.includes(type) ? `Custom: ${type}` : type}
               </option>
