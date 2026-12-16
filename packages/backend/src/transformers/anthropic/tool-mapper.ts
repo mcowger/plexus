@@ -1,4 +1,5 @@
 import { UnifiedTool } from '../../types/unified';
+import { logger } from '../../utils/logger';
 
 /**
  * Converts Anthropic's tool format to unified format.
@@ -69,4 +70,27 @@ export function convertUnifiedToolsToAnthropic(tools: UnifiedTool[]): any[] {
     }
     return result;
   });
+}
+
+/**
+ * Parses a replayed tool call's JSON arguments into a `tool_use` input.
+ *
+ * Anthropic requires an object. Clients can replay a call whose arguments were
+ * cut off or never sent, and one such call in the history must not fail every
+ * later turn, so anything else becomes `{}`.
+ */
+export function parseToolCallInput(args: unknown, toolName: string): Record<string, unknown> {
+  let input: unknown = args;
+  if (typeof args === 'string') {
+    try {
+      input = JSON.parse(args);
+    } catch {
+      input = undefined;
+    }
+  }
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    return input as Record<string, unknown>;
+  }
+  logger.debug(`Replaced unusable arguments on a replayed '${toolName}' call with {}`);
+  return {};
 }
