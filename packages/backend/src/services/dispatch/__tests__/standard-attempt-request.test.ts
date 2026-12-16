@@ -1,6 +1,6 @@
-import { describe, expect, it, mock, test } from 'bun:test';
+import { describe, expect, it, jest, mock, test } from 'bun:test';
 
-import { registerSpy } from '../../../../test/test-utils';
+import { advanceTimersByTimeAsync, registerSpy } from '../../../../test/test-utils';
 import type { UnifiedChatRequest } from '../../../types/unified';
 import type { StallConfig } from '../../inspectors/stall-inspector';
 import { OAuthAuthManager } from '../../oauth/oauth-auth-manager';
@@ -918,6 +918,114 @@ describe('executeStandardAttempt sticky expiration', () => {
       expect(host.recordStickySession).toHaveBeenCalledWith('session', route, request, 310_000);
     }
   );
+});
+
+describe('executeStandardAttempt — provider identity on synthesized errors', () => {
+  function makeContext(
+    host: RequestManagerHost,
+    overrides: Partial<StandardAttemptContext> = {}
+  ): StandardAttemptContext {
+    const request = makeStreamingRequest();
+    return {
+      host,
+      providerPayload: { model: 'upstream-model' },
+      request,
+      requestWithTargetModel: request,
+      route: makeRoute(),
+      targetApiType: 'chat',
+      transformer: { name: 'test-transformer' },
+      bypassTransformation: false,
+      adapters: [],
+      stallConfig: null,
+      attemptTimeout: {
+        signal: new AbortController().signal,
+        isTimedOut: () => false,
+        cleanup: mock(),
+      },
+      failoverEnabled: false,
+      hasNextTarget: false,
+      retryableStatusCodes: [],
+      retryableErrors: [],
+      retryHistory: [],
+      attemptedProviders: [],
+      sessionKey: null,
+      release: mock(),
+      ...overrides,
+    };
+  }
+
+  it('attaches provider info to a stream probe error while preserving its routing context', async () => {
+    const probeError = Object.assign(new Error('Stream stalled: TTFB timeout — received 0 bytes'), {
+      routingContext: {
+        statusCode: 502,
+        providerResponse: 'upstream body',
+        cooldownTriggered: true,
+      },
+    });
+    const host = makeHost({
+      executeProviderRequest: mock(async () => new Response(null, { status: 200 })),
+      probeStreamingStart: mock(async () => ({
+        ok: false,
+        streamStarted: false,
+        error: probeError,
+      })),
+    });
+
+    const thrown = await executeStandardAttempt(makeContext(host)).catch((error) => error);
+
+    expect(thrown).toBe(probeError);
+    expect(thrown.routingContext).toMatchObject({
+      provider: 'p1',
+      targetModel: 'model-1',
+      upstreamModel: 'upstream-model',
+      targetApiType: 'chat',
+      url: 'https://example.test/v1/chat/completions',
+      statusCode: 502,
+      providerResponse: 'upstream body',
+      cooldownTriggered: true,
+    });
+  });
+
+  it('attaches provider info to a fetch-phase TTFB stall error', async () => {
+    jest.useFakeTimers();
+    try {
+      const executeProviderRequest = mock(
+        (
+          _url: string,
+          _headers: Record<string, string>,
+          _payload: unknown,
+          signal?: AbortSignal
+        ) => {
+          const { promise, reject } = Promise.withResolvers<Response>();
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+          if (signal?.aborted) reject(signal.reason);
+          return promise;
+        }
+      );
+      const host = makeHost({ executeProviderRequest });
+      const attempt = executeStandardAttempt(
+        makeContext(host, { stallConfig: makeStallConfig({ ttfbMs: 50 }) })
+      );
+      const settled = attempt.then(
+        () => null,
+        (error) => error
+      );
+
+      await advanceTimersByTimeAsync(60);
+      const thrown = await settled;
+
+      expect(thrown?.message).toContain('Stream stalled: TTFB timeout');
+      expect(thrown?.routingContext).toMatchObject({
+        provider: 'p1',
+        targetModel: 'model-1',
+        upstreamModel: 'upstream-model',
+        targetApiType: 'chat',
+        url: 'https://example.test/v1/chat/completions',
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('failover-policy 402 status code handling', () => {

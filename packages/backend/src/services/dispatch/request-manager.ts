@@ -21,7 +21,7 @@ import { resolveAdapters } from './adapter-resolver';
 import type { RetryAttemptRecord } from './dispatcher-types';
 import { bridgeChatToImageGeneration, isImageModelRoute } from './image-model-bridge';
 import { isNativeOAuthRoute, type RequestPayload } from './request-payload-builder';
-import { executeStandardAttempt } from './standard-attempt-request';
+import { attachProviderRoutingContext, executeStandardAttempt } from './standard-attempt-request';
 import { TransformerFactory } from './transformer-factory';
 import type { ResolveTimeoutMs } from './upstream-execution';
 
@@ -162,6 +162,7 @@ export class RequestManager {
       // succeeds. Left undefined when transformation fails before a dispatchable
       // payload exists, so failure entries never claim an upstream model.
       let completedUpstreamModel: string | undefined;
+      let attemptedApiType = targetApiType;
 
       host.emitRoutingUpdate(currentRequest.requestId, route);
 
@@ -214,6 +215,7 @@ export class RequestManager {
         } else {
           effectiveApiType = targetApiType;
         }
+        attemptedApiType = effectiveApiType;
         // Log the resolved wire type, not the synthetic 'oauth' placeholder:
         // for OAuth routes selectTargetApiType can only report e.g.
         // "incoming type 'responses' not supported, defaulted to 'oauth'"
@@ -360,6 +362,15 @@ export class RequestManager {
             };
           }
         }
+        // Network/transport errors and synthesized timeout errors have no
+        // provider response context of their own. Attach the attempted
+        // target so persisted error details identify the failing provider.
+        attachProviderRoutingContext(
+          effectiveError,
+          route,
+          attemptedApiType,
+          completedUpstreamModel
+        );
         lastError = effectiveError;
         attemptTimeout.cleanup();
         doRelease();

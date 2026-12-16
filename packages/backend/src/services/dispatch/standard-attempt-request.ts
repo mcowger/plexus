@@ -73,6 +73,34 @@ function attachRequestedServiceTierToError(error: any, capture: ServiceTierCaptu
   };
 }
 
+type RoutingContextCarrier = { routingContext?: Record<string, unknown> };
+
+/**
+ * Ensures an attempt error carries the identity of the target that produced
+ * it. Errors synthesized before/after fetch (TTFB stalls, stream probe
+ * failures, transport errors) have no provider response context of their own,
+ * so persisted error details would otherwise show only the incoming API type.
+ * Existing routing context fields (status, provider body, cooldown flags) win.
+ */
+export function attachProviderRoutingContext(
+  error: unknown,
+  route: Pick<RouteResult, 'provider' | 'model'>,
+  targetApiType: string,
+  upstreamModel: string | undefined,
+  url?: string
+): void {
+  if (!error || typeof error !== 'object') return;
+  const carrier = error as RoutingContextCarrier;
+  carrier.routingContext = {
+    provider: route.provider,
+    targetModel: route.model,
+    ...(upstreamModel ? { upstreamModel } : {}),
+    targetApiType,
+    ...(url ? { url } : {}),
+    ...(carrier.routingContext || {}),
+  };
+}
+
 export type StandardAttemptResult =
   { outcome: 'success'; response: UnifiedChatResponse } | { outcome: 'retry'; error: any };
 
@@ -296,6 +324,7 @@ async function runStandardAttempt(
           const stallError = new Error(
             `Stream stalled: TTFB timeout — no response within ${ttfbMs}ms`
           );
+          attachProviderRoutingContext(stallError, route, targetApiType, upstreamModel, url);
 
           const canRetryStall =
             failoverEnabled &&
@@ -617,6 +646,7 @@ async function runStandardAttempt(
 
     if (!streamProbe.ok) {
       const error = streamProbe.error;
+      attachProviderRoutingContext(error, route, targetApiType, upstreamModel, url);
 
       const canRetry =
         failoverEnabled &&
