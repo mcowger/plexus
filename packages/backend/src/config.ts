@@ -581,6 +581,9 @@ const InjectCacheControlBehaviorSchema = z.object({
   tools: z.boolean().default(true),
   // Mark the last system text block.
   system: z.boolean().default(true),
+  // Anthropic OAuth and Claude-masking routes only: move the system prompt as
+  // one block per part, so each keeps its breakpoint.
+  masked_system: z.boolean().optional(),
   // Trailing "walking" breakpoints on the conversation tail (0 disables).
   message_breakpoints: z.number().int().min(0).max(4).default(2),
   // Omitted leaves Anthropic's 5m default (1.25x write); '1h' costs 2x.

@@ -263,6 +263,8 @@ export interface AnthropicNativeOptions {
   callerBetas?: string;
   /** Genuine Claude Code client: skip masking, forward the body verbatim. */
   claudePassthrough?: boolean;
+  /** Masking: relocate system blocks one by one, with their `cache_control`. */
+  keepSystemBlocks?: boolean;
   /** Caller's own UA / session id, preserved on the passthrough path. */
   callerUserAgent?: string;
   callerSessionId?: string;
@@ -370,7 +372,9 @@ function prepareAnthropicOAuthRequest(
     ? remapOAuthToolNames(preparedBody).body
     : preparedBody;
   const payloadStr = typeof transformed === 'string' ? transformed : JSON.stringify(transformed);
-  const { payload: maskedBody, toolRenamePairs } = applyClaudeCodeMasking(payloadStr);
+  const { payload: maskedBody, toolRenamePairs } = applyClaudeCodeMasking(payloadStr, {
+    keepSystemBlocks: options?.keepSystemBlocks,
+  });
 
   // The complete forward rename map for the CALLER's tools: original wire name
   // (what the client sent) -> final name on the outbound body (after both the

@@ -58,6 +58,11 @@ export interface ClaudeCodeMaskingResult {
   toolRenamePairs: RenamePair[];
 }
 
+export interface ClaudeCodeMaskingOptions {
+  /** See `injectClaudeCodeIdentity`. */
+  keepSystemBlocks?: boolean;
+}
+
 /**
  * Applies the full v2 Claude Code OAuth-masking pipeline to an outgoing
  * Anthropic Messages API request body.
@@ -69,7 +74,10 @@ export interface ClaudeCodeMaskingResult {
  *   doesn't cover: the caller's raw system prompt passing through, and the
  *   unsigned CCH placeholder)
  */
-export function applyClaudeCodeMasking(payloadStr: string): ClaudeCodeMaskingResult {
+export function applyClaudeCodeMasking(
+  payloadStr: string,
+  options: ClaudeCodeMaskingOptions = {}
+): ClaudeCodeMaskingResult {
   const parsedPayload = JSON.parse(payloadStr);
   // Anthropic's wire format calls a tool's schema `input_schema`; `ToolShape`
   // detectors (see cc-collision-shape.ts) read it as `parameters`.
@@ -88,7 +96,7 @@ export function applyClaudeCodeMasking(payloadStr: string): ClaudeCodeMaskingRes
   // in practice the tool-fingerprint shapes are designed to avoid it (see
   // cc-collision-shape.ts).
   payload = dedupeSyntheticToolCollisions(payload);
-  payload = injectClaudeCodeIdentity(payload);
+  payload = injectClaudeCodeIdentity(payload, options.keepSystemBlocks);
   payload = injectClaudeCodeMetadata(payload);
   payload = signBillingHeader(payload);
 

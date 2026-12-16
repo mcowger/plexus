@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { getConfig, ProviderConfigSchema, setConfigForTesting } from '../../../config';
 import { AnthropicTransformer } from '../../../transformers/anthropic';
 import { OpenAITransformer } from '../../../transformers/openai';
+import { countCacheBreakpoints } from '../../models/cache-control-injection';
 import type { RouteResult } from '../../routing/router';
 import { buildRequestPayload } from '../request-payload-builder';
 
@@ -147,5 +148,80 @@ describe('inject_cache_control through buildRequestPayload', () => {
     expect(payload.tools.at(-1)).not.toHaveProperty('cache_control');
     expect(payload.system).toBe('You are a coding agent.');
     expect(payload.messages.at(-1).content).toBe('hello');
+  });
+
+  describe('on a Claude-masking route', () => {
+    const maskedRoute = (): RouteResult => {
+      const target = route('https://api.anthropic.com/v1', 'claude-alias');
+      return { ...target, config: { ...target.config, useClaudeMasking: true } };
+    };
+
+    async function maskedChatPayload() {
+      const body = chatBody();
+      const request = await new OpenAITransformer().parseRequest(body);
+      request.incomingApiType = 'chat';
+      request.originalBody = body;
+      return (
+        await buildRequestPayload(request, maskedRoute(), new AnthropicTransformer(), 'messages')
+      ).payload;
+    }
+
+    async function maskedMessagesPayload() {
+      const body = {
+        model: 'claude-alias',
+        max_tokens: 64,
+        system: [
+          { type: 'text', text: 'stable', cache_control: EPHEMERAL },
+          { type: 'text', text: 'volatile' },
+        ],
+        messages: [{ role: 'user', content: 'hi' }],
+      };
+      const transformer = new AnthropicTransformer();
+      const request = await transformer.parseRequest(body);
+      request.incomingApiType = 'messages';
+      request.originalBody = body;
+      return (await buildRequestPayload(request, maskedRoute(), transformer, 'messages')).payload;
+    }
+
+    it('joins the system prompt without a breakpoint by default', async () => {
+      for (const advanced of [
+        undefined,
+        [{ type: 'inject_cache_control' }],
+        [{ type: 'inject_cache_control', masked_system: true, enabled: false }],
+      ]) {
+        setAlias(advanced);
+        const chat = await maskedChatPayload();
+        const native = await maskedMessagesPayload();
+
+        expect(JSON.stringify(chat.messages[0])).toContain('You are a coding agent.');
+        expect(chat.messages[0].content[0]).not.toHaveProperty('cache_control');
+        expect(native.messages).toHaveLength(1);
+        expect(JSON.stringify(native.messages[0])).toContain('stable\\n\\nvolatile');
+        expect(JSON.stringify(native.messages[0])).not.toContain('cache_control');
+      }
+    });
+
+    it('spends the system breakpoint on the moved prompt with masked_system', async () => {
+      setAlias([{ type: 'inject_cache_control', masked_system: true }]);
+
+      const payload = await maskedChatPayload();
+      const [prompt, user] = payload.messages[0].content;
+
+      expect(prompt.text).toContain('You are a coding agent.');
+      expect(prompt.cache_control).toEqual(EPHEMERAL);
+      expect(user).toEqual({ type: 'text', text: 'first' });
+      expect(countCacheBreakpoints(payload)).toBe(4);
+    });
+
+    it('keeps the blocks of a Messages client apart with masked_system', async () => {
+      setAlias([{ type: 'inject_cache_control', masked_system: true }]);
+
+      const [stable, volatile] = (await maskedMessagesPayload()).messages[0].content;
+
+      expect(stable.text).toContain('stable');
+      expect(stable.cache_control).toEqual(EPHEMERAL);
+      expect(volatile.text).toContain('volatile');
+      expect(volatile).not.toHaveProperty('cache_control');
+    });
   });
 });
