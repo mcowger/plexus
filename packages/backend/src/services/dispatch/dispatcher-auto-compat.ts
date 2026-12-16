@@ -797,6 +797,15 @@ export function applyRegistryAutoCompat(
       };
     }
   }
+  if (
+    nativeCodex &&
+    providerPayload &&
+    typeof providerPayload === 'object' &&
+    'reasoning_effort' in providerPayload
+  ) {
+    const { reasoning_effort: _reasoningEffort, ...rest } = providerPayload;
+    providerPayload = rest;
+  }
   const autoCompat = route.config.auto_compat === true || route.modelConfig?.auto_compat === true;
 
   // Key defaults are best-effort: when the route declares no tier support,
@@ -1591,6 +1600,49 @@ export function stripEncryptedReasoningItems(
     if (affectedIds.has(id)) return unchanged;
   }
   return { payload: { ...payload, input }, strippedCount };
+}
+
+const MAX_REMEMBERED_REJECTED_REASONING_IDS = 256;
+const rejectedEncryptedReasoningIdsByConfig = new WeakMap<object, Set<string>>();
+
+export function recordRejectedEncryptedReasoning(config: object, itemId: string): void {
+  if (!config || typeof config !== 'object' || !itemId) return;
+  let ids = rejectedEncryptedReasoningIdsByConfig.get(config);
+  if (!ids) {
+    ids = new Set();
+    rejectedEncryptedReasoningIdsByConfig.set(config, ids);
+  }
+  ids.delete(itemId);
+  ids.add(itemId);
+  if (ids.size > MAX_REMEMBERED_REJECTED_REASONING_IDS) {
+    const oldest = ids.values().next().value;
+    if (oldest !== undefined) ids.delete(oldest);
+  }
+}
+
+export function stripPreviouslyRejectedEncryptedReasoning(
+  payload: Record<string, unknown>,
+  config: object
+): { payload: Record<string, unknown>; strippedCount: number } {
+  const unchanged = { payload, strippedCount: 0 };
+  if (!config || typeof config !== 'object' || !Array.isArray(payload.input)) return unchanged;
+  const ids = rejectedEncryptedReasoningIdsByConfig.get(config);
+  if (!ids || ids.size === 0) return unchanged;
+
+  for (const raw of payload.input as unknown[]) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as ReplayedInputItem;
+    if (
+      item.type === 'reasoning' &&
+      typeof item.encrypted_content === 'string' &&
+      typeof item.id === 'string' &&
+      ids.has(item.id)
+    ) {
+      const result = stripEncryptedReasoningItems(payload, item.id);
+      return result.strippedCount > 0 ? result : unchanged;
+    }
+  }
+  return unchanged;
 }
 
 // ---------------------------------------------------------------------------

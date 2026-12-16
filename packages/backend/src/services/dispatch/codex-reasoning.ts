@@ -45,6 +45,18 @@ function resolveEffort(raw: string, capabilities?: CodexReasoningCapabilities): 
   return floor ?? lowest;
 }
 
+export function migrateCodexReasoningEffort(payload: CodexPayload): CodexPayload {
+  if (!Object.hasOwn(payload, 'reasoning_effort')) return payload;
+  const rawEffort = payload.reasoning_effort;
+  const next: CodexPayload = { ...payload };
+  delete next.reasoning_effort;
+  if (typeof rawEffort !== 'string' || next.reasoning?.effort !== undefined) return next;
+  return {
+    ...next,
+    reasoning: { ...(next.reasoning ?? {}), effort: rawEffort },
+  };
+}
+
 function isConfigurationUpdate(item: unknown): item is WireInputItem {
   return (
     item !== null &&

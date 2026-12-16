@@ -31,7 +31,11 @@ import {
   isCacheableInstructionsTarget,
 } from './adapter-resolver';
 import { applyBodyCacheKeyInjection } from './cache-key-injection';
-import { needsCodexReasoningCapabilities, projectCodexReasoning } from './codex-reasoning';
+import {
+  migrateCodexReasoningEffort,
+  needsCodexReasoningCapabilities,
+  projectCodexReasoning,
+} from './codex-reasoning';
 import {
   applyNativeAnthropicCompat,
   applyRegistryAutoCompat,
@@ -403,6 +407,7 @@ export async function buildRequestPayload(
     if (codexNative) {
       oauthToken = await OAuthAuthManager.getInstance().getApiKey('openai-codex', oauthAccountId);
       const modelId = typeof payload.model === 'string' ? payload.model : route.model;
+      payload = migrateCodexReasoningEffort(payload);
       const catalog = needsCodexReasoningCapabilities(payload)
         ? await listCodexOAuthModels(oauthAccountId, { token: oauthToken })
         : undefined;

@@ -562,6 +562,11 @@ function prepareCodexOAuthRequest(
   // supported), so strip flex here as the final gate covering passthrough,
   // adorned, extraBody, and auto-compat paths.
   if (body.service_tier === 'flex') delete body.service_tier;
+  // The Codex backend rejects top-level `reasoning_effort`; the native request
+  // builder migrates it to `reasoning.effort` before capability projection.
+  // Remove any leftover here as the final gate so it cannot trigger a
+  // reactive strip-and-retry.
+  if (body.reasoning_effort !== undefined) delete body.reasoning_effort;
 
   const baseUrl = resolveOAuthBaseUrl('openai-codex' as OAuthProvider, modelId);
   const url = `${baseUrl}/codex/responses`;
