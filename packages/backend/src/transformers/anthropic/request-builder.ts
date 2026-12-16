@@ -322,6 +322,7 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
       'top_k',
       'stop_sequences',
       'prompt_cache_key',
+      'cache_control',
     ];
     for (const field of passthroughFields) {
       if (request.originalBody[field] !== undefined && payload[field] === undefined) {

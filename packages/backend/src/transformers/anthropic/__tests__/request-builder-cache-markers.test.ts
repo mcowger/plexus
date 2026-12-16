@@ -146,6 +146,22 @@ it('keeps a Messages client marker on a tool call when the request is rebuilt', 
   expect(built.messages).toEqual(messages);
 });
 
+it('keeps a Messages client request-level marker when the request is rebuilt', async () => {
+  const body = {
+    model: 'claude-sonnet-5',
+    max_tokens: 10,
+    cache_control: { type: 'ephemeral', ttl: '1h' },
+    messages: [{ role: 'user', content: 'hi' }],
+  };
+  const built = await buildAnthropicRequest({
+    ...(await parseAnthropicRequest(body)),
+    incomingApiType: 'messages',
+    originalBody: body,
+  });
+
+  expect(built.cache_control).toEqual(body.cache_control);
+});
+
 describe('the four-breakpoint limit', () => {
   it('keeps the last four in render order', async () => {
     const built = await fromChat([
