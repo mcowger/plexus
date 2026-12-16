@@ -146,7 +146,7 @@ export function ProviderPresetPicker({
     api
       .getProviderPresets()
       .then((loaded) => {
-        if (!cancelled) setPresets(loaded);
+        if (!cancelled) setPresets([...loaded].sort((a, b) => a.name.localeCompare(b.name)));
       })
       .catch((error) => {
         if (!cancelled) {
