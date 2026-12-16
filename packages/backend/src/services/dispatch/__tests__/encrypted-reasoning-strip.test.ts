@@ -3,8 +3,10 @@ import { describe, expect, it } from 'bun:test';
 import {
   createEncryptedReasoningStripState,
   planEncryptedReasoningStrip,
+  recordRejectedEncryptedReasoning,
   refundEncryptedReasoningStrip,
   stripEncryptedReasoningItems,
+  stripPreviouslyRejectedEncryptedReasoning,
 } from '../dispatcher-auto-compat';
 
 const PRODUCTION_BODY = JSON.stringify({
@@ -200,5 +202,38 @@ describe('stripEncryptedReasoningItems', () => {
     const result = strip([reference, encrypted('rs_1'), functionCall('fc_1')]);
 
     expect(result.payload.input).toEqual([reference, functionCall()]);
+  });
+});
+
+describe('remembered rejected encrypted reasoning', () => {
+  it('proactively strips history containing a previously rejected reasoning item', () => {
+    const config = {};
+    const payload = {
+      model: 'model-1',
+      input: [
+        encrypted('rs_1'),
+        encrypted('rs_2'),
+        { type: 'message', role: 'user', content: 'hi' },
+      ],
+    };
+
+    expect(stripPreviouslyRejectedEncryptedReasoning(payload, config).strippedCount).toBe(0);
+
+    recordRejectedEncryptedReasoning(config, 'rs_1');
+    const result = stripPreviouslyRejectedEncryptedReasoning(payload, config);
+
+    expect(result.strippedCount).toBe(2);
+    expect(result.payload.input).toEqual([{ type: 'message', role: 'user', content: 'hi' }]);
+    expect(payload.input).toHaveLength(3);
+  });
+
+  it('scopes remembered ids to the provider config that rejected them', () => {
+    const configA = {};
+    const configB = {};
+    recordRejectedEncryptedReasoning(configA, 'rs_1');
+    const payload = { model: 'model-1', input: [encrypted('rs_2')] };
+
+    expect(stripPreviouslyRejectedEncryptedReasoning(payload, configA).strippedCount).toBe(0);
+    expect(stripPreviouslyRejectedEncryptedReasoning(payload, configB).strippedCount).toBe(0);
   });
 });

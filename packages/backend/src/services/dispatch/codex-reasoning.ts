@@ -45,6 +45,18 @@ function resolveEffort(raw: string, capabilities?: CodexReasoningCapabilities): 
   return floor ?? lowest;
 }
 
+export function migrateCodexReasoningEffort(payload: CodexPayload): CodexPayload {
+  if (!Object.hasOwn(payload, 'reasoning_effort')) return payload;
+  const rawEffort = payload.reasoning_effort;
+  const next: CodexPayload = { ...payload };
+  delete next.reasoning_effort;
+  if (typeof rawEffort !== 'string' || next.reasoning?.effort !== undefined) return next;
+  return {
+    ...next,
+    reasoning: { ...(next.reasoning ?? {}), effort: rawEffort },
+  };
+}
+
 function isConfigurationUpdate(item: unknown): item is WireInputItem {
   return (
     item !== null &&
@@ -74,6 +86,17 @@ export function projectCodexReasoning(
       next = { ...payload, reasoning: effort === undefined ? fields : { ...fields, effort } };
       if (effort === undefined && Object.keys(fields).length === 0) delete next.reasoning;
     }
+  }
+
+  if (
+    next.reasoning &&
+    typeof next.reasoning === 'object' &&
+    typeof next.reasoning.effort === 'string' &&
+    next.reasoning.effort !== 'none' &&
+    next.reasoning.effort !== 'disabled' &&
+    next.reasoning.summary === undefined
+  ) {
+    next = { ...next, reasoning: { ...next.reasoning, summary: 'auto' } };
   }
 
   if (!Array.isArray(payload.input)) return next;

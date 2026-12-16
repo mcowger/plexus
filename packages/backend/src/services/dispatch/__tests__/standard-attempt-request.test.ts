@@ -533,6 +533,63 @@ describe('executeStandardAttempt — thinking-signature strip-and-retry', () => 
     );
   });
 
+  it('does not retry when history replays encrypted reasoning previously rejected by that target', async () => {
+    const route = makeRoute();
+    const message = 'The encrypted content for item rs_1 could not be verified.';
+    const payload = {
+      model: 'model-1',
+      input: [
+        { type: 'reasoning', id: 'rs_1', encrypted_content: 'old' },
+        { type: 'message', role: 'user', content: 'hi' },
+      ],
+    };
+    const firstFetch = mock()
+      .mockImplementationOnce(
+        async () => new Response(JSON.stringify({ error: { message } }), { status: 400 })
+      )
+      .mockImplementationOnce(async () => new Response('{"id":"resp_1"}', { status: 200 }));
+    const firstResult = await executeStandardAttempt(
+      makeContext(
+        makeHost({
+          executeProviderRequest: firstFetch,
+          handleNonStreamingResponse: mock(async () => ({
+            id: 'resp_1',
+            model: 'model-1',
+            content: 'ok',
+          })),
+        }),
+        payload,
+        { targetApiType: 'responses', route }
+      )
+    );
+    expect(firstResult.outcome).toBe('success');
+    expect(firstFetch).toHaveBeenCalledTimes(2);
+
+    const secondFetch = mock().mockImplementation(
+      async () => new Response('{"id":"resp_2"}', { status: 200 })
+    );
+    const secondResult = await executeStandardAttempt(
+      makeContext(
+        makeHost({
+          executeProviderRequest: secondFetch,
+          handleNonStreamingResponse: mock(async () => ({
+            id: 'resp_2',
+            model: 'model-1',
+            content: 'ok',
+          })),
+        }),
+        structuredClone(payload),
+        { targetApiType: 'responses', route }
+      )
+    );
+
+    expect(secondResult.outcome).toBe('success');
+    expect(secondFetch).toHaveBeenCalledTimes(1);
+    expect(secondFetch.mock.calls[0]![2].input).toEqual([
+      { type: 'message', role: 'user', content: 'hi' },
+    ]);
+  });
+
   it('preserves item references and refuses to retry dependent built-ins requiring IDs', async () => {
     const message = 'The encrypted content for item rs_1 could not be verified.';
     const executeProviderRequest = mock(

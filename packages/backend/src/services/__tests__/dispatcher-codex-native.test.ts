@@ -261,6 +261,56 @@ describe('Native Codex OAuth pass-through', () => {
     expect(init.headers['session-id']).toBe('sess-cli-1');
   });
 
+  test('maps top-level reasoning_effort to reasoning.effort without sending the unsupported field', async () => {
+    setConfigForTesting(codexOAuthConfig());
+    const body = {
+      model: 'codex-alias',
+      stream: true,
+      reasoning_effort: 'high',
+      input: [
+        {
+          type: 'message',
+          role: 'developer',
+          content: [{ type: 'input_text', text: 'Rules' }],
+        },
+        { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] },
+      ],
+    };
+    const parsed = await new ResponsesTransformer().parseRequest(body);
+    await new Dispatcher().dispatch({
+      ...parsed,
+      incomingApiType: 'responses',
+      originalBody: body,
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse((fetchSpy.mock.calls[0] as [unknown, RequestInit])[1].body as string);
+    expect(sent.reasoning).toEqual({ effort: 'high', summary: 'auto' });
+    expect(sent).not.toHaveProperty('reasoning_effort');
+    expect(body).toHaveProperty('reasoning_effort', 'high');
+  });
+
+  test('normalizes extraBody reasoning_effort through Codex capability projection', async () => {
+    const config = codexOAuthConfig();
+    config.providers.Codex.extraBody = { reasoning_effort: 'off' };
+    setConfigForTesting(config);
+    const body = {
+      model: 'codex-alias',
+      stream: true,
+      input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
+    };
+    const parsed = await new ResponsesTransformer().parseRequest(body);
+    await new Dispatcher().dispatch({
+      ...parsed,
+      incomingApiType: 'responses',
+      originalBody: body,
+    });
+
+    const sent = JSON.parse((fetchSpy.mock.calls[0] as [unknown, RequestInit])[1].body as string);
+    expect(sent.reasoning).toEqual({ effort: 'none' });
+    expect(sent).not.toHaveProperty('reasoning_effort');
+  });
+
   test('normalizes string input for a CLI-shaped request', async () => {
     setConfigForTesting(codexOAuthConfig());
     const body = {
