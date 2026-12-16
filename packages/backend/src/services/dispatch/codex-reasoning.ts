@@ -88,6 +88,17 @@ export function projectCodexReasoning(
     }
   }
 
+  if (
+    next.reasoning &&
+    typeof next.reasoning === 'object' &&
+    typeof next.reasoning.effort === 'string' &&
+    next.reasoning.effort !== 'none' &&
+    next.reasoning.effort !== 'disabled' &&
+    next.reasoning.summary === undefined
+  ) {
+    next = { ...next, reasoning: { ...next.reasoning, summary: 'auto' } };
+  }
+
   if (!Array.isArray(payload.input)) return next;
   let input: unknown[] | undefined;
   for (const [index, item] of payload.input.entries()) {
