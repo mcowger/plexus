@@ -912,12 +912,13 @@ packages/backend/src/services/dispatch/service-tier-selection.ts:39 [function] n
 packages/backend/src/services/dispatch/service-tier-selection.ts:64 [function] inferServiceTierFormat
 packages/backend/src/services/dispatch/service-tier-selection.ts:77 [interface] ResolvedServiceTier
 packages/backend/src/services/dispatch/service-tier-selection.ts:91 [function] resolveServiceTier
-packages/backend/src/services/dispatch/standard-attempt-request.ts:106 [interface] StandardAttemptContext
-packages/backend/src/services/dispatch/standard-attempt-request.ts:132 [function] executeStandardAttempt
-packages/backend/src/services/dispatch/standard-attempt-request.ts:151 [function] runStandardAttempt
+packages/backend/src/services/dispatch/standard-attempt-request.ts:119 [function] deriveProbeStallConfig
+packages/backend/src/services/dispatch/standard-attempt-request.ts:134 [interface] StandardAttemptContext
+packages/backend/src/services/dispatch/standard-attempt-request.ts:160 [function] executeStandardAttempt
+packages/backend/src/services/dispatch/standard-attempt-request.ts:179 [function] runStandardAttempt
 packages/backend/src/services/dispatch/standard-attempt-request.ts:47 [function] attachRequestedServiceTier
 packages/backend/src/services/dispatch/standard-attempt-request.ts:67 [function] attachRequestedServiceTierToError
-packages/backend/src/services/dispatch/standard-attempt-request.ts:91 [function] deriveProbeStallConfig
+packages/backend/src/services/dispatch/standard-attempt-request.ts:85 [function] attachProviderRoutingContext
 packages/backend/src/services/dispatch/transformer-factory.ts:23 [class] TransformerFactory
 packages/backend/src/services/dispatch/transformer-factory.ts:24 [method] TransformerFactory.getTransformer
 packages/backend/src/services/dispatch/upstream-execution.ts:16 [function] createAttemptTimeout
