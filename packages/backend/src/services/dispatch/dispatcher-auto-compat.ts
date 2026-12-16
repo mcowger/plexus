@@ -2211,6 +2211,35 @@ export function refundAdvisorResultStrip(state: AdvisorResultStripState): void {
 }
 
 // ---------------------------------------------------------------------------
+// Reactive auto-compat: relax-and-retry on a forced tool_choice
+// ---------------------------------------------------------------------------
+
+/**
+ * Anthropic's two 400s for a forced `tool_choice`: some models never accept
+ * one, and no model accepts one together with manual extended thinking. Bounded
+ * gaps rather than quotes, because the raw body carries them JSON-escaped.
+ */
+const FORCED_TOOL_CHOICE_PATTERN =
+  /tool_choice: type .{1,40} not supported for this model|thinking may not be enabled when tool_choice forces tool use/i;
+
+/**
+ * The payload with its forced `tool_choice` relaxed to `auto`, or undefined
+ * when the error is a different one or nothing was forced. A relaxed payload
+ * has nothing left to relax, so this can trigger at most one retry per target.
+ */
+export function relaxForcedToolChoice(
+  responseBody: string,
+  payload: Record<string, any>
+): Record<string, any> | undefined {
+  const choice = payload?.tool_choice;
+  if (choice?.type !== 'any' && choice?.type !== 'tool') return undefined;
+  if (!FORCED_TOOL_CHOICE_PATTERN.test(responseBody)) return undefined;
+
+  const { name: _name, ...rest } = choice;
+  return { ...payload, tool_choice: { ...rest, type: 'auto' } };
+}
+
+// ---------------------------------------------------------------------------
 // Unsupported responses:lite tools: proactive strip + reactive strip-and-retry
 // ---------------------------------------------------------------------------
 //

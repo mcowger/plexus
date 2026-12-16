@@ -32,6 +32,7 @@ import {
   refundEncryptedReasoningStrip,
   refundStrictToolSchemaStrip,
   refundThinkingSignatureStrip,
+  relaxForcedToolChoice,
   stripAdvisorResultBlocks,
   stripEncryptedReasoningItems,
   stripLiteUnsupportedTools,
@@ -462,6 +463,9 @@ async function runStandardAttempt(
       //      tool_search tools — the 400 names the restriction generically,
       //      not the specific tool(s), so every disallowed tool is stripped
       //      at once.
+      //   5. Forced tool_choice: newer Claude models reject it. Only relaxed
+      //      for clients of another format, which cannot know that; a Messages
+      //      client chose the Anthropic value itself and gets the error.
       if (response.status === 400) {
         const rejectedReasoningId =
           getApiBaseType(targetApiType) === 'responses'
@@ -598,6 +602,19 @@ async function runStandardAttempt(
           // declared tool was already an allowed type) — resending the SAME
           // payload would just repeat the identical upstream rejection, so
           // fall through to normal failover/error handling below.
+        }
+
+        const relaxedPayload =
+          getApiBaseType(incomingApi) === 'messages'
+            ? undefined
+            : relaxForcedToolChoice(errorText, providerPayload);
+        if (relaxedPayload) {
+          providerPayload = relaxedPayload;
+          logger.warn(
+            `Auto-compat: ${route.provider}/${route.model} rejected a forced tool_choice — ` +
+              `using 'auto' and retrying the same target`
+          );
+          continue;
         }
       }
 
