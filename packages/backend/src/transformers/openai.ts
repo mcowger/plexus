@@ -2,7 +2,7 @@ import { encode } from 'eventsource-encoder';
 import { createParser, EventSourceMessage } from 'eventsource-parser';
 
 import { Transformer } from '../types/transformer';
-import { UnifiedChatRequest, UnifiedChatResponse } from '../types/unified';
+import { UnifiedChatRequest, UnifiedChatResponse, UnifiedMessage } from '../types/unified';
 import { GEMINI_MALFORMED_FUNCTION_CALL_CODE } from '../utils/gemini-malformed-function-call';
 import { normalizeOpenAIChatUsage } from '../utils/usage-normalizer';
 import { composeContentWithImageMarkdown } from './image-rendering';
@@ -35,6 +35,19 @@ function normalizeChatResponseFormat(
     ...(js.name !== undefined ? { name: js.name } : {}),
     ...(js.description !== undefined ? { description: js.description } : {}),
     ...(js.strict !== undefined ? { strict: js.strict } : {}),
+  };
+}
+
+/**
+ * Drops the `cache_control` a Messages client put on a tool call. The parser
+ * keeps it for Messages targets; chat upstreams never received it, and strict
+ * ones reject unknown fields.
+ */
+function withoutToolCallMarkers(message: UnifiedMessage): UnifiedMessage {
+  if (!message.tool_calls?.some((call) => call.cache_control)) return message;
+  return {
+    ...message,
+    tool_calls: message.tool_calls.map(({ cache_control: _marker, ...call }) => call),
   };
 }
 
@@ -129,7 +142,7 @@ export class OpenAITransformer implements Transformer {
 
   async transformRequest(request: UnifiedChatRequest): Promise<any> {
     // Prepend systemInstruction as a system message if present
-    const messages =
+    const messages: UnifiedMessage[] =
       request.systemInstruction && request.systemInstruction.content
         ? [{ role: 'system', content: request.systemInstruction.content }, ...request.messages]
         : request.messages;
@@ -167,7 +180,10 @@ export class OpenAITransformer implements Transformer {
 
     // Override with explicitly-transformed fields
     out.model = request.model;
-    out.messages = messages;
+    out.messages =
+      request.incomingApiType?.toLowerCase() === 'messages'
+        ? messages.map(withoutToolCallMarkers)
+        : messages;
     // `max_tokens` and `max_completion_tokens` are mutually exclusive
     // upstream (sending both 400s), so emit exactly one spelling. Mirror the
     // caller's spelling when they sent only one; when they sent both, the
