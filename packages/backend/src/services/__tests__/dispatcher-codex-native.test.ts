@@ -285,7 +285,7 @@ describe('Native Codex OAuth pass-through', () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const sent = JSON.parse((fetchSpy.mock.calls[0] as [unknown, RequestInit])[1].body as string);
-    expect(sent.reasoning).toEqual({ effort: 'high' });
+    expect(sent.reasoning).toEqual({ effort: 'high', summary: 'auto' });
     expect(sent).not.toHaveProperty('reasoning_effort');
     expect(body).toHaveProperty('reasoning_effort', 'high');
   });

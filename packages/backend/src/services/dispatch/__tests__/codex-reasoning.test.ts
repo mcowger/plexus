@@ -6,7 +6,7 @@ import { OAuthAuthManager } from '../../oauth/oauth-auth-manager';
 import * as discovery from '../../providers/provider-model-discovery';
 import type { CodexReasoningCapabilities } from '../../providers/provider-model-discovery';
 import type { RouteResult } from '../../routing/router';
-import { migrateCodexReasoningEffort } from '../codex-reasoning';
+import { migrateCodexReasoningEffort, projectCodexReasoning } from '../codex-reasoning';
 import { buildRequestPayload } from '../request-payload-builder';
 
 const luna = 'gpt-6-luna';
@@ -132,6 +132,28 @@ test('migrateCodexReasoningEffort moves top-level effort without overriding an e
   });
   expect(existing.reasoning).toEqual({ effort: 'high', summary: 'auto' });
   expect(existing).not.toHaveProperty('reasoning_effort');
+});
+
+test('defaults reasoning summary to auto for active effort and preserves explicit choices', async () => {
+  const withEffort = await build({
+    model: luna,
+    input: [userMessage],
+    reasoning: { effort: 'high' },
+  });
+  expect(withEffort.reasoning).toEqual({ effort: 'high', summary: 'auto' });
+
+  const explicit = await build({
+    model: luna,
+    input: [userMessage],
+    reasoning: { effort: 'high', summary: 'concise' },
+  });
+  expect(explicit.reasoning).toEqual({ effort: 'high', summary: 'concise' });
+
+  const disabled = projectCodexReasoning(
+    { model: luna, reasoning: { effort: 'none' } },
+    { supportedEfforts: ['none', 'low', 'high'], supportsEffortUpdates: false }
+  );
+  expect(disabled.reasoning).toEqual({ effort: 'none' });
 });
 
 test('leaves effort unset through fallback and uses bundled Luna limits during an outage', async () => {
