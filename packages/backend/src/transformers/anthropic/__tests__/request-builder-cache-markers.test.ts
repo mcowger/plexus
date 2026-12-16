@@ -118,6 +118,34 @@ it('keeps a marker set on a tool call', async () => {
   ]);
 });
 
+it('keeps a Messages client marker on a tool call when the request is rebuilt', async () => {
+  const messages = [
+    {
+      role: 'assistant',
+      content: [
+        text('a', true),
+        { type: 'tool_use', id: 't1', name: 'Read', input: { path: 'x' }, cache_control: MARK },
+        { type: 'tool_use', id: 't2', name: 'Read', input: {} },
+      ],
+    },
+    {
+      role: 'user',
+      content: [
+        { type: 'tool_result', tool_use_id: 't1', content: 'one', cache_control: MARK },
+        { type: 'tool_result', tool_use_id: 't2', content: 'two' },
+      ],
+    },
+  ];
+  const body = { model: 'claude-sonnet-5', max_tokens: 10, messages };
+  const built = await buildAnthropicRequest({
+    ...(await parseAnthropicRequest(body)),
+    incomingApiType: 'messages',
+    originalBody: body,
+  });
+
+  expect(built.messages).toEqual(messages);
+});
+
 describe('the four-breakpoint limit', () => {
   it('keeps the last four in render order', async () => {
     const built = await fromChat([
