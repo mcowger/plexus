@@ -659,7 +659,7 @@ packages/backend/src/services/dispatch/cache-key-injection.ts:64 [function] deri
 packages/backend/src/services/dispatch/cache-key-injection.ts:83 [function] applyBodyCacheKeyInjection
 packages/backend/src/services/dispatch/cache-retention.ts:6 [function] resolveStickyCacheTtlMs
 packages/backend/src/services/dispatch/codex-reasoning.ts:10 [function] resolveEffort
-packages/backend/src/services/dispatch/codex-reasoning.ts:117 [function] needsCodexReasoningCapabilities
+packages/backend/src/services/dispatch/codex-reasoning.ts:128 [function] needsCodexReasoningCapabilities
 packages/backend/src/services/dispatch/codex-reasoning.ts:48 [function] migrateCodexReasoningEffort
 packages/backend/src/services/dispatch/codex-reasoning.ts:60 [function] isConfigurationUpdate
 packages/backend/src/services/dispatch/codex-reasoning.ts:70 [function] projectCodexReasoning
