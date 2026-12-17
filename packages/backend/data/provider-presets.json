@@ -1002,6 +1002,18 @@
       "notes": "Create a key at https://scrokroad.com/dashboard/keys (prepaid USD credits). Fetch Models reads GET /v1/models on the same base, which needs the key. Each id is one exact variant, such as deepseek-v4.1-flash or qwen4-35b-uncensored. Chat and Responses use bearer auth; Messages takes the same key as x-api-key. The Responses API is stateless: send the conversation with each request and omit previous_response_id."
     },
     {
+      "id": "hopscotch",
+      "name": "Hopscotch",
+      "description": "OpenAI-compatible LLM router with 500+ models at provider rate-card prices.",
+      "docsUrl": "https://docs.hopscotchlabs.ai/integrations/overview",
+      "suggestedProviderId": "hopscotch",
+      "suggestedName": "Hopscotch",
+      "apiBaseUrl": {
+        "chat": "https://api.hopscotchlabs.ai/v1"
+      },
+      "notes": "Create a key at https://platform.hopscotchlabs.ai/keys and send it as a Bearer token. Model ids name the serving provider (provider/model), such as z-ai/glm-5.3 or google-aistudio/gemini-4-neon; a bare id such as glm-5.3 is rejected. Fetch Models reads GET /v1/models on the same base, which needs the key; the list also includes embedding, image and speech models, so pick a chat model. Hopscotch does not serve embeddings. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
