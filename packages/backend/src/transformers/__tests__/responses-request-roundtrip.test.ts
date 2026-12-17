@@ -7,6 +7,7 @@ import {
   normalizeResponsesFunctionCallItemIds,
   normalizeResponsesNullEntries,
   normalizeResponsesReasoningContent,
+  normalizeResponsesReasoningFormat,
   ResponsesTransformer,
 } from '../responses';
 
@@ -273,6 +274,44 @@ describe('Responses responses -> responses round-trip preserves native fields', 
     });
     expect(body.input[1]).toMatchObject({ content: [] });
     expect(body.input[2]).toMatchObject({ content: [{ type: 'input_text', text: 'hello' }] });
+  });
+
+  it('removes the format marker from replayed reasoning items only', () => {
+    const body: { input: Record<string, unknown>[] } = {
+      input: [
+        {
+          id: 'rs_123',
+          type: 'reasoning',
+          format: 'openai-responses-v1',
+          summary: [{ type: 'summary_text', text: 'summary' }],
+          content: [],
+          encrypted_content: 'encrypted-reasoning',
+        },
+        {
+          type: 'message',
+          role: 'user',
+          content: [{ type: 'input_text', text: 'hello' }],
+        },
+        {
+          type: 'reasoning',
+          summary: [],
+          content: [],
+        },
+      ],
+    };
+
+    expect(normalizeResponsesReasoningFormat(body)).toBe(1);
+    expect(body.input[0]).toEqual({
+      id: 'rs_123',
+      type: 'reasoning',
+      summary: [{ type: 'summary_text', text: 'summary' }],
+      content: [],
+      encrypted_content: 'encrypted-reasoning',
+    });
+    expect(body.input[1]).toMatchObject({ content: [{ type: 'input_text', text: 'hello' }] });
+    expect(body.input[2]).toEqual({ type: 'reasoning', summary: [], content: [] });
+    expect(normalizeResponsesReasoningFormat(null)).toBe(0);
+    expect(normalizeResponsesReasoningFormat({ input: 'text' })).toBe(0);
   });
 
   it('preserves top-level user, store, background, service_tier, truncation', async () => {
