@@ -270,9 +270,9 @@ packages/backend/src/routes/inference/models.ts:55 [interface] AliasInlineTarget
 packages/backend/src/routes/inference/models.ts:587 [function] registerMuseCodeModelsRoute
 packages/backend/src/routes/inference/models.ts:75 [function] toSupportedEfforts
 packages/backend/src/routes/inference/models.ts:89 [function] quirksTargetForBuiltinApi
-packages/backend/src/routes/inference/responses.ts:45 [function] isResponsesResponse
-packages/backend/src/routes/inference/responses.ts:64 [function] detectResponsesApiType
-packages/backend/src/routes/inference/responses.ts:90 [function] registerResponsesRoute
+packages/backend/src/routes/inference/responses.ts:46 [function] isResponsesResponse
+packages/backend/src/routes/inference/responses.ts:65 [function] detectResponsesApiType
+packages/backend/src/routes/inference/responses.ts:91 [function] registerResponsesRoute
 packages/backend/src/routes/inference/speech.ts:34 [function] registerSpeechRoute
 packages/backend/src/routes/inference/transcriptions.ts:16 [function] registerTranscriptionsRoute
 packages/backend/src/routes/inference/videos.ts:103 [function] jobTarget
@@ -2217,7 +2217,8 @@ packages/backend/src/transformers/responses/index.ts:77 [method] ResponsesTransf
 packages/backend/src/transformers/responses/index.ts:84 [method] ResponsesTransformer.formatResponse
 packages/backend/src/transformers/responses/index.ts:91 [method] ResponsesTransformer.transformStream
 packages/backend/src/transformers/responses/index.ts:98 [method] ResponsesTransformer.formatStream
-packages/backend/src/transformers/responses/normalization.ts:114 [function] normalizeResponsesNullEntries
+packages/backend/src/transformers/responses/normalization.ts:116 [function] normalizeResponsesReasoningFormat
+packages/backend/src/transformers/responses/normalization.ts:142 [function] normalizeResponsesNullEntries
 packages/backend/src/transformers/responses/normalization.ts:56 [function] normalizeResponsesFunctionCallItemIds
 packages/backend/src/transformers/responses/normalization.ts:83 [function] normalizeResponsesReasoningContent
 packages/backend/src/transformers/responses/normalization.ts:9 [function] normalizeCompositeResponsesCallIds
