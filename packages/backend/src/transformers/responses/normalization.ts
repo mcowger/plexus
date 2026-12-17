@@ -107,6 +107,34 @@ export function normalizeResponsesReasoningContent(body: unknown): number {
   return normalizedCount;
 }
 
+// Some Responses clients (observed: omp via pi-ai) attach a top-level `format`
+// marker ("openai-responses-v1") to replayed reasoning items. Strict Responses
+// providers (ChatGPT Codex backend) reject it with
+// `Unknown parameter: 'input[N].format'`. The marker carries no protocol
+// meaning on input, so drop it from reasoning items while preserving the rest
+// of the item (id, summary, encrypted_content).
+export function normalizeResponsesReasoningFormat(body: unknown): number {
+  if (!body || typeof body !== 'object' || !('input' in body) || !Array.isArray(body.input)) {
+    return 0;
+  }
+
+  let normalizedCount = 0;
+  for (const item of body.input) {
+    if (!item || typeof item !== 'object' || !('type' in item) || item.type !== 'reasoning') {
+      continue;
+    }
+    if (!('format' in item)) {
+      continue;
+    }
+
+    const mutableItem = item as Record<string, unknown>;
+    delete mutableItem.format;
+    normalizedCount++;
+  }
+
+  return normalizedCount;
+}
+
 // Some Responses clients (observed: opencode) send null entries in `input`,
 // in message `content` arrays, or in reasoning `summary` arrays. Providers
 // reject these (e.g. "`input[0].content` did not match any supported type"),

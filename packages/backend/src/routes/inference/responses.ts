@@ -15,6 +15,7 @@ import {
   normalizeResponsesFunctionCallItemIds,
   normalizeResponsesNullEntries,
   normalizeResponsesReasoningContent,
+  normalizeResponsesReasoningFormat,
   ResponsesTransformer,
 } from '../../transformers/responses';
 import type { UnifiedResponsesResponse } from '../../types/responses';
@@ -254,6 +255,7 @@ export async function registerResponsesRoute(
       const normalizedCallIds = normalizeCompositeResponsesCallIds(body);
       const normalizedItemIds = normalizeResponsesFunctionCallItemIds(body);
       const normalizedReasoningItems = normalizeResponsesReasoningContent(body);
+      const normalizedReasoningFormat = normalizeResponsesReasoningFormat(body);
       if (normalizedCallIds > 0) {
         logger.warn(
           `Normalized ${normalizedCallIds} composite Responses call_id value(s) for request ${requestId}`
@@ -267,6 +269,11 @@ export async function registerResponsesRoute(
       if (normalizedReasoningItems > 0) {
         logger.warn(
           `Removed plaintext content from ${normalizedReasoningItems} Responses reasoning item(s) for request ${requestId}`
+        );
+      }
+      if (normalizedReasoningFormat > 0) {
+        logger.warn(
+          `Removed unsupported format field from ${normalizedReasoningFormat} Responses reasoning item(s) for request ${requestId}`
         );
       }
 
