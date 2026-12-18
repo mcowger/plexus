@@ -89,6 +89,18 @@ const STATIC_CLAUDE_CODE_PROMPT = [
 
 const CLAUDE_CODE_IDENTITY_TEXT = "You are Claude Code, Anthropic's official CLI for Claude.";
 
+const REMINDER_OPENING = `<system-reminder>
+As you answer the user's questions, you can use the following context from the system:
+`;
+
+const REMINDER_CLOSING = `
+
+IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.
+</system-reminder>
+`;
+
+type TextBlock = { type: 'text'; text: string; cache_control?: unknown };
+
 /**
  * Returns a NEW messages array with a `<system-reminder>` block prepended
  * to the first user message's content. Never mutates the input array or
@@ -107,13 +119,7 @@ function prependToFirstUserMessage(messages: any[], text: string): any[] {
     return messages;
   }
 
-  const prefixBlock = `<system-reminder>
-As you answer the user's questions, you can use the following context from the system:
-${text}
-
-IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.
-</system-reminder>
-`;
+  const prefixBlock = REMINDER_OPENING + text + REMINDER_CLOSING;
 
   const msg = messages[firstUserIdx];
   let newContent: any;
@@ -133,6 +139,36 @@ IMPORTANT: this context may or may not be relevant to your tasks. You should not
 }
 
 /**
+ * Like `prependToFirstUserMessage`, with the same reminder text spread over
+ * one part per system block. Each part keeps its own `cache_control`, and an
+ * earlier one stays byte-identical (so still cached) when a later one changes.
+ * Adds a first user message when there is none, rather than lose the prompt.
+ */
+function prependSystemBlocks(messages: any[], blocks: TextBlock[]): any[] {
+  if (!Array.isArray(messages)) return messages;
+
+  const parts = blocks.map((block, index) => ({
+    ...block,
+    text:
+      (index === 0 ? REMINDER_OPENING : '\n\n') +
+      block.text +
+      (index === blocks.length - 1 ? REMINDER_CLOSING : ''),
+  }));
+
+  const firstUserIdx = messages.findIndex((m) => m?.role === 'user');
+  if (firstUserIdx < 0) return [{ role: 'user', content: parts }, ...messages];
+
+  const msg = messages[firstUserIdx];
+  const ownContent = Array.isArray(msg.content)
+    ? msg.content
+    : typeof msg.content === 'string' && msg.content.trim()
+      ? [{ type: 'text', text: msg.content }]
+      : [];
+  const newMsg = { ...msg, content: [...parts, ...ownContent] };
+  return [...messages.slice(0, firstUserIdx), newMsg, ...messages.slice(firstUserIdx + 1)];
+}
+
+/**
  * Replaces `body.system[]` with the genuine 3-block Claude Code shape
  * (billing header placeholder + CC identity + static CC system prompt) and
  * relocates whatever real system content was present (pi-ai's own
@@ -147,10 +183,13 @@ IMPORTANT: this context may or may not be relevant to your tasks. You should not
  *   (i.e. `system` is still whatever pi-ai's `buildParams()` produced:
  *   `[{"You are Claude Code..."}, {callerSystemPrompt}]` for an OAuth
  *   token, or just `[{callerSystemPrompt}]` otherwise)
+ * @param keepSystemBlocks - Relocate the caller's system blocks as separate
+ *   parts that keep their `cache_control`, instead of joining them into one.
+ *   Opt-in, because it changes the cached prefix of every conversation.
  * @returns New body object with `system[]` replaced and `messages` updated
  *   (does not mutate the input)
  */
-export function injectClaudeCodeIdentity(body: any): any {
+export function injectClaudeCodeIdentity(body: any, keepSystemBlocks = false): any {
   const result = { ...body };
 
   const existingSystem = Array.isArray(body.system)
@@ -162,7 +201,7 @@ export function injectClaudeCodeIdentity(body: any): any {
   // Collect all real text content (identity/billing blocks excluded) for
   // relocation — i.e. the caller's own system prompt, however pi-ai framed
   // it. Mirrors v1's injectClaudeCodeSystemPrompt exactly.
-  const userSystemParts: string[] = [];
+  const userSystemBlocks: TextBlock[] = [];
   for (const part of existingSystem) {
     if (part?.type !== 'text') continue;
     const txt = typeof part.text === 'string' ? part.text : '';
@@ -170,7 +209,11 @@ export function injectClaudeCodeIdentity(body: any): any {
     if (!trimmed) continue;
     if (trimmed.startsWith(BILLING_HEADER_PREFIX)) continue;
     if (trimmed === CLAUDE_CODE_IDENTITY_TEXT) continue;
-    userSystemParts.push(txt);
+    userSystemBlocks.push({
+      type: 'text',
+      text: txt,
+      ...(part.cache_control ? { cache_control: part.cache_control } : {}),
+    });
   }
 
   result.system = [
@@ -179,8 +222,13 @@ export function injectClaudeCodeIdentity(body: any): any {
     { type: 'text', text: STATIC_CLAUDE_CODE_PROMPT },
   ];
 
-  if (userSystemParts.length > 0) {
-    result.messages = prependToFirstUserMessage(body.messages, userSystemParts.join('\n\n'));
+  if (userSystemBlocks.length > 0) {
+    result.messages = keepSystemBlocks
+      ? prependSystemBlocks(body.messages, userSystemBlocks)
+      : prependToFirstUserMessage(
+          body.messages,
+          userSystemBlocks.map((block) => block.text).join('\n\n')
+        );
   }
 
   return result;

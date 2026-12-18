@@ -5,7 +5,7 @@ import type { ResolvedAdapter } from '../../types/provider-adapter';
 import type { UnifiedChatRequest } from '../../types/unified';
 import { getApiBaseType } from '../../utils/api-format';
 import { logger } from '../../utils/logger';
-import { applyModelBehaviors } from '../models/model-behaviors';
+import { applyModelBehaviors, keepsMaskedSystemBlocks } from '../models/model-behaviors';
 import { OAuthAuthManager } from '../oauth/oauth-auth-manager';
 import { isClaudeMaskingApiKeyRoute, isOAuthRoute, isPiAiRoute } from '../oauth/oauth-dispatcher';
 import {
@@ -432,6 +432,7 @@ export async function buildRequestPayload(
       // tool) survive the gateway instead of being rejected upstream.
       callerBetas: request.anthropicBeta,
       claudePassthrough,
+      keepSystemBlocks: keepsMaskedSystemBlocks(aliasConfig?.advanced),
       callerUserAgent: request.userAgent,
       callerSessionId: request.claudeCodeSessionId,
     });

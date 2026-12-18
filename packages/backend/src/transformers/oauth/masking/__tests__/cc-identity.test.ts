@@ -99,3 +99,58 @@ describe('injectClaudeCodeIdentity — non-mutation', () => {
     expect(result.messages[0].content).toContain('Review this.');
   });
 });
+
+describe('injectClaudeCodeIdentity — keepSystemBlocks', () => {
+  const wrapped = (prompt: string) => `<system-reminder>
+As you answer the user's questions, you can use the following context from the system:
+${prompt}
+
+IMPORTANT: this context may or may not be relevant to your tasks. You should not respond to this context unless it is highly relevant to your task.
+</system-reminder>
+`;
+  const MARK = { type: 'ephemeral' };
+  const body = () => ({
+    system: [
+      { type: 'text', text: 'stable', cache_control: MARK },
+      { type: 'text', text: 'volatile' },
+    ],
+    messages: [{ role: 'user', content: 'hello' }],
+  });
+
+  it('is off by default: one joined block and no marker', () => {
+    expect(injectClaudeCodeIdentity(body()).messages).toEqual([
+      { role: 'user', content: `${wrapped('stable\n\nvolatile')}hello` },
+    ]);
+  });
+
+  it('keeps each block and its marker, with the same text overall', () => {
+    const original = body();
+    const [first, second, user] = injectClaudeCodeIdentity(original, true).messages[0].content;
+
+    expect(first.text + second.text).toBe(wrapped('stable\n\nvolatile'));
+    expect(first.cache_control).toEqual(MARK);
+    expect(second).not.toHaveProperty('cache_control');
+    expect(user).toEqual({ type: 'text', text: 'hello' });
+    expect(original).toEqual(body());
+  });
+
+  it('keeps an earlier block byte-identical when a later one changes', () => {
+    const changed = body();
+    changed.system[1]!.text = 'something else';
+    const firstBlock = (input: any) => injectClaudeCodeIdentity(input, true).messages[0].content[0];
+
+    expect(firstBlock(changed)).toEqual(firstBlock(body()));
+  });
+
+  it('adds a user message when there is none, so the prompt is not lost', () => {
+    const assistant = { role: 'assistant', content: 'hi' };
+    const run = (keep: boolean) =>
+      injectClaudeCodeIdentity({ system: 'prompt', messages: [assistant] }, keep).messages;
+
+    expect(run(true)).toEqual([
+      { role: 'user', content: [{ type: 'text', text: wrapped('prompt') }] },
+      assistant,
+    ]);
+    expect(run(false)).toEqual([assistant]);
+  });
+});

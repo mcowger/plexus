@@ -41,7 +41,8 @@ export interface BehaviorContext {
   /**
    * True when the native Anthropic path rebuilds `system` after behaviors run
    * (OAuth and Claude-masking routes). A breakpoint placed there would be
-   * discarded, so the injector skips that site.
+   * discarded, so the injector skips that site unless the alias opted in to
+   * `masked_system`, which carries it along.
    */
   systemRewrittenByMasking?: boolean;
 }
@@ -82,6 +83,19 @@ function resolveBehaviors(
   if (!ctx.autoEnableCacheControl) return configured;
   if (configured.some((behavior) => behavior.type === 'inject_cache_control')) return configured;
   return [...configured, DEFAULT_INJECT_CACHE_CONTROL_BEHAVIOR];
+}
+
+/**
+ * True when the alias opted in to keeping its system blocks, and their
+ * breakpoints, separate on routes where masking relocates them.
+ */
+export function keepsMaskedSystemBlocks(behaviors: ModelBehavior[] | undefined): boolean {
+  return (behaviors ?? []).some(
+    (behavior) =>
+      behavior.type === 'inject_cache_control' &&
+      behavior.enabled !== false &&
+      behavior.masked_system === true
+  );
 }
 
 function applyBehavior(
@@ -161,7 +175,10 @@ function applyInjectCacheControl(
       // header is payload-derived, so that prefix would not cache reliably
       // anyway. Skipping the site keeps the debug log honest; the freed slot
       // is left unused rather than spent on an extra trailing breakpoint.
-      system: behavior.system !== false && ctx.systemRewrittenByMasking !== true,
+      // With `masked_system` the marker moves with the prompt instead.
+      system:
+        behavior.system !== false &&
+        (ctx.systemRewrittenByMasking !== true || behavior.masked_system === true),
       messageBreakpoints: behavior.message_breakpoints,
       ttl: behavior.ttl,
     }

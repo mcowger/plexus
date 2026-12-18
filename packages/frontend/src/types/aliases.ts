@@ -27,6 +27,7 @@ export interface InjectCacheControlBehavior {
   enabled: boolean;
   tools?: boolean;
   system?: boolean;
+  masked_system?: boolean;
   message_breakpoints?: number;
   ttl?: '5m' | '1h';
 }

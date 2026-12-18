@@ -56,7 +56,7 @@ const ALIAS_BODY = `Body fields (ModelConfig):
   type                          text|embeddings|transcriptions|speech|image|decisions|video
   auto_targets                  {enabled, model, selector, group_name, providers, exclude_providers}
   preferred_api                 ("chat_completions"|"messages"|"gemini"|"responses")[]
-  advanced                      behavior list, e.g. [{type:"inject_cache_control", enabled, tools, system, ttl}]
+  advanced                      behavior list, e.g. [{type:"inject_cache_control", enabled, tools, system, masked_system, ttl}]
   metadata, pi_model, extraBody, compaction
   use_image_fallthrough, enforce_limits, sticky_session, synthetic_safeguard_approval`;
 
