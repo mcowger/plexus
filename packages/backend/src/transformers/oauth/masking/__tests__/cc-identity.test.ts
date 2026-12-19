@@ -142,7 +142,7 @@ IMPORTANT: this context may or may not be relevant to your tasks. You should not
     expect(firstBlock(changed)).toEqual(firstBlock(body()));
   });
 
-  it('adds a user message when there is none, so the prompt is not lost', () => {
+  it('adds a user message for the prompt only when system blocks are kept', () => {
     const assistant = { role: 'assistant', content: 'hi' };
     const run = (keep: boolean) =>
       injectClaudeCodeIdentity({ system: 'prompt', messages: [assistant] }, keep).messages;

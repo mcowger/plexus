@@ -856,7 +856,7 @@ Notes:
 - Native Messages clients always keep their own breakpoints, and a translated request that already carries one is left completely untouched.
 - Prompts below the model's minimum cacheable size (512-4096 tokens depending on family) silently don't cache. Nothing breaks, you just get no reads.
 - `ttl: 1h` also extends the alias's sticky-session window to an hour, so follow-up turns keep landing on the same target.
-- On Anthropic OAuth and Claude-masking routes the system prompt travels in the first user message, joined into one block without a breakpoint. With `masked_system: true` each system block stays separate there and keeps its breakpoint, so a later conversation with the same tools and system prompt can read it from its first turn. It also applies to native Messages clients on that alias. Turning it on or off changes the start of every conversation, so active ones write their cache once more.
+- On Anthropic OAuth and Claude-masking routes the system prompt travels in the first user message, joined into one block without a breakpoint. With `masked_system: true` each system block stays separate there and keeps its breakpoint, so a later conversation with the same tools and system prompt can read it from its first turn. It also applies to native Messages clients on that alias. Turning it on or off changes the start of every conversation, so active ones write their cache once more. It needs an explicit `inject_cache_control` entry, so in the admin UI the switch only shows once the mode is On rather than Auto.
 - Tool definitions render before the system prompt, so a client that reorders its tool list every turn defeats the cache wherever the breakpoints sit. Plexus does not reorder tools.
 
 ### Targets

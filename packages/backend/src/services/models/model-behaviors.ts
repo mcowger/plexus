@@ -171,11 +171,11 @@ function applyInjectCacheControl(
     {
       tools: behavior.tools,
       // The masking transform rebuilds `system` from fixed Claude Code blocks
-      // after this runs, dropping any marker placed here — and its billing
-      // header is payload-derived, so that prefix would not cache reliably
-      // anyway. Skipping the site keeps the debug log honest; the freed slot
-      // is left unused rather than spent on an extra trailing breakpoint.
-      // With `masked_system` the marker moves with the prompt instead.
+      // after this runs, dropping any marker placed here, so the site is
+      // skipped by default and the freed slot is left unused. With
+      // `masked_system` the prompt and its marker move into the first user
+      // message instead. The billing header that leads `system` changes on
+      // every request, but Anthropic still serves cache reads past it.
       system:
         behavior.system !== false &&
         (ctx.systemRewrittenByMasking !== true || behavior.masked_system === true),

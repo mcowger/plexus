@@ -7349,6 +7349,11 @@ export interface components {
          */
         system: boolean;
         /**
+         * @description `inject_cache_control` only, for Anthropic OAuth and Claude-masking routes. Keep system blocks separate, with their breakpoints, when the system prompt is moved into the first user message. Turning it on or off rewrites the cache of active conversations once.
+         * @default false
+         */
+        masked_system: boolean;
+        /**
          * @description `inject_cache_control` only. Number of trailing ("walking") breakpoints placed on the conversation tail. 0 keeps breakpoints on the static prefix only.
          * @default 2
          */
