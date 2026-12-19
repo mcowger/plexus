@@ -59,12 +59,12 @@ export function ProviderList({
                     )}
                     <span className="text-text-muted flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                       <span>{plural(countModels(p), 'model')}</span>
-                      {quota ? <span className="flex items-center">{quota}</span> : null}
                     </span>
                   </button>
                   <div className="flex items-center gap-1 pt-3">
                     <Switch
                       checked={enabled}
+                      aria-label={`Enable ${p.id}`}
                       onChange={(val) => onToggleEnabled(p, val)}
                       size="sm"
                     />
@@ -78,6 +78,7 @@ export function ProviderList({
                     />
                   </div>
                 </div>
+                {quota ? <div className="-mt-1 flex items-center pb-3">{quota}</div> : null}
               </article>
             );
           })
