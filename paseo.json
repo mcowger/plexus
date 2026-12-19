@@ -37,7 +37,7 @@
     },
     "pull-main": {
       "type": "task",
-      "command": "DIR=$(git worktree list --porcelain | awk '/^worktree /{w=$0; sub(/^worktree /,\"\",w)} /^branch refs\\/heads\\/main$/{print w; exit}') && cd \"$DIR\" && git pull"
+      "command": "bash -c 'w=; while IFS= read -r line; do case \"$line\" in \"worktree \"*) w=${line#\"worktree \"};; \"branch refs/heads/main\") cd \"$w\" && git pull; exit;; esac; done < <(git worktree list --porcelain); exit 1'"
     },
     "deploy:staging": {
       "type": "command",
@@ -49,7 +49,7 @@
     },
     "release": {
       "type": "command",
-      "command": "DIR=$(git worktree list --porcelain | awk '/^worktree /{w=$0; sub(/^worktree /,\"\",w)} /^branch refs\\/heads\\/main$/{print w; exit}') && cd \"$DIR\" && git pull && bun run release"
+      "command": "bash -c 'w=; while IFS= read -r line; do case \"$line\" in \"worktree \"*) w=${line#\"worktree \"};; \"branch refs/heads/main\") cd \"$w\" && git pull && bun run release; exit;; esac; done < <(git worktree list --porcelain); exit 1'"
     }
   },
   "metadataGeneration": {
