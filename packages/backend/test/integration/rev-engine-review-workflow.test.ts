@@ -20,10 +20,10 @@ const headSha = 'a'.repeat(40);
 const oldSha = 'b'.repeat(40);
 
 type Review = {
+  id: number;
   user: { login: string };
   body: string;
   commit_id: string;
-  submitted_at?: string;
 };
 
 function decisionBody({
@@ -58,10 +58,10 @@ function decisionBody({
 
 function engineReview(overrides: Partial<Review> = {}): Review {
   return {
+    id: 10,
     user: { login: 'github-actions[bot]' },
     body: decisionBody(),
     commit_id: oldSha,
-    submitted_at: '2025-01-01T00:01:00.000Z',
     ...overrides,
   };
 }
@@ -76,6 +76,7 @@ describe('RevEngine review workflow', () => {
       issues: {
         listComments: ReturnType<typeof mock>;
         createComment: ReturnType<typeof mock>;
+        updateComment: ReturnType<typeof mock>;
       };
       pulls: {
         get: ReturnType<typeof mock>;
@@ -97,12 +98,20 @@ describe('RevEngine review workflow', () => {
         issues: {
           listComments: mock(),
           createComment: mock(async ({ body }: { body: string }) => {
-            comments.push({
+            const comment = {
               id: comments.length + 1,
               user: { login: 'github-actions[bot]' },
               body,
-            });
+            };
+            comments.push(comment);
+            return { data: comment };
           }),
+          updateComment: mock(
+            async ({ comment_id, body }: { comment_id: number; body: string }) => {
+              const comment = comments.find((c) => c.id === comment_id);
+              if (comment) comment.body = body;
+            }
+          ),
         },
         pulls: {
           get: mock(async () => ({ data: { labels: liveLabels } })),
@@ -181,12 +190,22 @@ describe('RevEngine review workflow', () => {
 
   it('runs on an issue_comment without claiming or checking anything else', async () => {
     comments.push({ user: { login: 'github-actions[bot]' }, body: marker });
+    reviews.push(engineReview({ id: 7 }), engineReview({ id: 9 }));
 
     const core = await runGate('issue_comment', 'created');
 
-    expect(outputs(core)).toMatchObject({ should_run: 'true', mode: '', pr_number: 123 });
-    expect(outputs(core).started_at).toBeTruthy();
-    expect(github.paginate).not.toHaveBeenCalled();
+    expect(outputs(core)).toMatchObject({
+      should_run: 'true',
+      mode: '',
+      pr_number: 123,
+      last_review_id: 9,
+    });
+    expect(github.paginate).toHaveBeenCalledWith(github.rest.pulls.listReviews, {
+      owner: 'owner',
+      repo: 'plexus',
+      pull_number: 123,
+      per_page: 100,
+    });
     expect(github.rest.issues.createComment).not.toHaveBeenCalled();
   });
 
@@ -195,7 +214,12 @@ describe('RevEngine review workflow', () => {
       inputs: { 'pr-number': '77', mode: 'recheck' },
     });
 
-    expect(outputs(core)).toMatchObject({ should_run: 'true', mode: 'recheck', pr_number: '77' });
+    expect(outputs(core)).toMatchObject({
+      should_run: 'true',
+      mode: 'recheck',
+      pr_number: 77,
+      last_review_id: 0,
+    });
   });
 
   it('claims the first automatic review and runs a human review', async () => {
@@ -219,7 +243,25 @@ describe('RevEngine review workflow', () => {
       issue_number: 123,
       body: expect.stringContaining('`/review`'),
     });
-    expect(outputs(core)).toMatchObject({ should_run: 'true', mode: 'human' });
+    expect(outputs(core)).toMatchObject({
+      should_run: 'true',
+      mode: 'human',
+      claimed: 'true',
+      claim_comment_id: 1,
+      last_review_id: 0,
+    });
+  });
+
+  it('outputs the highest existing engine review id as last_review_id', async () => {
+    reviews.push(
+      engineReview({ id: 4 }),
+      engineReview({ id: 12 }),
+      engineReview({ id: 12, user: { login: 'contributor' } })
+    );
+
+    const core = await runGate();
+
+    expect(outputs(core).last_review_id).toBe(12);
   });
 
   it.each(['opened', 'reopened', 'ready_for_review'])(
@@ -301,7 +343,11 @@ describe('RevEngine review workflow', () => {
       submitter: 'outside-contributor',
     });
 
-    expect(outputs(core)).toMatchObject({ should_run: 'true', mode: 'recheck' });
+    expect(outputs(core)).toMatchObject({
+      should_run: 'true',
+      mode: 'recheck',
+      last_review_id: 10,
+    });
   });
 
   it('runs the vendored action checked out from the trusted ref', () => {
@@ -334,7 +380,11 @@ describe('RevEngine review workflow', () => {
 
         const core = await sync();
 
-        expect(outputs(core)).toMatchObject({ should_run: 'true', mode: 'recheck' });
+        expect(outputs(core)).toMatchObject({
+          should_run: 'true',
+          mode: 'recheck',
+          last_review_id: 10,
+        });
         expect(github.rest.issues.createComment).not.toHaveBeenCalled();
       }
     );
@@ -416,19 +466,24 @@ describe('RevEngine review workflow', () => {
   });
 
   describe('verdict', () => {
-    const startedAt = '2025-01-01T00:00:00.000Z';
-
-    async function runVerdict(outcome = 'success') {
+    async function runVerdict(outcome = 'success', env: Record<string, string> = {}) {
       const core = { info: mock(), warning: mock(), setFailed: mock() };
       await runInNewContext(`(async () => { ${verdictStep.with.script} })()`, {
         github,
         core,
         Buffer,
         context: {
+          serverUrl: 'https://github.com',
+          runId: 42,
           repo: { owner: 'owner', repo: 'plexus' },
         },
         process: {
-          env: { REV_OUTCOME: outcome, STARTED_AT: startedAt, PR_NUMBER: '123' },
+          env: {
+            REV_OUTCOME: outcome,
+            LAST_REVIEW_ID: '0',
+            PR_NUMBER: '123',
+            ...env,
+          },
         },
       });
       return core;
@@ -443,47 +498,103 @@ describe('RevEngine review workflow', () => {
       expect(github.paginate).not.toHaveBeenCalled();
     });
 
-    it('fails when the new review advises "not safe to merge"', async () => {
-      reviews.push(engineReview({ body: decisionBody({ advice: 'not safe to merge' }) }));
+    it('rewrites the claim comment when the automatic review fails', async () => {
+      comments.push({
+        id: 5,
+        user: { login: 'github-actions[bot]' },
+        body: `${marker}\n## RevEngine\n\nThe one-time automatic review has started.`,
+      });
 
-      const core = await runVerdict();
+      const core = await runVerdict('failure', { CLAIMED: 'true', CLAIM_COMMENT_ID: '5' });
+
+      expect(github.rest.issues.updateComment).toHaveBeenCalledWith({
+        owner: 'owner',
+        repo: 'plexus',
+        comment_id: 5,
+        body: expect.stringContaining(marker),
+      });
+      const body = github.rest.issues.updateComment.mock.calls.at(-1)?.[0].body as string;
+      expect(body).toContain('did not complete');
+      expect(body).toContain('/review');
+      expect(body).toContain('actions/runs/42');
+      expect(body).not.toContain('has started');
+      expect(core.setFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not touch comments when a comment-triggered review fails', async () => {
+      comments.push({ id: 5, user: { login: 'github-actions[bot]' }, body: marker });
+
+      const core = await runVerdict('failure');
+
+      expect(github.rest.issues.updateComment).not.toHaveBeenCalled();
+      expect(core.setFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns instead of failing when the claim comment update fails', async () => {
+      github.rest.issues.updateComment.mockRejectedValue(new Error('boom'));
+
+      const core = await runVerdict('failure', { CLAIMED: 'true', CLAIM_COMMENT_ID: '5' });
+
+      expect(core.warning).toHaveBeenCalledTimes(1);
+      expect(core.setFailed).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails when the new review advises "not safe to merge"', async () => {
+      reviews.push(engineReview({ id: 11, body: decisionBody({ advice: 'not safe to merge' }) }));
+
+      const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
 
       expect(core.setFailed).toHaveBeenCalledWith('RevEngine advises: not safe to merge.');
     });
 
     it('passes on "fix, then merge"', async () => {
-      reviews.push(engineReview());
+      reviews.push(engineReview({ id: 11 }));
 
-      const core = await runVerdict();
+      const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
 
       expect(core.setFailed).not.toHaveBeenCalled();
       expect(core.warning).not.toHaveBeenCalled();
       expect(core.info).toHaveBeenCalledWith(expect.stringContaining('fix, then merge'));
     });
 
-    it('warns and passes when no review appeared after the run started', async () => {
-      const core = await runVerdict();
-
-      expect(core.warning).toHaveBeenCalledTimes(1);
-      expect(core.setFailed).not.toHaveBeenCalled();
-    });
-
-    it('ignores a review submitted before this run started', async () => {
+    it('ignores reviews with an id at or below last_review_id', async () => {
       reviews.push(
-        engineReview({ submitted_at: '2024-12-31T23:59:00.000Z' }),
-        engineReview({ body: decisionBody({ advice: 'ship it' }) })
+        engineReview({ id: 10 }),
+        engineReview({ id: 11, body: decisionBody({ advice: 'ship it' }) })
       );
 
-      const core = await runVerdict();
+      const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
 
       expect(core.setFailed).not.toHaveBeenCalled();
       expect(core.info).toHaveBeenCalledWith(expect.stringContaining('ship it'));
     });
 
-    it('ignores reviews not posted by github-actions[bot]', async () => {
-      reviews.push(engineReview({ user: { login: 'contributor' } }));
+    it('warns and passes when no new review appeared', async () => {
+      reviews.push(engineReview({ id: 10 }));
 
-      const core = await runVerdict();
+      const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
+
+      expect(core.warning).toHaveBeenCalledTimes(1);
+      expect(core.setFailed).not.toHaveBeenCalled();
+    });
+
+    it('picks the verdict of the highest new review id', async () => {
+      reviews.push(
+        engineReview({ id: 11, body: decisionBody({ advice: 'not safe to merge' }) }),
+        engineReview({ id: 13, body: decisionBody({ advice: 'merge' }) }),
+        engineReview({ id: 12, body: decisionBody({ advice: 'fix, then merge' }) })
+      );
+
+      const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
+
+      expect(core.setFailed).not.toHaveBeenCalled();
+      expect(core.info).toHaveBeenCalledWith(expect.stringContaining('merge.'));
+    });
+
+    it('ignores new reviews not posted by github-actions[bot]', async () => {
+      reviews.push(engineReview({ id: 11, user: { login: 'contributor' } }));
+
+      const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
 
       expect(core.warning).toHaveBeenCalledTimes(1);
       expect(core.setFailed).not.toHaveBeenCalled();
