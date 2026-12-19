@@ -20,9 +20,9 @@ import { randomUUID } from 'node:crypto';
 
 import { ClaudeCodeVersionService } from '../../../services/oauth/claude-code-version-service';
 
-// Generated once per process — mirrors the vendored pipeline's
-// per-process INSTANCE_SESSION_ID.
-const INSTANCE_SESSION_ID = randomUUID();
+// Generated once per process — shared with cc-metadata.ts so the
+// `x-claude-code-session-id` header and `metadata.user_id.session_id` match.
+export const INSTANCE_SESSION_ID = randomUUID();
 
 export function getStainlessHeaders(): Record<string, string> {
   const p = process.platform;

@@ -131,6 +131,107 @@ describe('Dispatcher Claude Masking routing', () => {
     const body = JSON.parse(init.body as string);
     expect(Array.isArray(body.system)).toBe(true);
     expect(body.system[0].text).toContain('x-anthropic-billing-header');
+    expect(JSON.parse(body.metadata.user_id).session_id).toBe(headers['x-claude-code-session-id']);
+  });
+
+  test('useClaudeMasking:true honors a custom provider api_base_url.messages', async () => {
+    setConfigForTesting({
+      providers: {
+        custom_masked: {
+          api_base_url: {
+            chat: 'https://proxy.example.com/v1',
+            messages: 'https://proxy.example.com',
+          },
+          api_key: 'sk-custom-proxy-key',
+          useClaudeMasking: true,
+          models: {
+            'claude-test': {
+              access_via: ['messages'],
+              pricing: { source: 'simple', input: 0, output: 0 },
+            },
+          },
+        },
+      },
+      models: {
+        'test-model': {
+          targets: [{ provider: 'custom_masked', model: 'claude-test' }],
+        },
+      },
+      keys: {},
+    } as any);
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'msg-1',
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'ok' }],
+            model: 'claude-test',
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 1, output_tokens: 1 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
+    const dispatcher = new Dispatcher();
+
+    await dispatcher.dispatch(makeRequest());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://proxy.example.com/messages');
+    const headers = init.headers as Record<string, string>;
+    expect(headers['x-api-key']).toBe('sk-custom-proxy-key');
+    const body = JSON.parse(init.body as string);
+    expect(JSON.parse(body.metadata.user_id).session_id).toBe(headers['x-claude-code-session-id']);
+  });
+
+  test('useClaudeMasking:true appends /messages (not /v1/messages) when custom base URL already includes /v1', async () => {
+    setConfigForTesting({
+      providers: {
+        custom_v1_masked: {
+          api_base_url: {
+            messages: 'https://proxy.example.com/v1',
+          },
+          api_key: 'sk-custom-proxy-key',
+          useClaudeMasking: true,
+          models: {
+            'claude-test': {
+              pricing: { source: 'simple', input: 0, output: 0 },
+            },
+          },
+        },
+      },
+      models: {
+        'test-model': {
+          targets: [{ provider: 'custom_v1_masked', model: 'claude-test' }],
+        },
+      },
+      keys: {},
+    } as any);
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            id: 'msg-1',
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'ok' }],
+            model: 'claude-test',
+            stop_reason: 'end_turn',
+            usage: { input_tokens: 1, output_tokens: 1 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+    );
+    const dispatcher = new Dispatcher();
+
+    await dispatcher.dispatch(makeRequest());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://proxy.example.com/v1/messages');
   });
 
   test('useClaudeMasking:false routes through native HTTP fetch', async () => {

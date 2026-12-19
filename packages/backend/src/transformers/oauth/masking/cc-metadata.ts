@@ -16,13 +16,14 @@
  * Anthropic ever changes this shape.
  */
 
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+
+import { INSTANCE_SESSION_ID } from './cc-headers';
 
 // Generated once per process — matches real Claude Code's per-installation
-// device_id (stable across requests within a process) and per-session
-// session_id, mirroring the vendored pipeline's module-level constants.
+// device_id (stable across requests within a process). The session_id is
+// shared with cc-headers.ts so header and body metadata stay consistent.
 const DEVICE_ID = randomBytes(32).toString('hex');
-const SESSION_ID = randomUUID();
 
 /**
  * Injects (or overwrites) `body.metadata.user_id` with the Claude Code
@@ -32,7 +33,7 @@ const SESSION_ID = randomUUID();
  * @returns New body object with `metadata.user_id` set
  */
 export function injectClaudeCodeMetadata(body: any): any {
-  const metaValue = JSON.stringify({ device_id: DEVICE_ID, session_id: SESSION_ID });
+  const metaValue = JSON.stringify({ device_id: DEVICE_ID, session_id: INSTANCE_SESSION_ID });
   return {
     ...body,
     metadata: { ...body.metadata, user_id: metaValue },

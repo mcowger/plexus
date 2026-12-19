@@ -22,6 +22,7 @@
 import { describe, expect, it, test } from 'bun:test';
 
 import { applyClaudeCodeMasking } from '../apply-masking';
+import { getStainlessHeaders } from '../cc-headers';
 import { buildFixtureTools, buildPiAiOutputFixture } from './fixtures';
 
 describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a20-f1a4a469a0ac)', () => {
@@ -189,6 +190,12 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
     expect(pairsMap['home-assistant_ha_action_0']).toBe('mcp__client__home-assistant_ha_action_0');
     expect(pairsMap['github_action_0']).toBe('mcp__client__github_action_0');
     expect(pairsMap['ESPhome_device_action_0']).toBe('mcp__client__ESPhome_device_action_0');
+  });
+
+  it('uses the same session_id in metadata.user_id and x-claude-code-session-id header', () => {
+    const { payload } = applyClaudeCodeMasking(JSON.stringify(buildPiAiOutputFixture()));
+    const userId = JSON.parse(payload.metadata.user_id);
+    expect(userId.session_id).toBe(getStainlessHeaders()['x-claude-code-session-id']);
   });
 
   describe('tool description preservation (end-to-end wiring)', () => {
