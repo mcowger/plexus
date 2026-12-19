@@ -1179,7 +1179,7 @@ export function ProviderAdvancedEditor({
                       className="font-body text-text-muted text-[11px]"
                       style={{ lineHeight: 1.35 }}
                     >
-                      Mask requests as Claude Code CLI sessions. Anthropic only.
+                      Mask requests as Claude Code CLI sessions.
                     </div>
                   </div>
                 </label>

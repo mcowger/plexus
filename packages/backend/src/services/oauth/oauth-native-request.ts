@@ -267,10 +267,29 @@ export interface AnthropicNativeOptions {
   /** Caller's own UA / session id, preserved on the passthrough path. */
   callerUserAgent?: string;
   callerSessionId?: string;
+  /** Configured provider base URL for masking API-key routes (overrides api.anthropic.com). */
+  baseUrl?: string;
 }
 
+const ANTHROPIC_API_HOST = 'api.anthropic.com';
+
 /** Resolved upstream URL for native Anthropic Messages dispatch. */
-function resolveAnthropicMessagesUrl(modelId: string): string {
+function resolveAnthropicMessagesUrl(modelId: string, baseUrl?: string): string {
+  const normalizedBase = baseUrl?.trim().replace(/\/+$/, '');
+  if (normalizedBase) {
+    try {
+      const parsed = new URL(normalizedBase);
+      if (
+        parsed.hostname.toLowerCase() === ANTHROPIC_API_HOST &&
+        (parsed.pathname === '' || parsed.pathname === '/')
+      ) {
+        return `${normalizedBase}/v1/messages`;
+      }
+    } catch {
+      // Fall through to standard /messages suffix for non-URL strings.
+    }
+    return `${normalizedBase}/messages`;
+  }
   return `${resolveOAuthBaseUrl('anthropic', modelId)}/v1/messages`;
 }
 
@@ -318,7 +337,7 @@ function prepareGenuineClaudePassthrough(
   streaming: boolean,
   options?: AnthropicNativeOptions
 ): PreparedOAuthRequest {
-  const url = resolveAnthropicMessagesUrl(modelId);
+  const url = resolveAnthropicMessagesUrl(modelId, options?.baseUrl);
 
   // Prefer the header session id, fall back to the body's own — never the
   // gateway's per-process INSTANCE_SESSION_ID, which would group unrelated
@@ -384,7 +403,7 @@ function prepareAnthropicOAuthRequest(
     .map((t: any) => t?.name)
     .filter((n: any): n is string => typeof n === 'string');
 
-  const url = resolveAnthropicMessagesUrl(modelId);
+  const url = resolveAnthropicMessagesUrl(modelId, options?.baseUrl);
 
   const headers: Record<string, string> = buildAnthropicNativeHeaders(auth, streaming, callerBetas);
 
@@ -1132,7 +1151,7 @@ export async function prepareNativeOAuthDispatch(
   const baseUrl =
     provider === 'github-copilot'
       ? await OAuthAuthManager.getInstance().getBaseUrl(provider, oauthAccountId)
-      : undefined;
+      : params.baseUrl;
   return prepareOAuthNativeRequest(provider, modelId, auth, nativeBody, streaming, {
     ...params,
     baseUrl,

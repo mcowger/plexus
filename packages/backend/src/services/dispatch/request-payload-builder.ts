@@ -19,7 +19,11 @@ import {
   prepareNativeOAuthDispatch,
   resolveCopilotBaseUrl,
 } from '../oauth/oauth-native-request';
-import { applyGeminiThinkingConfig, getApiMetadata } from '../providers/provider-api-selection';
+import {
+  applyGeminiThinkingConfig,
+  getApiMetadata,
+  resolveProviderBaseUrl,
+} from '../providers/provider-api-selection';
 import {
   getBundledCodexReasoning,
   listCodexOAuthModels,
@@ -422,6 +426,7 @@ export async function buildRequestPayload(
       oauthAccountId,
       oauthToken,
       maskingApiKey: maskingApiKeyRoute ? (route.config.api_key ?? '') : null,
+      baseUrl: maskingApiKeyRoute ? resolveProviderBaseUrl(route, targetApiType) : undefined,
       codexPassthrough: codexCliPassthrough,
       // `targetApiType` here is the resolved wire type (effectiveApiType) that
       // request-manager passes for native OAuth routes — Copilot needs it to
