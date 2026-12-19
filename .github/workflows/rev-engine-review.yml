@@ -12,9 +12,10 @@
 # - `pull_request_target` (not `pull_request`) so secrets are available for fork
 #   PRs. Safe: the action checks out PR code read-only and never executes it.
 # - Automatic runs (opened/reopened/ready_for_review) happen once per PR, claimed
-#   by a marker comment. Fork PRs from outside contributors get the automatic
-#   review too (explicit choice; reviews cost Plexus credits). Bot-authored PRs
-#   are skipped.
+#   by a marker comment that is deleted once a review is posted (existing engine
+#   reviews also prevent a repeat). Fork PRs from outside contributors get the
+#   automatic review too (explicit choice; reviews cost Plexus credits).
+#   Bot-authored PRs are skipped.
 # - `synchronize` never posts a new review. It schedules an automatic `recheck`
 #   of only the pushed commits when the latest full review advised "fix, then
 #   merge" or "merge and fast-follow" (decoded from the review's
@@ -26,8 +27,9 @@
 #   the check only on "not safe to merge". A non-success action outcome fails as
 #   "no verdict produced" and rewrites the automatic claim comment so it no
 #   longer says the review "has started" (the claim stays: one automatic
-#   attempt per PR). `tests: focused` keeps test requests to the main success
-#   path and ordinary failures.
+#   attempt per PR). When a run posts a review, its claim comment is deleted.
+#   `tests: focused` keeps test requests to the main success path and ordinary
+#   failures.
 # - `skip-code-review` label bypasses the automatic `pull_request_target` review
 #   (and the automatic rechecks) when the PR submitter is `mcowger`: `review-gate`
 #   fetches live PR labels via `pulls.get` so labels applied right after PR
@@ -258,6 +260,12 @@ jobs:
               return;
             }
 
+            const engineReviews = await listEngineReviews(prNumber);
+            if (engineReviews.length > 0) {
+              skip('RevEngine has already reviewed this PR. Comment `/review` to rerun it.');
+              return;
+            }
+
             const marker = '<!-- rev-engine-auto-review -->';
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
@@ -275,8 +283,9 @@ jobs:
             }
 
             // Claim the automatic attempt before starting the review, including
-            // failed or cancelled runs. The verdict step rewrites this comment
-            // if the review never produces a verdict.
+            // failed or cancelled runs. The verdict step deletes this comment
+            // once a review is posted, or rewrites it if the review never
+            // produces a verdict.
             const { data: claim } = await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -292,7 +301,7 @@ jobs:
             core.setOutput('mode', 'human');
             core.setOutput('claimed', 'true');
             core.setOutput('claim_comment_id', claim.id);
-            core.setOutput('last_review_id', lastReviewId(await listEngineReviews(prNumber)));
+            core.setOutput('last_review_id', lastReviewId(engineReviews));
             core.setOutput('should_run', 'true');
 
       - name: Normalize model endpoint
@@ -438,6 +447,17 @@ jobs:
                   '(it may have skipped: permissions, or a recheck plan it declined).',
               );
               return;
+            }
+            if (process.env.CLAIMED === 'true' && process.env.CLAIM_COMMENT_ID) {
+              try {
+                await github.rest.issues.deleteComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  comment_id: Number(process.env.CLAIM_COMMENT_ID),
+                });
+              } catch (error) {
+                core.warning(`Could not delete the automatic-review claim comment: ${error.message}`);
+              }
             }
             if (decision.advice === 'not safe to merge') {
               core.setFailed('RevEngine advises: not safe to merge.');

@@ -77,6 +77,7 @@ describe('RevEngine review workflow', () => {
         listComments: ReturnType<typeof mock>;
         createComment: ReturnType<typeof mock>;
         updateComment: ReturnType<typeof mock>;
+        deleteComment: ReturnType<typeof mock>;
       };
       pulls: {
         get: ReturnType<typeof mock>;
@@ -112,6 +113,10 @@ describe('RevEngine review workflow', () => {
               if (comment) comment.body = body;
             }
           ),
+          deleteComment: mock(async ({ comment_id }: { comment_id: number }) => {
+            const index = comments.findIndex((c) => c.id === comment_id);
+            if (index !== -1) comments.splice(index, 1);
+          }),
         },
         pulls: {
           get: mock(async () => ({ data: { labels: liveLabels } })),
@@ -259,10 +264,24 @@ describe('RevEngine review workflow', () => {
       engineReview({ id: 12, user: { login: 'contributor' } })
     );
 
-    const core = await runGate();
+    const core = await runGate('workflow_dispatch', undefined, {
+      inputs: { 'pr-number': '123', mode: 'human' },
+    });
 
     expect(outputs(core).last_review_id).toBe(12);
   });
+
+  it.each(['opened', 'reopened', 'ready_for_review'])(
+    'skips an automatic %s event when an engine review already exists',
+    async (action) => {
+      reviews.push(engineReview({ id: 12 }));
+
+      const core = await runGate('pull_request_target', action);
+
+      expect(outputs(core).should_run).toBe('false');
+      expect(github.rest.issues.createComment).not.toHaveBeenCalled();
+    }
+  );
 
   it.each(['opened', 'reopened', 'ready_for_review'])(
     'skips an automatic %s event when a review was already claimed',
@@ -595,6 +614,94 @@ describe('RevEngine review workflow', () => {
       reviews.push(engineReview({ id: 11, user: { login: 'contributor' } }));
 
       const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
+
+      expect(core.warning).toHaveBeenCalledTimes(1);
+      expect(core.setFailed).not.toHaveBeenCalled();
+    });
+
+    it('deletes the claim comment when a claimed run posts a review', async () => {
+      comments.push({
+        id: 5,
+        user: { login: 'github-actions[bot]' },
+        body: `${marker}\n## RevEngine\n\nThe one-time automatic review has started.`,
+      });
+      reviews.push(engineReview({ id: 11, body: decisionBody({ advice: 'merge' }) }));
+
+      const core = await runVerdict('success', {
+        LAST_REVIEW_ID: '10',
+        CLAIMED: 'true',
+        CLAIM_COMMENT_ID: '5',
+      });
+
+      expect(github.rest.issues.deleteComment).toHaveBeenCalledWith({
+        owner: 'owner',
+        repo: 'plexus',
+        comment_id: 5,
+      });
+      expect(core.setFailed).not.toHaveBeenCalled();
+      expect(core.warning).not.toHaveBeenCalled();
+    });
+
+    it('deletes the claim comment even when the posted review advises "not safe to merge"', async () => {
+      comments.push({
+        id: 5,
+        user: { login: 'github-actions[bot]' },
+        body: `${marker}\n## RevEngine\n\nThe one-time automatic review has started.`,
+      });
+      reviews.push(engineReview({ id: 11, body: decisionBody({ advice: 'not safe to merge' }) }));
+
+      const core = await runVerdict('success', {
+        LAST_REVIEW_ID: '10',
+        CLAIMED: 'true',
+        CLAIM_COMMENT_ID: '5',
+      });
+
+      expect(github.rest.issues.deleteComment).toHaveBeenCalledWith({
+        owner: 'owner',
+        repo: 'plexus',
+        comment_id: 5,
+      });
+      expect(core.setFailed).toHaveBeenCalledWith('RevEngine advises: not safe to merge.');
+    });
+
+    it('keeps the claim comment when no new review appeared', async () => {
+      comments.push({
+        id: 5,
+        user: { login: 'github-actions[bot]' },
+        body: `${marker}\n## RevEngine\n\nThe one-time automatic review has started.`,
+      });
+      reviews.push(engineReview({ id: 10 }));
+
+      const core = await runVerdict('success', {
+        LAST_REVIEW_ID: '10',
+        CLAIMED: 'true',
+        CLAIM_COMMENT_ID: '5',
+      });
+
+      expect(github.rest.issues.deleteComment).not.toHaveBeenCalled();
+      expect(core.warning).toHaveBeenCalledTimes(1);
+      expect(core.setFailed).not.toHaveBeenCalled();
+    });
+
+    it('does not delete comments when a non-claimed run posts a review', async () => {
+      comments.push({ id: 5, user: { login: 'github-actions[bot]' }, body: marker });
+      reviews.push(engineReview({ id: 11, body: decisionBody({ advice: 'merge' }) }));
+
+      const core = await runVerdict('success', { LAST_REVIEW_ID: '10' });
+
+      expect(github.rest.issues.deleteComment).not.toHaveBeenCalled();
+      expect(core.setFailed).not.toHaveBeenCalled();
+    });
+
+    it('warns instead of failing when deleting the claim comment fails', async () => {
+      github.rest.issues.deleteComment.mockRejectedValue(new Error('boom'));
+      reviews.push(engineReview({ id: 11, body: decisionBody({ advice: 'merge' }) }));
+
+      const core = await runVerdict('success', {
+        LAST_REVIEW_ID: '10',
+        CLAIMED: 'true',
+        CLAIM_COMMENT_ID: '5',
+      });
 
       expect(core.warning).toHaveBeenCalledTimes(1);
       expect(core.setFailed).not.toHaveBeenCalled();
