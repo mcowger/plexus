@@ -1,0 +1,379 @@
+# Vendored and modified copy of laude-institute/rev-engine's action.yml at
+# commit d0302b8df450ae90aaa2ade50bb7d1debeaf893c, Apache-2.0 (see LICENSE).
+# Modifications relative to upstream:
+# - The reviewer image is pinned to ghcr.io/laude-institute/rev-engine-prime at
+#   the digest published for that commit; the image-tag script and the
+#   source-build fallback were removed (the upstream sources are not vendored).
+# - New input `trust-pull-request-events`: when "true", pull_request and
+#   pull_request_target events skip the actor write-access check in "Check who
+#   asked" (the calling workflow gates those events itself).
+
+name: RevEngine review
+description: Reviews a pull request with a model when a maintainer asks, and posts the findings as one review.
+
+inputs:
+  model-api-key:
+    description: Key for the model API at model-base-url. Pass it from a repository secret.
+    default: ""
+  model-base-url:
+    description: The OpenAI-compatible API the reviewer calls, such as https://openrouter.ai/api/v1. Required with model-api-key.
+    default: ""
+  model-api:
+    description: The model API protocol, chat or responses, or auto to choose Responses for api.openai.com and its subdomains and chat elsewhere.
+    default: chat
+  model-extra-body:
+    description: A JSON object merged into every model request, for what the endpoint accepts beyond the standard API, such as '{"usage":{"include":true}}' for OpenRouter's cost reporting.
+    default: ""
+  model-extra-body-by-model:
+    description: A JSON object mapping a model name prefix to fields merged into that model's requests only, such as '{"anthropic/":{"cache_control":{"type":"ephemeral"}}}' for OpenRouter's prompt caching of Anthropic models.
+    default: ""
+  openrouter-api-key:
+    description: The older way to pass the key, for OpenRouter only. It implies model-base-url https://openrouter.ai/api/v1, its cost reporting and prompt caching for Anthropic models. Use model-api-key and model-base-url instead.
+    default: ""
+  github-token:
+    description: Token used to read the pull request and post the review.
+    default: ${{ github.token }}
+  pr-number:
+    description: Pull request to review. Leave empty when the workflow is started by a comment on a pull request.
+    default: ""
+  command:
+    description: A comment starts a review only when it is this text, or this text followed by a space. "/review agent" asks for an agent review, "/review human" for a human one and "/review recheck" for a recheck of the commits since the latest full review.
+    default: /review
+  mode:
+    description: The review to run when the comment does not say, or when the workflow is started by hand. "human" reviews with the model below and comments on the most severe findings. "agent" reviews with a fast swarm and lists every finding in one comment, for an agent that manages the pull request. "recheck" reviews only the commits pushed since the latest full review, and whether they fixed what it found; it runs only after a full review that recommended "merge and fast-follow" or "fix, then merge", and it clears the pull request or says why not.
+    default: human
+  agent-model:
+    description: Model the swarm of an agent review uses. Its default is tuned on OpenRouter.
+    default: deepseek/deepseek-v4.1-flash-1017
+  agent-providers:
+    description: OpenRouter providers allowed to serve an agent review's swarm, comma-separated. Leave empty for an endpoint other than OpenRouter, which does not take this routing.
+    default: together
+  model:
+    description: Model that reviews and verifies, as the endpoint at model-base-url names it.
+    default: anthropic/claude-opus-5.5
+  min-severity:
+    description: The least severe findings that get a comment. One of high, medium or low. Less severe findings are listed in a collapsed section of the summary.
+    default: medium
+  max-findings:
+    description: Cap on the number of findings that get a comment. Findings past the cap join the collapsed section.
+    default: "10"
+  fit:
+    description: Set to "on" to also say whether the change belongs in the project, judged by the goals and design the project states.
+    default: "on"
+  merge-verdict:
+    description: Set to "on" to have the model weigh the findings for the merge advice, in place of the plain rules on their severities.
+    default: "off"
+  blockers-only:
+    description: Set to "on", with merge-verdict "on", to comment on the lines of only the findings the merge verdict says must be fixed before the merge, and every high severity finding, and list the rest in the summary as advice that does not hold the merge. A recheck after such a review then checks only those findings, and holds the merge only for a high severity finding in the new commits. min-severity and max-findings then do not apply. A review whose merge verdict is missing posts every finding as usual.
+    default: "off"
+  tests:
+    description: How much the review asks for missing tests. "thorough" asks for a test of every new behavior, branch and error path. "focused" asks only for tests of the main success path and of failures that happen in ordinary use, as one finding for the change. Agent reviews, which run a separate swarm, ignore it.
+    default: thorough
+  time-budget:
+    description: Seconds allowed for the review.
+    default: "780"
+  allow-forks:
+    description: Set to "true" to review pull requests from forks. Their code is only read, never run.
+    default: "false"
+  trust-pull-request-events:
+    description: Set to "true" to skip the actor write-access check for pull_request and pull_request_target events; the calling workflow is then responsible for gating them. allow-forks still applies. Comments and manual runs are unchanged.
+    default: "false"
+  allowed-bots:
+    description: GitHub App bots (comma-separated) that may start a review without write access; the collaborator API reports "none" for apps.
+    default: claude[bot]
+
+runs:
+  using: composite
+  steps:
+    # Everything from the event is passed through the environment and never
+    # written into a script, because comment text is untrusted.
+    - name: Check who asked
+      id: ask
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        EVENT_NAME: ${{ github.event_name }}
+        ACTOR: ${{ github.event.comment.user.login || github.actor }}
+        COMMENT: ${{ github.event.comment.body }}
+        COMMENT_ON_PR: ${{ github.event.issue.pull_request.url }}
+        EVENT_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        INPUT_NUMBER: ${{ inputs.pr-number }}
+        COMMAND: ${{ inputs.command }}
+        MODE: ${{ inputs.mode }}
+        ALLOW_FORKS: ${{ inputs.allow-forks }}
+        TRUST_PULL_REQUEST_EVENTS: ${{ inputs.trust-pull-request-events }}
+        ALLOWED_BOTS: ${{ inputs.allowed-bots }}
+      run: |
+        set -euo pipefail
+        skip() { echo "::notice::No review: $1"; echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; }
+
+        number="${INPUT_NUMBER:-$EVENT_NUMBER}"
+        if [ "$EVENT_NAME" = issue_comment ]; then
+          [ -n "$COMMENT_ON_PR" ] || skip "the comment is not on a pull request"
+          # Only the first line counts, without the carriage return and trailing spaces that
+          # some browsers and the mobile app add.
+          first=$(printf '%s\n' "$COMMENT" | head -n 1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+          case "$first" in "$COMMAND"|"$COMMAND "*|"$COMMAND	"*) ;; *) skip "the comment is not $COMMAND" ;; esac
+          number="$EVENT_NUMBER"
+          # The first word after the command picks the review; any other text keeps the default.
+          word=$(printf '%s' "${first#"$COMMAND"}" | awk '{print tolower($1)}')
+          case "$word" in agent|human|recheck) MODE="$word" ;; esac
+        fi
+        case "$MODE" in agent|human|recheck) ;; *) echo "::error::mode must be agent, human or recheck"; exit 1 ;; esac
+        case "$number" in ''|*[!0-9]*) echo "::error::No pull request number. Set pr-number."; exit 1 ;; esac
+
+        mkdir -p "$RUNNER_TEMP/rev-engine/pr" "$RUNNER_TEMP/rev-engine/out"
+        gh api "repos/$REPO/pulls/$number" > "$RUNNER_TEMP/rev-engine/pull.json"
+        jq '{title, body}' "$RUNNER_TEMP/rev-engine/pull.json" > "$RUNNER_TEMP/rev-engine/pr/pr.json"
+        head_repo=$(jq -r '.head.repo.full_name // ""' "$RUNNER_TEMP/rev-engine/pull.json")
+        if [ "$head_repo" != "$REPO" ] && [ "$ALLOW_FORKS" != true ]; then
+          skip "pull request $number comes from a fork and allow-forks is not set"
+        fi
+
+        # Only people who can push to the repository may start a review, because each one costs money.
+        # A pull_request event for a branch in this repository has already shown that: someone pushed
+        # the branch, and opening a pull request or marking it ready needs write access or authorship.
+        # Checking the actor there would also wrongly skip GitHub Apps, because the collaborator
+        # endpoint answers "none" for an app whatever its installation may do. Comments, manual runs
+        # and pull requests from forks still need an actor with write access, unless the actor is one
+        # of the allowed-bots. A login ending in "[bot]" belongs only to a GitHub App, so a person
+        # cannot take one of those names.
+        case ",${ALLOWED_BOTS// /}," in *",$ACTOR,"*) allowed_bot=true ;; *) allowed_bot=false ;; esac
+        # With trust-pull-request-events the calling workflow has already gated
+        # pull_request and pull_request_target events, so the actor check is skipped.
+        trusted_event=false
+        if [ "$TRUST_PULL_REQUEST_EVENTS" = true ]; then
+          case "$EVENT_NAME" in pull_request|pull_request_target) trusted_event=true ;; esac
+        fi
+        if [ "$allowed_bot" != true ] && [ "$trusted_event" != true ] && { [ "$EVENT_NAME" != pull_request ] || [ "$head_repo" != "$REPO" ]; }; then
+          permission=$(gh api "repos/$REPO/collaborators/$ACTOR/permission" --jq .permission 2>/dev/null || echo none)
+          case "$permission" in admin|write) ;; *) skip "$ACTOR does not have write access to $REPO" ;; esac
+        fi
+        {
+          echo "run=true"
+          echo "mode=$MODE"
+          echo "number=$number"
+          echo "base=$(jq -r .base.sha "$RUNNER_TEMP/rev-engine/pull.json")"
+          echo "head=$(jq -r .head.sha "$RUNNER_TEMP/rev-engine/pull.json")"
+        } >> "$GITHUB_OUTPUT"
+
+    # The token is not kept in the checkout, because the model can read files there.
+    - name: Check out the pull request
+      if: steps.ask.outputs.run == 'true'
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ steps.ask.outputs.head }}
+        fetch-depth: 0
+        path: rev-engine-checkout
+        persist-credentials: false
+        token: ${{ inputs.github-token }}
+
+    - name: Write the diff
+      if: steps.ask.outputs.run == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        BASE: ${{ steps.ask.outputs.base }}
+        HEAD: ${{ steps.ask.outputs.head }}
+      run: |
+        set -euo pipefail
+        repo="$GITHUB_WORKSPACE/rev-engine-checkout"
+        auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+        git -C "$repo" -c "http.extraheader=AUTHORIZATION: basic $auth" fetch --quiet --no-tags origin "$BASE"
+        git -C "$repo" diff "$BASE...$HEAD" > "$RUNNER_TEMP/rev-engine/pr/diff.patch"
+
+    # Main publishes an image for each commit (.github/workflows/build.yml), tagged with a hash of
+    # what it was built from. Pulling it takes seconds; building takes about half a minute, so build
+    # only when no image matches this version of the action, such as a branch or a commit still building.
+    #
+    # A tag can be moved to another image, and the image is given the checkout, the model key and
+    # the GitHub token. So a pulled image is used only when its signed build record says the Build
+    # and push workflow built it from main. The record is checked for the digest that was pulled,
+    # not for the tag, so the tag cannot change between the check and the run. Any other image is
+    # ignored and the reviewer is built from this action's own source.
+    - name: Get the reviewer
+      if: steps.ask.outputs.run == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        # Pinned to the image published for upstream commit d0302b8df450ae90aaa2ade50bb7d1debeaf893c.
+        # There is no build fallback: the upstream sources are not vendored, so a
+        # pull or verification failure fails the run instead of building.
+        image=ghcr.io/laude-institute/rev-engine-prime@sha256:277f799f80e131a3486ed097b3a7919669b01ee3ce99434abf497bc0d0afdfc6
+        if ! docker pull --quiet "$image"; then
+          echo "::error::Could not pull $image"
+          exit 1
+        fi
+        if ! gh attestation verify "oci://$image" \
+          --repo laude-institute/rev-engine \
+          --signer-workflow laude-institute/rev-engine/.github/workflows/build.yml \
+          --source-ref refs/heads/main \
+          --deny-self-hosted-runners > /dev/null; then
+          echo "::error::$image has no valid build record from laude-institute/rev-engine main"
+          exit 1
+        fi
+        docker tag "$image" rev-engine:action
+
+    # A recheck reviews only the commits pushed since the latest full review, so this works out which review that is,
+    # whether it can be rechecked, and whether the commits are small and close enough to its findings to be a fix
+    # (action/recheck.ts has the rules). When it cannot run, it says why in a comment on the pull request and skips the
+    # steps below. When it can, the diff the review reads becomes the diff of only those commits. The plan holds no
+    # model key; the reviews it reads are this action's own, posted as github-actions[bot].
+    - name: Plan the recheck
+      id: plan
+      if: steps.ask.outputs.run == 'true' && steps.ask.outputs.mode == 'recheck'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        NUMBER: ${{ steps.ask.outputs.number }}
+        HEAD: ${{ steps.ask.outputs.head }}
+      run: |
+        set -euo pipefail
+        work="$RUNNER_TEMP/rev-engine"
+        repo="$GITHUB_WORKSPACE/rev-engine-checkout"
+        gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/reviews?per_page=100" \
+          --jq '.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | (contains("<!-- rev-engine -->") or contains("<!-- rev-engine-prime -->")))) | {id, commit_id, body}' \
+          | jq -s . > "$work/reviews.json"
+        plan() {
+          docker run --rm --entrypoint node \
+            -v "$GITHUB_ACTION_PATH/action:/agent/action:ro" -v "$work:/work" \
+            -e GITHUB_REPOSITORY -e NUMBER -e HEAD -e NUMSTAT_OK -e REVIEWS_PATH=/work/reviews.json -e NUMSTAT_PATH=/work/numstat.txt \
+            -e PLAN_PATH=/work/pr/recheck.json -e COMMENT_PATH=/work/comment.md \
+            rev-engine:action /agent/action/recheck-plan.ts "$@"
+        }
+        base=$(plan select)
+        NUMSTAT_OK=true
+        : > "$work/numstat.txt"
+        # A full review's commit that a force push removed cannot be told apart from the new commits.
+        if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && { ! git -C "$repo" merge-base --is-ancestor "$base" "$HEAD" || ! git -C "$repo" diff --numstat --no-renames "$base" "$HEAD" > "$work/numstat.txt" 2>/dev/null; }; then
+          NUMSTAT_OK=false
+        fi
+        export NUMSTAT_OK
+        plan plan
+        if [ "$(jq -r .ok "$work/pr/recheck.json")" = true ]; then
+          git -C "$repo" diff "$base" "$HEAD" > "$work/pr/diff.patch"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+        else
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" -F body=@"$work/comment.md" > /dev/null
+          echo "go=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    # The maintainer's decisions on earlier reviews of this pull request, so the review does not
+    # report decided findings again. It holds the GitHub token and no model key. A failure is
+    # logged as a warning and leaves no file, and the review then runs without earlier decisions.
+    - name: Collect earlier decisions
+      if: steps.ask.outputs.run == 'true' && steps.ask.outputs.mode != 'recheck'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GITHUB_API_URL: ${{ github.api_url }}
+        GITHUB_GRAPHQL_URL: ${{ github.graphql_url }}
+        RB_NWO: ${{ github.repository }}
+        RB_PR_NUMBER: ${{ steps.ask.outputs.number }}
+      run: |
+        docker run --rm --entrypoint node \
+          -v "$GITHUB_ACTION_PATH/action:/agent/action:ro" \
+          -v "$RUNNER_TEMP/rev-engine/pr:/work/pr" \
+          -e GITHUB_TOKEN -e GITHUB_API_URL -e GITHUB_GRAPHQL_URL -e RB_NWO -e RB_PR_NUMBER -e PRIOR_PATH=/work/pr/prior.json \
+          rev-engine:action /agent/action/collect.ts \
+          || echo "::warning::Earlier decisions not collected: the collector exited with an error"
+
+    - name: Review
+      if: steps.ask.outputs.run == 'true' && steps.plan.outputs.go != 'false'
+      shell: bash
+      env:
+        MODEL_API_KEY: ${{ inputs.model-api-key || inputs.openrouter-api-key }}
+        RB_MODEL_BASE_URL: ${{ inputs.model-base-url }}
+        RB_MODEL_API: ${{ inputs.model-api }}
+        RB_MODEL_EXTRA_BODY: ${{ inputs.model-extra-body }}
+        RB_MODEL_EXTRA_BODY_BY_MODEL: ${{ inputs.model-extra-body-by-model }}
+        AGENT_PROVIDERS: ${{ inputs.agent-providers }}
+        LEGACY_KEY: ${{ inputs.openrouter-api-key != '' && inputs.model-api-key == '' }}
+        RB_NWO: ${{ github.repository }}
+        RB_PR_NUMBER: ${{ steps.ask.outputs.number }}
+        RB_BASE: ${{ steps.ask.outputs.base }}
+        RB_HEAD: ${{ steps.ask.outputs.head }}
+        RB_CONFIG_MODEL: ${{ inputs.model }}
+        RB_CONFIG_TIME_BUDGET: ${{ inputs.time-budget }}
+        # A recheck does not judge fit again: it carries the full review's verdict over.
+        RB_CONFIG_FIT: ${{ inputs.fit == 'on' && steps.ask.outputs.mode != 'recheck' && inputs.model || '' }}
+        RB_RECHECK_JSON: ${{ steps.ask.outputs.mode == 'recheck' && '/work/pr/recheck.json' || '' }}
+        RB_CONFIG_MERGE_VERDICT: ${{ inputs.merge-verdict == 'on' && steps.ask.outputs.mode == 'human' && inputs.model || '' }}
+        RB_CONFIG_TESTS: ${{ inputs.tests }}
+        MODE: ${{ steps.ask.outputs.mode }}
+        AGENT_MODEL: ${{ inputs.agent-model }}
+      run: |
+        set -euo pipefail
+        # The older openrouter-api-key input names its endpoint, so it supplies OpenRouter's URL and cost reporting.
+        if [ "$LEGACY_KEY" = true ]; then
+          echo "::warning::openrouter-api-key is an older input; pass model-api-key and model-base-url instead"
+          [ -n "$RB_MODEL_BASE_URL" ] || RB_MODEL_BASE_URL=https://openrouter.ai/api/v1
+          case "$RB_MODEL_BASE_URL" in
+            https://openrouter.ai/api/v1|https://openrouter.ai/api/v1/) ;;
+            *) echo "::error::use model-api-key for an endpoint other than OpenRouter"; exit 1 ;;
+          esac
+          [ -n "$RB_MODEL_EXTRA_BODY" ] || RB_MODEL_EXTRA_BODY='{"usage":{"include":true}}'
+          [ -n "$RB_MODEL_EXTRA_BODY_BY_MODEL" ] || RB_MODEL_EXTRA_BODY_BY_MODEL='{"anthropic/":{"cache_control":{"type":"ephemeral"}}}'
+          export RB_MODEL_BASE_URL RB_MODEL_EXTRA_BODY RB_MODEL_EXTRA_BODY_BY_MODEL
+        fi
+        [ -n "$MODEL_API_KEY" ] || { echo "::error::pass model-api-key (and model-base-url)"; exit 1; }
+        [ -n "$RB_MODEL_BASE_URL" ] || { echo "::error::pass model-base-url, the OpenAI-compatible API to call"; exit 1; }
+        # An agent review runs the fast swarm in agent mode, which keeps every finding the
+        # verifiers did not reject. It has no fit assessment.
+        agent=()
+        if [ "$MODE" = agent ]; then
+          export RB_CONFIG_MODEL="$AGENT_MODEL" RB_CONFIG_MODE=agent RB_CONFIG_SWARM=on RB_CONFIG_SWARM_PROVIDERS="$AGENT_PROVIDERS" \
+            RB_CONFIG_SWARM_TARGET=60 RB_CONFIG_SWARM_LIMIT=90 RB_CONFIG_SWARM_EFFORT=none RB_CONFIG_SWARM_CONTEXT=rich RB_CONFIG_SWARM_EVIDENCE=off
+          agent=(-e RB_CONFIG_MODE -e RB_CONFIG_SWARM -e RB_CONFIG_SWARM_PROVIDERS -e RB_CONFIG_SWARM_TARGET -e RB_CONFIG_SWARM_LIMIT
+            -e RB_CONFIG_SWARM_EFFORT -e RB_CONFIG_SWARM_CONTEXT -e RB_CONFIG_SWARM_EVIDENCE)
+        fi
+        docker run --rm "${agent[@]}" \
+          -v "$GITHUB_WORKSPACE/rev-engine-checkout:/work/repo:ro" \
+          -v "$RUNNER_TEMP/rev-engine/pr:/work/pr:ro" \
+          -v "$RUNNER_TEMP/rev-engine/out:/work/out" \
+          -e MODEL_API_KEY -e RB_MODEL_BASE_URL -e RB_MODEL_API -e RB_MODEL_EXTRA_BODY -e RB_MODEL_EXTRA_BODY_BY_MODEL -e RB_NWO -e RB_PR_NUMBER -e RB_BASE -e RB_HEAD \
+          -e RB_CONFIG_MODEL -e RB_CONFIG_TIME_BUDGET -e RB_CONFIG_FIT -e RB_CONFIG_MERGE_VERDICT -e RB_CONFIG_TESTS -e RB_RECHECK_JSON -e RB_DETAILS_OUT=/work/out/details.json \
+          -e RB_REPO=/work/repo -e RB_DIFF=/work/pr/diff.patch -e RB_PR_JSON=/work/pr/pr.json -e RB_PRIOR_JSON=/work/pr/prior.json \
+          -e RB_OUT=/work/out/findings.json -e RB_ATTEMPT=1 \
+          rev-engine:action
+
+    # Keep the findings with their severities and kinds, so a review can later be
+    # turned into an eval case with evals/add.ts. They hold nothing the posted review does not.
+    - name: Save the review
+      if: steps.ask.outputs.run == 'true' && steps.plan.outputs.go != 'false' && !cancelled()
+      uses: actions/upload-artifact@v4
+      with:
+        name: rev-engine-pr-${{ steps.ask.outputs.number }}
+        path: ${{ runner.temp }}/rev-engine/out/*.json
+        if-no-files-found: ignore
+
+    # The posting script runs in the same image so the runner needs no Node of its own.
+    # It gets the GitHub token and no model key; the review above gets the model key and no GitHub token.
+    - name: Post the review
+      if: steps.ask.outputs.run == 'true' && steps.plan.outputs.go != 'false'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        GITHUB_API_URL: ${{ github.api_url }}
+        GITHUB_GRAPHQL_URL: ${{ github.graphql_url }}
+        RB_NWO: ${{ github.repository }}
+        RB_PR_NUMBER: ${{ steps.ask.outputs.number }}
+        RB_HEAD: ${{ steps.ask.outputs.head }}
+        REVIEW_MODEL: ${{ steps.ask.outputs.mode == 'agent' && format('a swarm of {0} agents', inputs.agent-model) || inputs.model }}
+        REVIEW_MODE: ${{ steps.ask.outputs.mode }}
+        RECHECK_PLAN_PATH: /work/pr/recheck.json
+        RECHECK_CHECKS_PATH: /work/out/recheck.json
+        MIN_SEVERITY: ${{ inputs.min-severity }}
+        MAX_COMMENTS: ${{ inputs.max-findings }}
+        BLOCKERS_ONLY: ${{ inputs.merge-verdict == 'on' && inputs.blockers-only == 'on' }}
+      run: |
+        set -euo pipefail
+        docker run --rm --entrypoint node \
+          -v "$GITHUB_ACTION_PATH/action:/agent/action:ro" \
+          -v "$RUNNER_TEMP/rev-engine:/work:ro" \
+          -e GITHUB_TOKEN -e GITHUB_API_URL -e GITHUB_GRAPHQL_URL -e RB_NWO -e RB_PR_NUMBER -e RB_HEAD -e REVIEW_MODEL -e REVIEW_MODE -e MIN_SEVERITY -e MAX_COMMENTS -e BLOCKERS_ONLY -e RECHECK_PLAN_PATH -e RECHECK_CHECKS_PATH \
+          -e FINDINGS_PATH=/work/out/details.json -e FIT_PATH=/work/out/fit.json -e MERGE_VERDICT_PATH=/work/out/merge_verdict.json -e DIFF_PATH=/work/pr/diff.patch \
+          rev-engine:action /agent/action/post.ts

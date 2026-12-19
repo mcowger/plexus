@@ -59,17 +59,23 @@ When running Drizzle Kit commands, specify the appropriate config file with `--c
 
 ## Automated PR Review
 
-Plexus uses **PR Agent Review** (`.github/workflows/pr-agent-review.yml`) for automated code reviews. It is triggered when non-draft pull requests are opened, reopened, marked ready for review, or updated with comments, and is configured via `.pr_agent.toml`.
+Plexus uses **RevEngine** (`.github/workflows/rev-engine-review.yml`, the `laude-institute/rev-engine` GitHub Action) for automated code reviews:
 
-### Manual OpenCodeReview review
+- One automatic review runs when a non-draft pull request is opened, reopened, or marked ready for review, claimed by a marker comment so it runs only once.
+- Collaborators can comment `/review`, `/review agent`, or `/review recheck` on a PR to start another review; `/review agent` produces a single comment listing every finding for an agent managing the PR.
+- Pushing new commits (`synchronize`) schedules an automatic recheck of only the new commits — and only when the latest full review advised "fix, then merge" or "merge and fast-follow". A recheck never triggers another recheck.
+- The check fails only when the review advises "not safe to merge" (or the review did not complete); other advice is informational.
+- Reviews call the `code-review` Plexus alias over OpenAI chat completions, configured via the `LLM_API_HOST` / `LLM_API_KEY` repository secrets.
+- Pull requests from forks get the automatic review too; the action only ever reads PR code.
+- The action is vendored in `.github/actions/rev-engine` (upstream `laude-institute/rev-engine`, Apache-2.0, with a pinned reviewer image) — see that directory's README for how to refresh it.
 
-OpenCodeReview reviews are optional and are not part of the commit hooks. If `opencodereview` is available and a review is useful, run the command matching the changes from the repository root:
+### Manual RevEngine review
 
-- Workspace changes (staged, unstaged, and untracked — OCR has no separate staged/unstaged mode): `bun run code:review`
-- Branch against `origin/main`: `bun run code:review:branch`
-- Latest commit: `bun run code:review:commit`
+RevEngine reviews are optional and are not part of the commit hooks. From the repository root:
 
-Load the `opencodereview-cli` skill before invoking OpenCodeReview. If it is unavailable, skip the review without installing or configuring it. Do not invoke it automatically during commits.
+- `bun run code:review` reviews the branch's commits against `origin/main` (`rev-engine branch --base origin/main`).
+
+It reviews committed commits only and refuses a dirty working tree — commit first (ask the user if the tree is dirty). Load the `code-review` skill before invoking it. If `rev-engine` is not installed, skip the review without installing it. Do not invoke it automatically during commits.
 
 ## Code Style
 

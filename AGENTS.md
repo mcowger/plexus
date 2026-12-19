@@ -72,8 +72,8 @@ Run these commands from the repository root:
 - Format only changed files: `bun run format:changed`
 
 For lifecycle targets, ports, and FRP tunnels, read [Development](CONTRIBUTING.md#development).
-For optional review commands, read [Manual OpenCodeReview review](CONTRIBUTING.md#manual-opencodereview-review); never invoke OpenCodeReview automatically during commits or install it just for a review.
-The `skip-code-review` PR label makes the automatic CI OpenCodeReview check exit immediately with success; it can only be used by the maintainer (`mcowger`) and only after running a local code review (explicit `/open-code-review` comments still run).
+For optional review commands, read [Manual RevEngine review](CONTRIBUTING.md#manual-revengine-review); never invoke RevEngine automatically during commits or install it just for a review.
+The `skip-code-review` PR label makes the automatic CI RevEngine review (and its automatic rechecks) skip with success; it can only be used by the maintainer (`mcowger`) and only after running a local code review (explicit `/review` comments still run).
 
 ## Before handing work back
 
