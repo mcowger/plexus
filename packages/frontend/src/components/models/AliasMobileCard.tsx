@@ -11,8 +11,10 @@ import {
 } from 'lucide-react';
 import React, { useState } from 'react';
 
+import { useToast } from '../../contexts/ToastContext';
 import { getAliasTestApiTypes } from '../../lib/aliasTest';
 import type { Alias, AliasTargetGroup, Cooldown, Provider } from '../../lib/api';
+import { copyToClipboard } from '../../lib/clipboard';
 import { getAliasProviderLabels, getAliasTargetCount } from '../../lib/modelList';
 import { dedupeStrings } from '../../lib/modelOptions';
 import { SELECTOR_LABELS } from '../../lib/selectors';
@@ -75,6 +77,7 @@ export const AliasMobileCard: React.FC<Props> = ({
   onDismissTestMessage,
 }) => {
   const [expanded, setExpanded] = useState(false);
+  const toast = useToast();
   const providerCount = getAliasProviderLabels(alias, providers).length;
   const targetCount = getAliasTargetCount(alias);
   const unavailableCount = countUnavailableTargets(alias.target_groups, providers, cooldowns);
@@ -82,15 +85,20 @@ export const AliasMobileCard: React.FC<Props> = ({
   const firstTargetGroup = alias.target_groups[0];
   const testApiTypes = getAliasTestApiTypes(alias.type);
 
+  const copyText = async (text: string, what: string) => {
+    if (await copyToClipboard(text)) toast.success(`${what} copied`);
+    else toast.error(`Could not copy ${what.toLowerCase()}`);
+  };
+
   const menuItems = [
     { label: 'Edit', onSelect: () => onEdit(alias) },
-    { label: 'Copy ID', onSelect: () => void navigator.clipboard.writeText(alias.id) },
+    { label: 'Copy ID', onSelect: () => void copyText(alias.id, 'ID') },
     ...(firstTargetGroup
       ? [
           {
             label: 'Copy direct path',
             onSelect: () =>
-              void navigator.clipboard.writeText(`direct/${alias.id}/${firstTargetGroup.name}`),
+              void copyText(`direct/${alias.id}/${firstTargetGroup.name}`, 'Direct path'),
           },
         ]
       : []),

@@ -38,16 +38,21 @@ export const ActionMenu: React.FC<ActionMenuProps> = ({ items, label, className 
       if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
       close();
     };
+    // A parent Modal listens for Escape on document (bubble phase) and would
+    // close itself too. Intercept in the capture phase so only the menu closes.
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key !== 'Escape') return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      close();
     };
     document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('scroll', close, true);
     window.addEventListener('resize', close);
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('resize', close);
     };
