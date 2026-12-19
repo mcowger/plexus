@@ -62,9 +62,7 @@
     "sync:openapi:types": "bun run bundle:openapi && bunx --bun openapi-typescript docs/openapi.yaml -o scripts/openapi-types.ts",
     "generate-migrations": "bun run scripts/generate-migrations.ts",
     "review": "bash .lefthook/pre-push/pr-agent-review.sh --manual",
-    "code:review": "opencodereview review",
-    "code:review:branch": "opencodereview review --from origin/main --to HEAD",
-    "code:review:commit": "opencodereview review --commit HEAD",
+    "code:review": "rev-engine branch --base origin/main",
     "deploy:staging": "bun run scripts/deploy-staging.ts",
     "deploy:staging:force": "bun run scripts/deploy-staging.ts --force"
   },

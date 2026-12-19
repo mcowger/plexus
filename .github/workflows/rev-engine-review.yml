@@ -1,0 +1,446 @@
+# RevEngine PR Review
+#
+# Decisions behind this workflow (grilled and agreed):
+# - Reviews run through a vendored copy of the laude-institute/rev-engine action
+#   (`.github/actions/rev-engine`, upstream commit d0302b8df450 under Apache-2.0)
+#   with its reviewer image pinned by digest. No floating @main dependency; see
+#   the vendored README for how to refresh. The vendored `trust-pull-request-events`
+#   input is set because this workflow's review-gate does the event gating.
+# - Model is the `code-review` Plexus alias (via the existing LLM_API_HOST /
+#   LLM_API_KEY secrets), reached over OpenAI chat completions at `<host>/v1`.
+#   Retarget the alias in Plexus to change models — no workflow edit needed.
+# - `pull_request_target` (not `pull_request`) so secrets are available for fork
+#   PRs. Safe: the action checks out PR code read-only and never executes it.
+# - Automatic runs (opened/reopened/ready_for_review) happen once per PR, claimed
+#   by a marker comment. Fork PRs from outside contributors get the automatic
+#   review too (explicit choice; reviews cost Plexus credits). Bot-authored PRs
+#   are skipped.
+# - `synchronize` never posts a new review. It schedules an automatic `recheck`
+#   of only the pushed commits when the latest full review advised "fix, then
+#   merge" or "merge and fast-follow" (decoded from the review's
+#   `rev-engine-decision` footer). A recheck never triggers another recheck —
+#   after one, a person restarts the loop with `/review` or `/review recheck`.
+# - The merge verdict comes from the review itself (`merge-verdict: on` with
+#   `blockers-only: on`). "Report RevEngine verdict" picks this run's review by
+#   id (newer than the gate's last_review_id), re-decodes its footer, and fails
+#   the check only on "not safe to merge". A non-success action outcome fails as
+#   "no verdict produced" and rewrites the automatic claim comment so it no
+#   longer says the review "has started" (the claim stays: one automatic
+#   attempt per PR). `tests: focused` keeps test requests to the main success
+#   path and ordinary failures.
+# - `skip-code-review` label bypasses the automatic `pull_request_target` review
+#   (and the automatic rechecks) when the PR submitter is `mcowger`: `review-gate`
+#   fetches live PR labels via `pulls.get` so labels applied right after PR
+#   creation or before a manual rerun are seen. Explicit `/review` comments
+#   still run.
+
+name: RevEngine PR Review
+run-name: 'RevEngine Review: PR #${{ github.event.pull_request.number || github.event.issue.number || inputs.pr-number }}'
+
+# Matching events share a per-PR group; unrelated comments use a unique noop group.
+# Only explicit reruns cancel an active review. Automatic repeats queue behind it
+# so they cannot interrupt the first review before checking its persistent marker.
+# GitHub keeps one pending run per group, so a new event can replace a queued rerun.
+concurrency:
+  group: >-
+    ${{
+      (
+        github.event_name == 'pull_request_target'
+        || github.event_name == 'workflow_dispatch'
+        || (
+          github.event_name == 'issue_comment'
+          && github.event.issue.pull_request
+          && github.event.comment.user.type != 'Bot'
+          && (
+            github.event.comment.author_association == 'MEMBER'
+            || github.event.comment.author_association == 'OWNER'
+            || github.event.comment.author_association == 'COLLABORATOR'
+          )
+          && startsWith(github.event.comment.body, '/review')
+          && !startsWith(github.event.comment.body, '/reviewer')
+        )
+      )
+      && format('rev-engine-{0}', github.event.pull_request.number || github.event.issue.number || inputs.pr-number)
+      || format('noop-{0}', github.run_id)
+    }}
+  cancel-in-progress: ${{ github.event_name == 'issue_comment' }}
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, ready_for_review, synchronize]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr-number:
+        description: Pull request number
+        required: true
+      mode:
+        description: Review mode
+        required: true
+        default: human
+        type: choice
+        options: [human, agent, recheck]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    name: RevEngine Review
+    runs-on: ubuntu-latest
+    # Must stay > the action's time-budget (default 780s).
+    timeout-minutes: 30
+    # Drafts are skipped until ready for review. The comment gate is broader than
+    # the action's own parser (which reads only the first line): GitHub
+    # expressions cannot match a newline, so anything starting with /review other
+    # than /reviewer reaches the action and it decides — a non-command comment it
+    # rejects costs a skipped run, nothing more. Manual runs always run.
+    if: |
+      (github.event_name == 'pull_request_target' && github.event.pull_request.draft == false)
+      || github.event_name == 'workflow_dispatch'
+      || (
+        github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && github.event.comment.user.type != 'Bot'
+        && (
+          github.event.comment.author_association == 'MEMBER'
+          || github.event.comment.author_association == 'OWNER'
+          || github.event.comment.author_association == 'COLLABORATOR'
+        )
+        && startsWith(github.event.comment.body, '/review')
+        && !startsWith(github.event.comment.body, '/reviewer')
+      )
+    steps:
+      - name: Check whether RevEngine should run
+        id: review-gate
+        uses: actions/github-script@v9
+        with:
+          script: |
+            // The verdict step picks this run's review by id: last_review_id is
+            // the highest existing RevEngine review id, so only newer reviews
+            // can be this run's verdict.
+            async function listEngineReviews(prNumber) {
+              const all = await github.paginate(github.rest.pulls.listReviews, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+                per_page: 100,
+              });
+              return all.filter(
+                (review) =>
+                  review.user?.login === 'github-actions[bot]' &&
+                  (review.body?.includes('<!-- rev-engine -->') ||
+                    review.body?.includes('<!-- rev-engine-prime -->')),
+              );
+            }
+            const lastReviewId = (reviews) => Math.max(0, ...reviews.map((review) => review.id ?? 0));
+
+            // Decode the machine-readable (unsigned) decision footer of a RevEngine review (a port of
+            // rev-engine's action/review-decision.ts readDecision, simplified to
+            // the fields this workflow needs). Review prose is untrusted; only
+            // the footer counts.
+            function readDecision(body, repo, prNumber, head) {
+              const lines = String(body ?? '').trimEnd().split(/\r?\n/);
+              const match = lines.at(-1)?.match(/^<!-- rev-engine-decision:([A-Za-z0-9+/=]+) -->$/);
+              if (!match) return null;
+              if (lines.filter((line) => line.includes('<!-- rev-engine-decision:')).length !== 1) return null;
+              try {
+                const decision = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'));
+                if (decision.v !== 1 || decision.repo !== repo || decision.pr !== prNumber) return null;
+                if (decision.head !== head || !/^[0-9a-f]{40}$/.test(String(head))) return null;
+                if (!['human', 'agent', 'recheck'].includes(decision.mode)) return null;
+                if (typeof decision.fits !== 'boolean') return null;
+                return decision;
+              } catch {
+                return null;
+              }
+            }
+
+            if (context.eventName === 'issue_comment') {
+              const prNumber = context.payload.issue.number;
+              core.setOutput('pr_number', prNumber);
+              // Mode stays empty: the action parses `/review agent|human|recheck`
+              // from the comment itself.
+              core.setOutput('mode', '');
+              core.setOutput('last_review_id', lastReviewId(await listEngineReviews(prNumber)));
+              core.setOutput('should_run', 'true');
+              return;
+            }
+
+            if (context.eventName === 'workflow_dispatch') {
+              const prNumber = Number(context.payload.inputs['pr-number']);
+              core.setOutput('pr_number', prNumber);
+              core.setOutput('mode', context.payload.inputs.mode);
+              core.setOutput('last_review_id', lastReviewId(await listEngineReviews(prNumber)));
+              core.setOutput('should_run', 'true');
+              return;
+            }
+
+            const pr = context.payload.pull_request;
+            const prNumber = pr.number;
+            core.setOutput('pr_number', prNumber);
+            const submitter = pr.user?.login;
+            const repoName = `${context.repo.owner}/${context.repo.repo}`;
+            const hasSkipLabel = (labels) =>
+              (labels ?? []).some(
+                (label) => String(label?.name ?? '').toLowerCase() === 'skip-code-review',
+              );
+            const skip = (reason) => {
+              core.info(reason);
+              core.setOutput('should_run', 'false');
+            };
+
+            if (pr.user?.type === 'Bot') {
+              skip(`Skipping RevEngine review: PR author ${submitter ?? 'unknown'} is a bot.`);
+              return;
+            }
+
+            if (submitter?.toLowerCase() === 'mcowger') {
+              // Fetch live PR labels so labels applied right after PR creation
+              // (e.g. `gh pr create --label skip-code-review`) or before a manual
+              // job rerun are observed, and removed labels are not stale.
+              const { data: livePr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber,
+              });
+              if (hasSkipLabel(livePr.labels)) {
+                skip(
+                  'Skipping RevEngine review: skip-code-review label is present and PR submitter is mcowger.',
+                );
+                return;
+              }
+            } else if (hasSkipLabel(pr.labels)) {
+              core.info(
+                `Ignoring skip-code-review label: PR submitter is ${submitter ?? 'unknown'}, not mcowger.`,
+              );
+            }
+
+            if (context.payload.action === 'synchronize') {
+              // Never claims. Recheck the pushed commits only when the latest
+              // full review asked for exactly that.
+              const engineReviews = await listEngineReviews(prNumber);
+              const latest = engineReviews.at(-1);
+              if (!latest) {
+                skip('Skipping automatic recheck: no RevEngine review on this PR yet.');
+                return;
+              }
+              const decision = readDecision(latest.body, repoName, prNumber, latest.commit_id);
+              if (!decision) {
+                skip('Skipping automatic recheck: the latest RevEngine review has no valid decision footer.');
+                return;
+              }
+              if (decision.mode === 'recheck') {
+                skip(
+                  'Skipping automatic recheck: the latest RevEngine review is itself a recheck. ' +
+                    'Comment `/review` or `/review recheck` to continue.',
+                );
+                return;
+              }
+              if (!decision.fits) {
+                skip('Skipping automatic recheck: the latest review says the change does not fit the project.');
+                return;
+              }
+              if (!['merge and fast-follow', 'fix, then merge'].includes(decision.advice)) {
+                skip(`Skipping automatic recheck: the latest review advises "${decision.advice}".`);
+                return;
+              }
+              if (latest.commit_id === pr.head.sha) {
+                skip('Skipping automatic recheck: the latest review already covers the current head.');
+                return;
+              }
+              core.setOutput('mode', 'recheck');
+              core.setOutput('last_review_id', lastReviewId(engineReviews));
+              core.setOutput('should_run', 'true');
+              return;
+            }
+
+            const marker = '<!-- rev-engine-auto-review -->';
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+            const existing = comments.find((comment) =>
+              comment.user?.login === 'github-actions[bot]'
+              && comment.body?.includes(marker),
+            );
+            if (existing) {
+              skip('RevEngine has already run or started for this PR. Comment `/review` to rerun it.');
+              return;
+            }
+
+            // Claim the automatic attempt before starting the review, including
+            // failed or cancelled runs. The verdict step rewrites this comment
+            // if the review never produces a verdict.
+            const { data: claim } = await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              body: [
+                marker,
+                '## RevEngine',
+                '',
+                'The one-time automatic review has started.',
+                'To request another review, comment `/review` (or `/review agent`, `/review recheck`).',
+              ].join('\n'),
+            });
+            core.setOutput('mode', 'human');
+            core.setOutput('claimed', 'true');
+            core.setOutput('claim_comment_id', claim.id);
+            core.setOutput('last_review_id', lastReviewId(await listEngineReviews(prNumber)));
+            core.setOutput('should_run', 'true');
+
+      - name: Normalize model endpoint
+        id: llm
+        if: steps.review-gate.outputs.should_run == 'true'
+        env:
+          LLM_API_HOST: ${{ secrets.LLM_API_HOST }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          if [ -z "$LLM_API_HOST" ]; then
+            echo "::error::LLM_API_HOST is not configured"
+            exit 1
+          fi
+          if [ -z "$LLM_API_KEY" ]; then
+            echo "::error::LLM_API_KEY is not configured"
+            exit 1
+          fi
+          base="${LLM_API_HOST%/}"
+          case "$base" in
+            */v1) ;;
+            *) base="$base/v1" ;;
+          esac
+          # RevEngine speaks OpenAI chat completions: it appends
+          # /chat/completions itself, so the base stops at /v1.
+          echo "url=$base" >> "$GITHUB_OUTPUT"
+
+      # Check out the vendored action from the trusted ref only: the default
+      # branch for pull_request_target and issue_comment — never the PR head.
+      - name: Check out the vendored action
+        if: steps.review-gate.outputs.should_run == 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/rev-engine
+          sparse-checkout-cone-mode: false
+
+      - name: Run RevEngine
+        id: rev
+        if: steps.review-gate.outputs.should_run == 'true'
+        uses: ./.github/actions/rev-engine
+        with:
+          # review-gate above already gates pull_request_target events.
+          trust-pull-request-events: 'true'
+          model-api-key: ${{ secrets.LLM_API_KEY }}
+          model-base-url: ${{ steps.llm.outputs.url }}
+          model-api: chat
+          model: code-review
+          agent-model: code-review
+          # Plexus is not OpenRouter; provider routing does not apply.
+          agent-providers: ''
+          mode: ${{ steps.review-gate.outputs.mode || 'human' }}
+          pr-number: ${{ inputs.pr-number }}
+          command: /review
+          merge-verdict: 'on'
+          blockers-only: 'on'
+          tests: focused
+          allow-forks: 'true'
+
+      - name: Report RevEngine verdict
+        # always(): a failed or cancelled review step must still fail the check
+        # instead of passing silently.
+        if: always() && steps.review-gate.outputs.should_run == 'true'
+        uses: actions/github-script@v9
+        env:
+          REV_OUTCOME: ${{ steps.rev.outcome }}
+          LAST_REVIEW_ID: ${{ steps.review-gate.outputs.last_review_id }}
+          CLAIMED: ${{ steps.review-gate.outputs.claimed }}
+          CLAIM_COMMENT_ID: ${{ steps.review-gate.outputs.claim_comment_id }}
+          PR_NUMBER: ${{ steps.review-gate.outputs.pr_number }}
+        with:
+          script: |
+            function readDecision(body, repo, prNumber, head) {
+              const lines = String(body ?? '').trimEnd().split(/\r?\n/);
+              const match = lines.at(-1)?.match(/^<!-- rev-engine-decision:([A-Za-z0-9+/=]+) -->$/);
+              if (!match) return null;
+              if (lines.filter((line) => line.includes('<!-- rev-engine-decision:')).length !== 1) return null;
+              try {
+                const decision = JSON.parse(Buffer.from(match[1], 'base64').toString('utf8'));
+                if (decision.v !== 1 || decision.repo !== repo || decision.pr !== prNumber) return null;
+                if (decision.head !== head || !/^[0-9a-f]{40}$/.test(String(head))) return null;
+                if (!['human', 'agent', 'recheck'].includes(decision.mode)) return null;
+                if (typeof decision.fits !== 'boolean') return null;
+                return decision;
+              } catch {
+                return null;
+              }
+            }
+
+            const prNumber = Number(process.env.PR_NUMBER);
+            const repoName = `${context.repo.owner}/${context.repo.repo}`;
+
+            if (process.env.REV_OUTCOME !== 'success') {
+              // The claim comment is kept — one automatic attempt per PR — but
+              // it must not still say the review "has started".
+              if (process.env.CLAIMED === 'true' && process.env.CLAIM_COMMENT_ID) {
+                const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+                try {
+                  await github.rest.issues.updateComment({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    comment_id: Number(process.env.CLAIM_COMMENT_ID),
+                    body: [
+                      '<!-- rev-engine-auto-review -->',
+                      '## RevEngine',
+                      '',
+                      `The automatic review did not complete ([run logs](${runUrl})). Comment \`/review\` to run it.`,
+                    ].join('\n'),
+                  });
+                } catch (error) {
+                  core.warning(`Could not update the automatic-review claim comment: ${error.message}`);
+                }
+              }
+              core.setFailed('RevEngine review did not complete; no verdict was produced.');
+              return;
+            }
+
+            // The verdict is whatever the newest RevEngine review from this run
+            // decided: a review id above the gate's last_review_id. Reviews are
+            // listed chronologically, so the last match is the newest.
+            const reviews = await github.paginate(github.rest.pulls.listReviews, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+              per_page: 100,
+            });
+            const lastId = Number(process.env.LAST_REVIEW_ID);
+            let decision = null;
+            let decisionId = -1;
+            for (const review of reviews) {
+              if (review.user?.login !== 'github-actions[bot]') continue;
+              const body = review.body ?? '';
+              if (!body.includes('<!-- rev-engine -->') && !body.includes('<!-- rev-engine-prime -->')) continue;
+              if (typeof review.id !== 'number' || review.id <= lastId || review.id <= decisionId) continue;
+              const found = readDecision(body, repoName, prNumber, review.commit_id);
+              if (found) {
+                decision = found;
+                decisionId = review.id;
+              }
+            }
+            if (!decision) {
+              core.warning(
+                'RevEngine finished without posting a review verdict ' +
+                  '(it may have skipped: permissions, or a recheck plan it declined).',
+              );
+              return;
+            }
+            if (decision.advice === 'not safe to merge') {
+              core.setFailed('RevEngine advises: not safe to merge.');
+              return;
+            }
+            core.info(`RevEngine advises: ${decision.advice ?? 'no recommendation'}.`);
