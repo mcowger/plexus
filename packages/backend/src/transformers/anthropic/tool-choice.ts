@@ -18,7 +18,9 @@ function mapToolChoice(choice: UnifiedChatRequest['tool_choice']): AnthropicTool
 /**
  * Anthropic `tool_choice` for a request that arrived in another format.
  * Returns undefined when the caller expressed no preference, when the choice
- * has no Anthropic equivalent, or when there are no tools to choose from.
+ * is a plain `auto` (Anthropic's default, so sending it adds nothing), when
+ * the choice has no Anthropic equivalent, or when there are no tools to
+ * choose from.
  */
 export function buildAnthropicToolChoice(
   request: UnifiedChatRequest
@@ -29,6 +31,7 @@ export function buildAnthropicToolChoice(
   // The chat parser does not model `parallel_tool_calls`, so read it from the
   // caller's body rather than start forwarding it on every other chat route.
   const parallel = request.parallel_tool_calls ?? request.originalBody?.parallel_tool_calls;
-  if (parallel !== false || choice?.type === 'none') return choice;
+  if (parallel !== false || choice?.type === 'none')
+    return choice?.type === 'auto' ? undefined : choice;
   return { ...(choice ?? { type: 'auto' }), disable_parallel_tool_use: true };
 }

@@ -102,6 +102,20 @@ describe('message-level cache_control', () => {
   });
 });
 
+it('keeps a marker on a tool result content part', async () => {
+  const built = await fromChat([
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: null, tool_calls: [call('a')] },
+    {
+      role: 'tool',
+      tool_call_id: 'a',
+      content: [{ type: 'text', text: 'done', cache_control: MARK }],
+    },
+  ]);
+
+  expect(built.messages.at(-1).content[0].content).toEqual([text('done', true)]);
+});
+
 it('keeps a marker set on a tool call', async () => {
   const built = await fromChat([
     { role: 'user', content: 'hi' },

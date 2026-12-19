@@ -103,7 +103,9 @@ function toSystemBlocks({ content, cache_control }: UnifiedMessage): SystemBlock
  */
 function buildSystem(instructions: UnifiedMessage[]): string | SystemBlock[] | undefined {
   const only = instructions.length === 1 ? instructions[0]! : undefined;
-  if (typeof only?.content === 'string' && !only.cache_control) return only.content;
+  if (typeof only?.content === 'string' && only.content.trim() && !only.cache_control) {
+    return only.content;
+  }
   const blocks = instructions.flatMap(toSystemBlocks);
   return blocks.length > 0 ? blocks : undefined;
 }
@@ -114,10 +116,18 @@ function toToolResultContent(content: UnifiedMessage['content']): string | any[]
   if (!Array.isArray(content)) return JSON.stringify(content);
 
   const blocks = content.flatMap((part): any[] => {
-    if (part.type === 'text') return part.text ? [{ type: 'text', text: part.text }] : [];
+    if (part.type === 'text') {
+      return part.text
+        ? [{ type: 'text', text: part.text, ...markerField(part.cache_control) }]
+        : [];
+    }
     if (part.type === 'image_url') {
       return [
-        { type: 'image', source: toAnthropicImageSource(part.image_url?.url, part.media_type) },
+        {
+          type: 'image',
+          source: toAnthropicImageSource(part.image_url?.url, part.media_type),
+          ...markerField(part.cache_control),
+        },
       ];
     }
     return [{ type: 'text', text: JSON.stringify(part) }];

@@ -63,9 +63,10 @@ describe('relaxForcedToolChoice', () => {
 });
 
 describe('forced tool_choice through the dispatcher', () => {
-  const fetchMock = mock(async (): Promise<Response> => {
+  const unconfigured = async (): Promise<Response> => {
     throw new Error('fetch mock not configured for test');
-  });
+  };
+  const fetchMock = mock(unconfigured);
   const rejected = (message = MODEL_REJECTS) =>
     new Response(errorBody(message), {
       status: 400,
@@ -89,6 +90,7 @@ describe('forced tool_choice through the dispatcher', () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
+    fetchMock.mockImplementation(unconfigured);
     spyOn(globalThis, 'fetch').mockImplementation(asFetch(fetchMock));
     setConfigForTesting({
       providers: {

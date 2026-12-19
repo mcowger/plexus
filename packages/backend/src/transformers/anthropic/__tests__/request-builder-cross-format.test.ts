@@ -52,6 +52,17 @@ describe('leading system and developer messages', () => {
     expect(built.system).toBeUndefined();
   });
 
+  it('omits system when the only prompt is whitespace, which Anthropic rejects', async () => {
+    const built = await fromChat({
+      messages: [
+        { role: 'system', content: ' ' },
+        { role: 'user', content: 'hi' },
+      ],
+    });
+
+    expect(built.system).toBeUndefined();
+  });
+
   it('skips blank prompts, which Anthropic rejects as empty text blocks', async () => {
     const built = await fromChat({
       messages: [
@@ -148,6 +159,32 @@ describe('system messages after the conversation has started', () => {
         reminder('note'),
       ],
     });
+  });
+});
+
+describe('tool_choice', () => {
+  const responsesInput = (extra: Record<string, unknown>) => ({
+    model: 'claude-sonnet-5',
+    input: [{ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] }],
+    tools: [{ type: 'function', name: 'Read', parameters: { type: 'object', properties: {} } }],
+    ...extra,
+  });
+
+  it('sends none when a Responses client did not ask for one', async () => {
+    // The Responses parser normalizes an absent `tool_choice` to 'auto',
+    // which is Anthropic's default — sending it back out adds a field the
+    // client never sent.
+    const built = await buildAnthropicRequest(await parseResponsesRequest(responsesInput({})));
+
+    expect(built).not.toHaveProperty('tool_choice');
+  });
+
+  it('still forwards a forced choice', async () => {
+    const built = await buildAnthropicRequest(
+      await parseResponsesRequest(responsesInput({ tool_choice: 'required' }))
+    );
+
+    expect(built.tool_choice).toEqual({ type: 'any' });
   });
 });
 

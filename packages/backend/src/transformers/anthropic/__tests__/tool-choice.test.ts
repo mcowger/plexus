@@ -22,7 +22,6 @@ const build = (request: Partial<UnifiedChatRequest>) =>
 
 describe('tool_choice mapping', () => {
   for (const [from, to] of [
-    ['auto', { type: 'auto' }],
     ['none', { type: 'none' }],
     ['required', { type: 'any' }],
     [
@@ -35,8 +34,9 @@ describe('tool_choice mapping', () => {
     });
   }
 
-  it('is absent when the caller sent none, or a shape Anthropic cannot express', async () => {
+  it('is absent for no choice, plain auto (the Anthropic default), or a shape Anthropic cannot express', async () => {
     expect((await build({})).tool_choice).toBeUndefined();
+    expect((await build({ tool_choice: 'auto' })).tool_choice).toBeUndefined();
     expect(
       (await build({ tool_choice: { type: 'allowed_tools' } as any })).tool_choice
     ).toBeUndefined();
