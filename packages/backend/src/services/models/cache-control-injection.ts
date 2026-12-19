@@ -97,8 +97,9 @@ function hasBreakpoint(value: unknown): boolean {
 
 /**
  * Counts every `cache_control` breakpoint already present in a Messages
- * payload, including the top-level (automatic caching) field, which Anthropic
- * counts against the same four-breakpoint budget.
+ * payload, including markers on parts nested inside a `tool_result` block's
+ * content and the top-level (automatic caching) field, which Anthropic counts
+ * against the same four-breakpoint budget.
  */
 export function countCacheBreakpoints(payload: any): number {
   if (!payload || typeof payload !== 'object') return 0;
@@ -115,7 +116,12 @@ export function countCacheBreakpoints(payload: any): number {
     for (const message of payload.messages) {
       if (hasBreakpoint(message)) count += 1;
       if (!Array.isArray(message?.content)) continue;
-      for (const block of message.content) if (hasBreakpoint(block)) count += 1;
+      for (const block of message.content) {
+        if (hasBreakpoint(block)) count += 1;
+        if (block?.type === 'tool_result' && Array.isArray(block.content)) {
+          for (const part of block.content) if (hasBreakpoint(part)) count += 1;
+        }
+      }
     }
   }
 
@@ -157,12 +163,20 @@ export function trimCacheBreakpoints(payload: any): any {
     return rest;
   };
   const trimAll = (blocks: any): any => (Array.isArray(blocks) ? blocks.map(trim) : blocks);
+  // A tool_result's nested parts render at their own position, so they trim in
+  // place right after the block that carries them.
+  const trimBlock = (block: any): any => {
+    const trimmed = trim(block);
+    return trimmed?.type === 'tool_result' && Array.isArray(trimmed.content)
+      ? { ...trimmed, content: trimmed.content.map(trim) }
+      : trimmed;
+  };
 
   const tools = trimAll(payload.tools);
   const system = trimAll(payload.system);
   const messages = payload.messages.map((message: any) => ({
     ...message,
-    content: trimAll(message.content),
+    content: Array.isArray(message.content) ? message.content.map(trimBlock) : message.content,
   }));
   return { ...payload, tools, system, messages };
 }

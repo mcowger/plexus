@@ -191,6 +191,23 @@ describe('the four-breakpoint limit', () => {
     expect(built.system).toEqual([text('a'), text('b')]);
   });
 
+  it('counts a marker nested in a tool result part against the four', async () => {
+    const built = await fromChat([
+      { role: 'system', content: 'a', cache_control: MARK },
+      { role: 'system', content: 'b', cache_control: MARK },
+      { role: 'user', content: 'go', cache_control: MARK },
+      { role: 'assistant', content: 'ok', tool_calls: [call('a')], cache_control: MARK },
+      {
+        role: 'tool',
+        tool_call_id: 'a',
+        content: [{ type: 'text', text: 'done', cache_control: MARK }],
+      },
+    ]);
+
+    expect(countCacheBreakpoints(built)).toBe(4);
+    expect(built.messages.at(-1).content[0].content[0].cache_control).toEqual(MARK);
+  });
+
   it('does not trim a Messages client, which owns its own markers', async () => {
     const body = {
       model: 'claude-sonnet-5',
