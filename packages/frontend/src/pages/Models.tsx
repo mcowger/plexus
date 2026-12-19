@@ -409,7 +409,7 @@ export const Models = () => {
                 defaultOpen={group.defaultOpen}
               >
                 {/* Mobile cards */}
-                <div className="space-y-3 md:hidden">
+                <div className="md:hidden">
                   {groupAliases.map((alias) => (
                     <AliasMobileCard
                       key={alias.id}
@@ -532,7 +532,7 @@ export const Models = () => {
           size="lg"
           fullScreenOnMobile
           footer={
-            <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row sm:gap-3 [&>button]:w-full sm:[&>button]:w-auto">
+            <div className="flex w-full gap-2 sm:w-auto sm:gap-3 [&>button:last-child]:flex-1 sm:[&>button:last-child]:flex-none">
               <Button variant="ghost" onClick={() => setIsModalOpen(false)}>
                 Cancel
               </Button>
