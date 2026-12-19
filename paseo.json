@@ -35,6 +35,10 @@
       "type": "task",
       "command": "git fetch origin main && TARGET=$(if [ \"$(git log -1 --format=%ct refs/heads/main 2>/dev/null || echo 0)\" -ge \"$(git log -1 --format=%ct origin/main 2>/dev/null || echo 0)\" ]; then echo main; else echo origin/main; fi) && BRANCH=$(git rev-parse --abbrev-ref HEAD) && echo \"Rebasing $BRANCH onto $TARGET...\" && if [ \"$BRANCH\" = \"main\" ]; then git merge --ff-only \"$TARGET\"; else git rebase \"$TARGET\"; fi"
     },
+    "pull-main": {
+      "type": "task",
+      "command": "DIR=$(git worktree list --porcelain | awk '/^worktree /{w=$0; sub(/^worktree /,\"\",w)} /^branch refs\\/heads\\/main$/{print w; exit}') && cd \"$DIR\" && git pull"
+    },
     "deploy:staging": {
       "type": "command",
       "command": "bun run deploy:staging"
@@ -45,7 +49,7 @@
     },
     "release": {
       "type": "command",
-      "command": "bun run release"
+      "command": "DIR=$(git worktree list --porcelain | awk '/^worktree /{w=$0; sub(/^worktree /,\"\",w)} /^branch refs\\/heads\\/main$/{print w; exit}') && cd \"$DIR\" && git pull && bun run release"
     }
   },
   "metadataGeneration": {
