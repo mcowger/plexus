@@ -1,6 +1,11 @@
-import { UnifiedChatRequest } from '../../types/unified';
+import {
+  acceptsCacheControl,
+  trimCacheBreakpoints,
+} from '../../services/models/cache-control-injection';
+import type { UnifiedChatRequest, UnifiedMessage } from '../../types/unified';
 import { clampAnthropicEffortAndThinking } from './thinking-clamp';
-import { convertUnifiedToolsToAnthropic } from './tool-mapper';
+import { buildAnthropicToolChoice } from './tool-choice';
+import { convertUnifiedToolsToAnthropic, parseToolCallInput } from './tool-mapper';
 
 const BASE64_DATA_URL_PATTERN = /^data:([^;,]*)(?:;[^;,]*)*;base64,([\s\S]+)$/i;
 
@@ -38,17 +43,116 @@ function toAnthropicImageSource(url: unknown, fallbackMediaType?: string): Anthr
   );
 }
 
+type SystemBlock = { type: string; text: string; cache_control?: unknown };
+
+/** `cache_control` as a spreadable field, absent rather than undefined. */
+function markerField(marker: unknown): { cache_control?: unknown } {
+  return marker !== undefined ? { cache_control: marker } : {};
+}
+
+/**
+ * Chat clients set `cache_control` on the message itself. Anthropic only takes
+ * it on a block, so it moves to the last block that can carry one. A marker
+ * already on that block wins.
+ */
+function withMessageCacheControl<T extends { cache_control?: unknown }>(
+  blocks: T[],
+  marker: unknown
+): T[] {
+  const index = marker ? blocks.findLastIndex(acceptsCacheControl) : -1;
+  if (index < 0) return blocks;
+  return blocks.with(index, {
+    ...blocks[index]!,
+    cache_control: blocks[index]!.cache_control ?? marker,
+  });
+}
+
+/**
+ * The text blocks of a system/developer message, without blank ones, which
+ * Anthropic rejects. Claude Code-specific billing header blocks are dropped:
+ * they are only valid for the pi-ai OAuth Claude Code path and must not be
+ * forwarded via the translation path to upstream messages endpoints.
+ */
+function toSystemBlocks({ content, cache_control }: UnifiedMessage): SystemBlock[] {
+  if (typeof content === 'string') {
+    return content.trim() ? [{ type: 'text', text: content, ...markerField(cache_control) }] : [];
+  }
+  if (!Array.isArray(content)) return [];
+  const blocks = content
+    .filter(
+      (block: any) =>
+        !(
+          block.type === 'text' &&
+          typeof block.text === 'string' &&
+          (block.text.trim() === '' ||
+            block.text.trimStart().startsWith('x-anthropic-billing-header:'))
+        )
+    )
+    .map((block: any) => ({
+      type: block.type as string,
+      text: block.text as string,
+      ...markerField(block.cache_control),
+    }));
+  return withMessageCacheControl(blocks, cache_control);
+}
+
+/**
+ * The request-level `system` value for the instructions that open the
+ * conversation: one block per prompt, in order. A lone string stays a string
+ * unless it needs a block to carry a cache marker.
+ */
+function buildSystem(instructions: UnifiedMessage[]): string | SystemBlock[] | undefined {
+  const only = instructions.length === 1 ? instructions[0]! : undefined;
+  if (typeof only?.content === 'string' && only.content.trim() && !only.cache_control) {
+    return only.content;
+  }
+  const blocks = instructions.flatMap(toSystemBlocks);
+  return blocks.length > 0 ? blocks : undefined;
+}
+
+/** Content of a `tool_result` block; parts with no equivalent stay as JSON text. */
+function toToolResultContent(content: UnifiedMessage['content']): string | any[] {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return JSON.stringify(content);
+
+  const blocks = content.flatMap((part): any[] => {
+    if (part.type === 'text') {
+      return part.text
+        ? [{ type: 'text', text: part.text, ...markerField(part.cache_control) }]
+        : [];
+    }
+    if (part.type === 'image_url') {
+      return [
+        {
+          type: 'image',
+          source: toAnthropicImageSource(part.image_url?.url, part.media_type),
+          ...markerField(part.cache_control),
+        },
+      ];
+    }
+    return [{ type: 'text', text: JSON.stringify(part) }];
+  });
+  return blocks.length > 0 ? blocks : '';
+}
+
+/** Anthropic rejects a user message whose `tool_result` blocks follow other content. */
+function toolResultsFirst(content: any[]): any[] {
+  const isResult = (block: any) => block.type === 'tool_result';
+  return [...content.filter(isResult), ...content.filter((block) => !isResult(block))];
+}
+
 /**
  * Transforms a Unified request into Anthropic API format.
  *
  * Key transformations:
- * - System message extraction
+ * - Leading system/developer messages become `system`; later ones become a
+ *   `<system-reminder>` in the user turn at their position
  * - Message role normalization (tool -> user)
  * - Tool call reconstruction from unified format
  * - Message merging (consecutive messages with same role)
  */
 export async function buildAnthropicRequest(request: UnifiedChatRequest): Promise<any> {
-  let system: string | { type: string; text: string; cache_control?: unknown }[] | undefined;
+  const instructions: UnifiedMessage[] = [];
   /** Built messages; `midConversationEntry` carries the caller's raw entry. */
   const messages: Array<{
     role: string;
@@ -72,39 +176,36 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
   let nativeMidConversationCursor = 0;
 
   for (const msg of request.messages) {
-    if (msg.role === 'system') {
-      if (msg.mid_conversation) {
-        const nativeEntry = nativeMidConversationEntries[nativeMidConversationCursor++];
-        messages.push({
-          role: 'system',
-          content: [],
-          midConversationEntry: nativeEntry
-            ? structuredClone(nativeEntry as Record<string, any>)
-            : { role: 'system', content: typeof msg.content === 'string' ? msg.content : '' },
-        });
+    if (msg.role === 'system' && msg.mid_conversation) {
+      const nativeEntry = nativeMidConversationEntries[nativeMidConversationCursor++];
+      messages.push({
+        role: 'system',
+        content: [],
+        midConversationEntry: nativeEntry
+          ? structuredClone(nativeEntry as Record<string, any>)
+          : { role: 'system', content: typeof msg.content === 'string' ? msg.content : '' },
+      });
+    } else if (msg.role === 'system' || msg.role === 'developer') {
+      if (messages.length === 0) {
+        instructions.push(msg);
         continue;
       }
-      if (typeof msg.content === 'string') {
-        system = msg.content;
-      } else if (Array.isArray(msg.content)) {
-        // Filter out Claude Code-specific billing header blocks. These are only valid
-        // for the pi-ai OAuth Claude Code path and must not be forwarded via the
-        // translation path to upstream messages endpoints.
-        const filteredBlocks = msg.content.filter(
-          (block: any) =>
-            !(
-              block.type === 'text' &&
-              typeof block.text === 'string' &&
-              block.text.trimStart().startsWith('x-anthropic-billing-header:')
-            )
-        );
-        if (filteredBlocks.length > 0) {
-          system = filteredBlocks.map((block: any) => ({
-            type: block.type as string,
-            text: block.text as string,
-            ...(block.cache_control !== undefined ? { cache_control: block.cache_control } : {}),
-          }));
-        }
+      // Hoisting a later instruction into `system` would change the prompt and
+      // invalidate its cache, so it stays where the caller put it.
+      const blocks = toSystemBlocks(msg);
+      if (blocks.length > 0) {
+        const reminder = blocks.map((block) => block.text).join('\n\n');
+        const marker = blocks.findLast((block) => block.cache_control)?.cache_control;
+        messages.push({
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: `<system-reminder>\n${reminder}\n</system-reminder>`,
+              ...markerField(marker),
+            },
+          ],
+        });
       }
     } else if (msg.role === 'user' || msg.role === 'assistant') {
       const content: any[] = [];
@@ -139,13 +240,13 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
               content.push({
                 type: 'text',
                 text: part.text,
-                ...(part.cache_control !== undefined ? { cache_control: part.cache_control } : {}),
+                ...markerField(part.cache_control),
               });
             } else if (part.type === 'image_url') {
               content.push({
                 type: 'image',
                 source: toAnthropicImageSource(part.image_url?.url, part.media_type),
-                ...(part.cache_control !== undefined ? { cache_control: part.cache_control } : {}),
+                ...markerField(part.cache_control),
               });
             }
           }
@@ -158,12 +259,16 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
             type: 'tool_use',
             id: tc.id,
             name: tc.function.name,
-            input: JSON.parse(tc.function.arguments),
+            input: parseToolCallInput(tc.function.arguments, tc.function.name),
+            ...markerField(tc.cache_control),
           });
         }
       }
 
-      messages.push({ role: msg.role, content });
+      messages.push({
+        role: msg.role,
+        content: withMessageCacheControl(content, msg.cache_control),
+      });
     } else if (msg.role === 'tool') {
       messages.push({
         role: 'user',
@@ -171,7 +276,8 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
           {
             type: 'tool_result',
             tool_use_id: msg.tool_call_id,
-            content: typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content),
+            content: toToolResultContent(msg.content),
+            ...markerField(msg.cache_control),
           },
         ],
       });
@@ -197,11 +303,14 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
     }
     mergedMessages.push(msg);
   }
+  for (const msg of mergedMessages) {
+    if (msg.role === 'user') msg.content = toolResultsFirst(msg.content);
+  }
 
   const payload: any = {
     model: request.model,
     messages: mergedMessages,
-    system: system,
+    system: buildSystem(instructions),
     max_tokens: request.max_tokens || 64000,
     temperature: request.temperature,
     stream: request.stream,
@@ -223,12 +332,17 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
       'top_k',
       'stop_sequences',
       'prompt_cache_key',
+      'cache_control',
     ];
     for (const field of passthroughFields) {
       if (request.originalBody[field] !== undefined && payload[field] === undefined) {
         payload[field] = request.originalBody[field];
       }
     }
+  }
+  if (request.incomingApiType?.toLowerCase() !== 'messages') {
+    const toolChoice = buildAnthropicToolChoice(request);
+    if (toolChoice) payload.tool_choice = toolChoice;
   }
 
   // Cross-format structured outputs (chat `response_format`, responses
@@ -267,5 +381,9 @@ export async function buildAnthropicRequest(request: UnifiedChatRequest): Promis
     };
   }
 
-  return clampAnthropicEffortAndThinking(payload, request.model);
+  const built = clampAnthropicEffortAndThinking(payload, request.model);
+  // A Messages client owns its markers; the API answers for an excess there.
+  return request.incomingApiType?.toLowerCase() === 'messages'
+    ? built
+    : trimCacheBreakpoints(built);
 }

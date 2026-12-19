@@ -5,6 +5,7 @@ import {
   countCacheBreakpoints,
   injectCacheControlBreakpoints,
   MAX_CACHE_BREAKPOINTS,
+  trimCacheBreakpoints,
 } from '../cache-control-injection';
 
 const EPHEMERAL = { type: 'ephemeral' };
@@ -178,6 +179,30 @@ describe('injectCacheControlBreakpoints', () => {
     expect(inject(marked).payload).toBe(marked);
   });
 
+  it('adds none when the only breakpoint is nested in a tool_result', () => {
+    const marked = {
+      tools: tools(),
+      system: [text('s')],
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'a',
+              content: [{ ...text('done'), cache_control: EPHEMERAL }],
+            },
+          ],
+        },
+      ],
+    };
+
+    const result = inject(marked);
+
+    expect(result.payload).toBe(marked);
+    expect(result.sites).toEqual([]);
+  });
+
   it('leaves native Messages clients alone', () => {
     const payload = { system: 's', tools: tools(), messages: [userTurn('hi')] };
 
@@ -231,5 +256,74 @@ describe('countCacheBreakpoints', () => {
   it('returns zero for a payload without breakpoints', () => {
     expect(countCacheBreakpoints({ system: 's', messages: [userTurn('hi')] })).toBe(0);
     expect(countCacheBreakpoints(null)).toBe(0);
+  });
+
+  it('counts a marker on a part inside a tool_result block', () => {
+    const payload = {
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'a',
+              content: [{ ...text('done'), cache_control: EPHEMERAL }],
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(countCacheBreakpoints(payload)).toBe(1);
+  });
+});
+
+describe('trimCacheBreakpoints', () => {
+  const toolResult = (parts: unknown[]) => ({
+    type: 'tool_result',
+    tool_use_id: 'a',
+    content: parts,
+  });
+
+  it('drops a nested tool_result part marker when it is the earliest in render order', () => {
+    const payload = {
+      messages: [
+        {
+          role: 'user',
+          content: [toolResult([{ ...text('old'), cache_control: EPHEMERAL }])],
+        },
+        { role: 'user', content: [{ ...text('one'), cache_control: EPHEMERAL }] },
+        { role: 'user', content: [{ ...text('two'), cache_control: EPHEMERAL }] },
+        { role: 'user', content: [{ ...text('three'), cache_control: EPHEMERAL }] },
+        { role: 'user', content: [{ ...text('four'), cache_control: EPHEMERAL }] },
+      ],
+    };
+
+    const trimmed = trimCacheBreakpoints(payload);
+
+    expect(countCacheBreakpoints(trimmed)).toBe(MAX_CACHE_BREAKPOINTS);
+    expect(trimmed.messages[0].content[0].content[0]).not.toHaveProperty('cache_control');
+    expect(trimmed.messages[4].content[0].cache_control).toEqual(EPHEMERAL);
+  });
+
+  it('keeps a nested tool_result part marker when it is the latest in render order', () => {
+    const payload = {
+      tools: [{ name: 'a' }, { name: 'b', cache_control: EPHEMERAL }],
+      system: [{ ...text('s'), cache_control: EPHEMERAL }],
+      messages: [
+        { role: 'user', content: [{ ...text('one'), cache_control: EPHEMERAL }] },
+        { role: 'user', content: [{ ...text('two'), cache_control: EPHEMERAL }] },
+        {
+          role: 'user',
+          content: [toolResult([{ ...text('new'), cache_control: EPHEMERAL }])],
+        },
+      ],
+    };
+
+    const trimmed = trimCacheBreakpoints(payload);
+
+    expect(countCacheBreakpoints(trimmed)).toBe(MAX_CACHE_BREAKPOINTS);
+    expect(trimmed.tools[1]).not.toHaveProperty('cache_control');
+    expect(trimmed.messages[2].content[0].content[0].cache_control).toEqual(EPHEMERAL);
   });
 });
