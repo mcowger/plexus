@@ -7,6 +7,12 @@
 # - New input `trust-pull-request-events`: when "true", pull_request and
 #   pull_request_target events skip the actor write-access check in "Check who
 #   asked" (the calling workflow gates those events itself).
+# - The PR checkout sets `allow-unsafe-pr-checkout: true` so fork PRs can be
+#   reviewed under pull_request_target. The checked-out code is never executed:
+#   the review container mounts it read-only, and the token is not persisted in
+#   the checkout.
+# - Actions bumped to their Node 24 majors: actions/checkout@v7 and
+#   actions/upload-artifact@v7 (upstream pins v4).
 
 name: RevEngine review
 description: Reviews a pull request with a model when a maintainer asks, and posts the findings as one review.
@@ -161,13 +167,16 @@ runs:
     # The token is not kept in the checkout, because the model can read files there.
     - name: Check out the pull request
       if: steps.ask.outputs.run == 'true'
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         ref: ${{ steps.ask.outputs.head }}
         fetch-depth: 0
         path: rev-engine-checkout
         persist-credentials: false
         token: ${{ inputs.github-token }}
+        # Fork PR code is only read (mounted read-only into the reviewer
+        # container), never executed in this trusted workflow context.
+        allow-unsafe-pr-checkout: true
 
     - name: Write the diff
       if: steps.ask.outputs.run == 'true'
@@ -344,7 +353,7 @@ runs:
     # turned into an eval case with evals/add.ts. They hold nothing the posted review does not.
     - name: Save the review
       if: steps.ask.outputs.run == 'true' && steps.plan.outputs.go != 'false' && !cancelled()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: rev-engine-pr-${{ steps.ask.outputs.number }}
         path: ${{ runner.temp }}/rev-engine/out/*.json
