@@ -10,6 +10,7 @@ import {
   handleQuotaTool,
   handleSettingsTool,
 } from './configuration';
+import { callManagementRoute } from './management';
 import {
   handleDebugTool,
   handleMcpGatewayTool,
@@ -17,7 +18,7 @@ import {
   handleSystemLogsTool,
   handleUsageTool,
 } from './operations';
-import { errorResponse } from './responses';
+import { errorResponse, successResponse } from './responses';
 import { isDestructiveOperation, requireDestructiveAck } from './security';
 import {
   type ManagementShimContext,
@@ -39,6 +40,11 @@ export async function handleToolCall(
     getConfig();
 
     switch (toolName) {
+      case 'plexus_test_route':
+        return successResponse(
+          input.operation,
+          await callManagementRoute(shimContext, 'POST', '/v0/management/test-route', input.body)
+        );
       case 'plexus_config':
         return await handleConfigTool(input, shimContext);
       case 'plexus_provider':

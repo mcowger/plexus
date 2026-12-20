@@ -161,6 +161,23 @@ export function createPlexusMcpTestFixture(): PlexusMcpTestFixture {
       const queryString = parts[1] ?? '';
       const query = Object.fromEntries(new URLSearchParams(queryString));
 
+      if (method === 'POST' && path === '/v0/management/test-route') {
+        if (request.headers?.['x-admin-key'] !== TEST_ADMIN_KEY) {
+          return json({ error: 'Admin key required' }, 401);
+        }
+        const { slug, keyName, apiType = 'chat' } = request.payload;
+        if (keyName === 'denied') return json({ error: 'Route denied' }, 403);
+        return json({
+          slug,
+          keyName,
+          apiType,
+          selected: { provider: 'openrouter', model: 'openai/gpt-5' },
+          candidates: [
+            { provider: 'openrouter', model: 'openai/gpt-5' },
+            { provider: 'another', model: 'fallback' },
+          ],
+        });
+      }
       if (method === 'GET' && path === '/v0/management/config') {
         return json(setConfigSnapshot());
       }

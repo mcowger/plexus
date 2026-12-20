@@ -108,6 +108,26 @@ curl -fsS "$PLEXUS_STAGING_URL/v0/management/aliases" \
 
 ## Task Workflows
 
+### Preview routing for an inference key
+
+Use `POST /v0/management/test-route` when `plexus_test_route` and the CLI's
+`test-route` command are unavailable. This admin-only POST previews a new
+request without sending inference, consuming quota or reserving capacity.
+Pass the configured inference key name, not its secret. Match the client's
+`apiType` or omit it for `chat`.
+
+```bash
+curl -sS --fail-with-body "$PLEXUS_STAGING_URL/v0/management/test-route" \
+  -H "x-admin-key: $PLEXUS_STAGING_ADMIN_KEY" \
+  -H 'content-type: application/json' \
+  --data '{"slug":"support","keyName":"mobile-app","apiType":"messages"}' | jq .
+```
+
+`selected` gives the provider and model. `candidates` starts with that target,
+then lists eligible fallbacks. The preview accounts for key policy, quotas,
+cooldowns and current capacity, but not client IP checks or sticky sessions.
+Random selection or changing conditions can change the next result.
+
 ### Review Request Logs
 
 - If the user wants totals, trends, token rollups, latency aggregates, dashboard numbers, or anything phrased as "how much" over a time window, start with `GET /v0/management/usage/summary` instead of paging through raw usage rows.

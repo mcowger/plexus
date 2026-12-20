@@ -121,7 +121,7 @@ export async function registerManagementRoutes(
 
       await registerConfigRoutes(adminOnly, usageStorage);
       await registerSystemLogRoutes(adminOnly);
-      await registerTestRoutes(adminOnly, probeService);
+      await registerTestRoutes(adminOnly, probeService, quotaEnforcer);
       await registerOAuthRoutes(adminOnly);
       await registerLoggingRoutes(adminOnly);
       await registerAgyProxyRoutes(adminOnly, () => getAgyProxyService(usageStorage));

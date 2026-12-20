@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
 
 import { ConfigService } from '../../../services/configuration/config-service';
 import { McpUsageStorageService } from '../../../services/mcp-proxy/mcp-usage-storage';
@@ -204,6 +205,31 @@ function createPlexusMcpServer(
         },
       ],
     })
+  );
+
+  server.registerTool(
+    'plexus_test_route',
+    {
+      title: 'plexus_test_route',
+      description:
+        'Preview the selected route and ordered candidates for a configured key name without sending an inference request. Selection is a live snapshot and may change.',
+      inputSchema: {
+        slug: z.string().min(1).describe('Model alias slug.'),
+        keyName: z.string().min(1).describe('Configured Plexus key name, not its secret.'),
+        apiType: z.string().optional().describe('API type; defaults to chat.'),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async (input) =>
+      toToolResult(
+        await handleToolCall(
+          'plexus_test_route',
+          { operation: 'test_route', body: input },
+          shimContext
+        ),
+        resultStore,
+        baseUrl
+      )
   );
 
   for (const toolName of TOOL_NAMES) {

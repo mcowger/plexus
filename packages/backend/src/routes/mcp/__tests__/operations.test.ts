@@ -24,6 +24,71 @@ describe('Plexus management MCP routes - operations', () => {
     await fixture.close();
   });
 
+  test('previews a route with admin authentication and propagates management errors', async () => {
+    const call = (args: Record<string, unknown>, headers: Record<string, string>) =>
+      fixture.postPlexusMcp(
+        { method: 'tools/call', id: 1, params: { name: 'plexus_test_route', arguments: args } },
+        headers
+      );
+
+    const args = { slug: 'gpt-5', keyName: 'test-key', apiType: 'responses' };
+    const response = await call(args, {
+      authorization: `Bearer ${fixture.adminHeaders()['x-admin-key']}`,
+    });
+    const result = fixture.parseJsonRpcResponse(response).result;
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      ok: true,
+      operation: 'test_route',
+      data: {
+        ...args,
+        selected: { provider: 'openrouter', model: 'openai/gpt-5' },
+        candidates: [
+          { provider: 'openrouter', model: 'openai/gpt-5' },
+          { provider: 'another', model: 'fallback' },
+        ],
+      },
+    });
+
+    const defaultResponse = await call(
+      { slug: 'gpt-5', keyName: 'test-key' },
+      fixture.adminHeaders()
+    );
+    expect(
+      JSON.parse(fixture.parseJsonRpcResponse(defaultResponse).result.content[0].text).data.apiType
+    ).toBe('chat');
+
+    const deniedResponse = await call({ slug: 'gpt-5', keyName: 'denied' }, fixture.adminHeaders());
+    const denied = fixture.parseJsonRpcResponse(deniedResponse).result;
+    expect(denied.isError).toBe(true);
+    expect(JSON.parse(denied.content[0].text)).toMatchObject({
+      ok: false,
+      error: { message: 'Route denied', code: 403 },
+    });
+
+    const invalid = fixture.parseJsonRpcResponse(
+      await call({ slug: 'gpt-5' }, fixture.adminHeaders())
+    ).result;
+    expect(invalid.isError).toBe(true);
+
+    expect((await call(args, {})).statusCode).toBe(401);
+    expect((await call(args, { authorization: 'Bearer sk-valid-key' })).statusCode).toBe(403);
+  });
+
+  test('advertises the dedicated read-only route preview schema', async () => {
+    const response = await fixture.postPlexusMcp(
+      { method: 'tools/list', id: 1 },
+      fixture.adminHeaders()
+    );
+    const tool = fixture
+      .parseJsonRpcResponse(response)
+      .result.tools.find((item: { name: string }) => item.name === 'plexus_test_route');
+    expect(tool.annotations.readOnlyHint).toBe(true);
+    expect(tool.inputSchema.required).toEqual(expect.arrayContaining(['slug', 'keyName']));
+    expect(tool.inputSchema.properties.apiType).toBeDefined();
+    expect(tool.inputSchema.properties.operation).toBeUndefined();
+  });
+
   test('implements plexus_operations cooldown operations', async () => {
     const listResponse = await fixture.postPlexusMcp(
       {

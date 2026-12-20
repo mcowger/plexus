@@ -749,6 +749,57 @@ describe('first-class resource commands', () => {
     expect(mock.calls).toHaveLength(0);
   });
 
+  it('previews a route with the configured key name and optional API type', async () => {
+    const result = {
+      slug: 'my-alias',
+      keyName: 'team',
+      apiType: 'messages',
+      selected: { provider: 'one', model: 'a' },
+      candidates: [
+        { provider: 'one', model: 'a' },
+        { provider: 'two', model: 'b' },
+      ],
+    };
+    const mock = createMockRuntime(() => Response.json(result));
+    expect(
+      await run(
+        ['test-route', 'my-alias', '--key', 'team', '--api-type', 'messages'],
+        {},
+        mock.runtime
+      )
+    ).toBe(0);
+    expect(mock.calls[0]).toMatchObject({
+      method: 'POST',
+      url: 'http://localhost:4000/v0/management/test-route',
+    });
+    expect(JSON.parse(mock.calls[0]?.body ?? '')).toEqual({
+      slug: 'my-alias',
+      keyName: 'team',
+      apiType: 'messages',
+    });
+    expect(JSON.parse(mock.stdout)).toEqual(result);
+
+    expect(await run(['test-route', 'my-alias', '--key', 'team'], {}, mock.runtime)).toBe(0);
+    expect(JSON.parse(mock.calls[1]?.body ?? '')).toEqual({ slug: 'my-alias', keyName: 'team' });
+  });
+
+  it('rejects missing key names and extra route arguments before sending a request', async () => {
+    const mock = createMockRuntime(() => Response.json({}));
+    expect(await run(['test-route', 'alias'], {}, mock.runtime)).toBe(2);
+    expect(await run(['test-route', 'alias', '--key', '  '], {}, mock.runtime)).toBe(2);
+    expect(await run(['test-route', 'alias', 'extra', '--key', 'team'], {}, mock.runtime)).toBe(2);
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it('reports route failures and provides help without contacting the server', async () => {
+    const mock = createMockRuntime(() => Response.json({ error: 'denied' }, { status: 403 }));
+    expect(await run(['test-route', 'alias', '--key', 'team'], {}, mock.runtime)).toBe(1);
+    expect(mock.stderr).toContain('denied');
+    expect(await run(['test-route', 'alias', '--help'], {}, mock.runtime)).toBe(0);
+    expect(mock.stdout).toContain('not its secret');
+    expect(mock.calls).toHaveLength(1);
+  });
+
   it('runs test-model against an alias and a direct provider/model', async () => {
     const mock = createMockRuntime((_url, init) => {
       const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {

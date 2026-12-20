@@ -4,6 +4,7 @@ import { paginateAll } from './pagination';
 export const RESOURCE_COMMANDS = new Set([
   'status',
   'test-model',
+  'test-route',
   'providers',
   'aliases',
   'keys',
@@ -45,6 +46,7 @@ export const CLI_RESOURCE_ROUTES: ReadonlyArray<{ method: string; path: string }
   { method: 'GET', path: '/v0/management/config/status' },
   // test-model
   { method: 'POST', path: '/v0/management/test' },
+  { method: 'POST', path: '/v0/management/test-route' },
   { method: 'GET', path: '/v0/management/cooldowns' },
   { method: 'GET', path: '/v0/management/debug' },
   // providers
@@ -452,6 +454,20 @@ async function handleTestModel(ctx: CommandContext, modelSlug?: string): Promise
     return 1;
   }
   return 0;
+}
+
+async function handleTestRoute(ctx: CommandContext, slugArg?: string): Promise<number> {
+  const usage = 'plexus-cli test-route <slug> --key NAME [--api-type TYPE]';
+  const slug = requireArg(ctx, slugArg, usage);
+  const extra = ctx.args.positionals[2];
+  if (extra !== undefined) {
+    throw ctx.createError(`Unexpected argument '${extra}'. Usage: ${usage}`, 2);
+  }
+  const keyName = ctx.args.flags.get('key');
+  if (!keyName?.trim()) throw ctx.createError(`--key requires a key name. Usage: ${usage}`, 2);
+  const apiType = ctx.args.flags.get('api-type');
+  const payload = { slug, keyName, ...(apiType === undefined ? {} : { apiType }) };
+  return sendAndPrint(ctx, 'POST', '/v0/management/test-route', JSON.stringify(payload));
 }
 
 async function handleProviders(ctx: CommandContext, action?: string, id?: string): Promise<number> {
@@ -1005,6 +1021,7 @@ async function handleSettings(
 
 const ALLOWED_FLAGS_BY_COMMAND: Record<string, readonly string[]> = {
   'test-model': ['provider', 'api-type'],
+  'test-route': ['key', 'api-type'],
   'usage:list': ['limit', 'offset', 'provider', 'model', 'key'],
   'usage:summary': ['limit', 'offset', 'provider', 'model', 'key'],
   'errors:list': ['limit', 'offset'],
@@ -1017,9 +1034,10 @@ const ALLOWED_FLAGS_BY_COMMAND: Record<string, readonly string[]> = {
 
 function assertAllowedFlags(ctx: CommandContext, resource: string, action?: string): void {
   if (ctx.args.flags.size === 0) return;
-  // test-model's second positional is the model slug, not an action.
+  // These commands take a slug as their second positional, not an action.
   let key = resource;
-  if (resource !== 'test-model' && action) key = `${resource}:${action}`;
+  if (resource !== 'test-model' && resource !== 'test-route' && action)
+    key = `${resource}:${action}`;
   const allowed = new Set(ALLOWED_FLAGS_BY_COMMAND[key] ?? []);
   for (const flag of ctx.args.flags.keys()) {
     if (!allowed.has(flag)) {
@@ -1045,6 +1063,8 @@ export async function runResourceCommand(ctx: CommandContext): Promise<number> {
       return handleStatus(ctx);
     case 'test-model':
       return handleTestModel(ctx, action);
+    case 'test-route':
+      return handleTestRoute(ctx, action);
     case 'providers':
       return handleProviders(ctx, action, target);
     case 'aliases':

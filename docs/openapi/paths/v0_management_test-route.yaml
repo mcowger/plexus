@@ -1,0 +1,66 @@
+post:
+  tags:
+    - Management — Test
+  summary: Preview routing for a key (admin only)
+  operationId: postV0ManagementTestRoute
+  description: |
+    Returns the first target and ordered candidates for a new request without
+    sending inference, recording usage or reserving capacity. Uses the current
+    key policy, quotas, cooldowns, concurrency and selector. This previews routing
+    after authentication, not client IP checks or conversation affinity.
+    Live conditions and random selection can change the next result.
+  security:
+    - AdminKey: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required: [slug, keyName]
+          properties:
+            slug:
+              type: string
+              example: writer
+            keyName:
+              type: string
+              description: Configured API key name, not the secret.
+              example: editor
+            apiType:
+              type: string
+              default: chat
+              example: messages
+  responses:
+    '200':
+      description: The selected target is the first entry in candidates.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [slug, keyName, apiType, selected, candidates]
+            properties:
+              slug: { type: string }
+              keyName: { type: string }
+              apiType: { type: string }
+              selected: &target
+                type: object
+                required: [provider, model]
+                properties:
+                  provider: { type: string }
+                  model: { type: string }
+              candidates:
+                type: array
+                minItems: 1
+                items: *target
+    '400':
+      description: Invalid input.
+    '401':
+      description: Missing or invalid credentials.
+    '403':
+      description: Admin access required, key disabled or expired, or key policy denied routing.
+    '404':
+      description: Unknown key name or model.
+    '429':
+      description: Quota exhausted or direct target at capacity.
+    '503':
+      description: No eligible target available.

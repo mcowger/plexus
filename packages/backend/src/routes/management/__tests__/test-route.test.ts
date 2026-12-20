@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, mock, spyOn, test } from 'bun:test';
 
 import Fastify, { FastifyInstance } from 'fastify';
 
-import { setConfigForTesting } from '../../../config';
+import { ModelConfigSchema, ProviderConfigSchema, setConfigForTesting } from '../../../config';
 import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { ProbeService } from '../../../services/probes/probe-service';
+import { type QuotaCheckSnapshot, QuotaEnforcer } from '../../../services/quota/quota-enforcer';
+import { ConcurrencyTracker } from '../../../services/runtime/concurrency-tracker';
 import { registerManagementRoutes } from '../../management';
 
 const TEST_CONFIG = {
@@ -103,6 +105,7 @@ describe('POST /v0/management/test', () => {
   let mockUsageStorage: UsageStorageService;
   let mockDispatcher: Dispatcher;
   let probeService: ProbeService;
+  let quotaEnforcer: QuotaEnforcer;
 
   const originalAdminKey = process.env.ADMIN_KEY;
 
@@ -114,7 +117,16 @@ describe('POST /v0/management/test', () => {
     mockUsageStorage = deps.mockUsageStorage;
     mockDispatcher = deps.mockDispatcher;
     probeService = new ProbeService(mockDispatcher, mockUsageStorage);
-    await registerManagementRoutes(fastify, mockUsageStorage, mockDispatcher, probeService);
+    quotaEnforcer = new QuotaEnforcer();
+    await registerManagementRoutes(
+      fastify,
+      mockUsageStorage,
+      mockDispatcher,
+      probeService,
+      undefined,
+      undefined,
+      quotaEnforcer
+    );
     await fastify.ready();
   });
 
@@ -124,6 +136,96 @@ describe('POST /v0/management/test', () => {
     else process.env.ADMIN_KEY = originalAdminKey;
   });
 
+  describe('POST /v0/management/test-route', () => {
+    const preview = (keyName: string, slug = 'writer', adminKey = 'test-admin-key') =>
+      fastify.inject({
+        method: 'POST',
+        url: '/v0/management/test-route',
+        headers: { 'x-admin-key': adminKey },
+        payload: { slug, keyName },
+      });
+    const primary = { provider: 'primary', model: 'one' };
+    const backup = { provider: 'backup', model: 'two' };
+
+    beforeEach(() => {
+      ConcurrencyTracker.resetForTesting();
+      const provider = ProviderConfigSchema.parse({
+        api_base_url: 'https://example.org/v1',
+        api_key: 'private',
+        maxConcurrency: 1,
+      });
+      setConfigForTesting({
+        ...TEST_CONFIG,
+        failover: { ...TEST_CONFIG.failover, enabled: true },
+        providers: { primary: provider, backup: provider },
+        models: {
+          writer: ModelConfigSchema.parse({ selector: 'in_order', targets: [primary, backup] }),
+        },
+        keys: {
+          ...TEST_CONFIG.keys,
+          restricted: {
+            secret: 'restricted-secret',
+            excludedProviders: ['primary'],
+            allowedModels: ['writer'],
+          },
+          denied: { secret: 'denied-secret', excludedModels: ['writer'] },
+          expired: { secret: 'expired-secret', expiresAt: 1 },
+        },
+      });
+    });
+    afterEach(() => {
+      ConcurrencyTracker.resetForTesting();
+      setConfigForTesting(TEST_CONFIG);
+    });
+
+    it('returns only public targets and follows current capacity without dispatching', async () => {
+      expect((await preview('test-key')).json()).toEqual({
+        slug: 'writer',
+        keyName: 'test-key',
+        apiType: 'chat',
+        selected: primary,
+        candidates: [primary, backup],
+      });
+      const tracker = ConcurrencyTracker.getInstance();
+      expect(tracker.acquire('primary', 'one')).toBe(true);
+      expect((await preview('test-key')).json().selected).toEqual(backup);
+      expect(tracker.acquire('backup', 'two')).toBe(true);
+      expect((await preview('test-key')).statusCode).toBe(503);
+      expect(mockDispatcher.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('honors key restrictions on tiered aliases and rejects unauthorized previews', async () => {
+      expect((await preview('restricted', 'writer@fast')).json().candidates).toEqual([backup]);
+      expect((await preview('denied')).statusCode).toBe(403);
+      expect((await preview('expired')).statusCode).toBe(403);
+      expect((await preview('missing')).statusCode).toBe(404);
+      expect((await preview('test-key', 'missing')).statusCode).toBe(404);
+      expect((await preview('test-key', ' ')).statusCode).toBe(400);
+      expect((await preview('test-key', 'writer', 'sk-test-secret')).statusCode).toBe(403);
+    });
+
+    it('removes quota-blocked targets and reports exhausted global quotas', async () => {
+      const blocked: QuotaCheckSnapshot = {
+        quotaName: 'daily',
+        limitType: 'requests',
+        limit: 1,
+        currentUsage: 1,
+        remaining: 0,
+        allowed: false,
+        resetsAtMs: Date.now() + 60000,
+        scope: { allowedProviders: ['primary'] },
+        global: false,
+        shared: false,
+        source: 'assigned',
+      };
+      const global = { ...blocked, global: true, scope: {} };
+      spyOn(quotaEnforcer, 'loadQuotaContext')
+        .mockResolvedValueOnce({ keyName: 'test-key', checks: [blocked], blockedGlobal: null })
+        .mockResolvedValueOnce({ keyName: 'test-key', checks: [global], blockedGlobal: global });
+      expect((await preview('test-key')).json().candidates).toEqual([backup]);
+      expect((await preview('test-key')).statusCode).toBe(429);
+    });
+  });
   it('requires admin key authentication', async () => {
     const res = await fastify.inject({
       method: 'POST',

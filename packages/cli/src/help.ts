@@ -400,6 +400,28 @@ legacy string[] models list is converted to a map with every existing id preserv
     description: 'Print config counts, active cooldowns, and debug state.',
     actions: [{ names: ['status'], usage: 'plexus-cli status', summary: 'Show server status.' }],
   },
+  'test-route': {
+    usage: 'plexus-cli test-route <slug> --key NAME [--api-type TYPE]',
+    description: 'Preview routing for a configured Plexus key without making an inference request.',
+    actions: [
+      {
+        names: ['test-route'],
+        usage: 'plexus-cli test-route <slug> --key NAME [--api-type TYPE]',
+        summary: 'Show the selected route and ordered candidates.',
+        details: `Arguments:
+  slug                   Alias or model slug to route.
+
+Flags:
+  --key NAME             Configured Plexus key name, not its secret.
+  --api-type TYPE        API type (default: chat).
+
+Example:
+  plexus-cli test-route my-alias --key my-key --api-type messages
+
+The result is a live snapshot. Random selection may differ on a later request.`,
+      },
+    ],
+  },
   'test-model': {
     usage: 'plexus-cli test-model <model_slug> [--provider ID] [--api-type TYPE]',
     description:
@@ -527,6 +549,7 @@ Run \`plexus-cli <command> --help\` or \`plexus-cli <command> <action> --help\` 
 Resource commands:
   status                 Config counts, active cooldowns, and debug state
   test-model             <model_slug> [--provider ID] [--api-type TYPE] — test an alias or direct provider/model
+  test-route             <slug> --key NAME [--api-type TYPE] — preview routing without inference
   providers              list | get <id> | put|create|update <id> | add-model|remove-model <id> <model> | delete <id> | fetch-models <id>
   aliases                list | get <id> | put|create|update <id> | delete <id> | delete-all
   keys                   list | get <id> | put|create|update <id> | disable <id> | delete <id>
@@ -556,9 +579,9 @@ Options:
   --limit N              Page size for list commands
   --offset N             Page offset for list commands
   --provider ID          Filter by provider (usage/cooldowns), or target provider (test-model)
-  --api-type TYPE        API type for test-model (${TEST_MODEL_API_TYPES.join(', ')})
+  --api-type TYPE        API type for test-model or test-route (default: chat)
   --model ID             Filter by model (usage/cooldowns)
-  --key NAME             Filter by key (usage)
+  --key NAME             Filter by key (usage), or configured key name (test-route)
   --quota NAME           Target quota name (quotas clear/recompute)
   --level LEVEL          Filter by log level (logs recent)
   --all                  Retrieve every page from a paginated list operation

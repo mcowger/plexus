@@ -604,6 +604,8 @@ paths:
     $ref: paths/v0_management_quota_recompute.yaml
   /v0/management/quota/status/{key}:
     $ref: paths/v0_management_quota_status_{key}.yaml
+  /v0/management/test-route:
+    $ref: paths/v0_management_test-route.yaml
   /v0/management/test:
     $ref: paths/v0_management_test.yaml
   /v0/management/restart:
