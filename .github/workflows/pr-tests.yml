@@ -52,7 +52,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -71,6 +71,9 @@ jobs:
 
       - name: Typecheck all workspaces
         run: bun run typecheck
+
+      - name: Lint application and scripts
+        run: bun run lint --quiet
 
       - name: Run tests
         run: bun test --parallel

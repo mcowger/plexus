@@ -2,7 +2,7 @@
 
 Keep one gateway in charge of requests and provider state. Bound the work we do per request first. If large requests still delay unrelated streams, move the expensive CPU work to a small pool of persistent Bun workers.
 
-Status: proposed for Bun 1.4.5, the version pinned in the [Dockerfile](../Dockerfile). The code paths below explain how one request can delay others. We haven't profiled the reported stalls or measured the benefit of workers yet.
+Status: proposed for Bun 1.5.0, the version pinned in the [Dockerfile](../Dockerfile). The code paths below explain how one request can delay others. We haven't profiled the reported stalls or measured the benefit of workers yet.
 
 ## What we're trying to protect
 

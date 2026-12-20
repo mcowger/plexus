@@ -1,17 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
 import Fastify, { FastifyInstance } from 'fastify';
 
-import { actualLogger, loggerMockModule } from '../../../../test/mocks';
+import { actualLogger } from '../../../../test/mocks';
 import { registerSystemLogRoutes } from '../system-logs';
 
-// This file exercises real log capture; the preload installs a mocked logger.
-mock.module('../../../utils/logger', () => actualLogger);
+// The preload keeps the real recent-log reader. Write to its buffer without reloading consumers.
 const { clearRecentLogsForTesting, logger } = actualLogger;
-
-afterAll(() => {
-  mock.module('../../../utils/logger', () => loggerMockModule);
-});
 
 describe('system log routes', () => {
   let fastify: FastifyInstance;
@@ -21,6 +16,8 @@ describe('system log routes', () => {
     await registerSystemLogRoutes(fastify);
     await fastify.ready();
   });
+
+  afterAll(() => fastify.close());
 
   afterEach(() => {
     clearRecentLogsForTesting();

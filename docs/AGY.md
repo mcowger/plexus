@@ -28,7 +28,7 @@ All of this was tested against agy 1.5.22 on Bun 1.4.5, using `gemini-4-hydrogen
 
 ## Bun facts the design depends on
 
-- `Bun.serve({ http2: true })` negotiates HTTP/2 over TLS through ALPN. Supported since 1.4.1 ([release notes](https://bun.com/blog/bun-v1.4.1)). Plexus pins 1.4.5.
+- `Bun.serve({ http2: true })` negotiates HTTP/2 over TLS through ALPN. Supported since 1.4.1 ([release notes](https://bun.com/blog/bun-v1.4.1)). Plexus pins 1.5.0.
 - `Bun.serve` takes per-host SNI certs as `tls: [{ serverName, key, cert }]`, but only at startup. `server.reload()` swaps handlers only ("Passing other options … has no effect" in `bun-types` `serve.d.ts`), and there's no SNI callback.
 - `server.stop()` without arguments stops accepting connections, closes idle keep-alive connections right away, and closes the rest once their in-flight response completes.
 - `server.requestIP(req)` returns the peer address and port.
@@ -178,7 +178,7 @@ Memory use matches today's `/raw` route for streams: the recorder holds the resp
 
 ## Open items
 
-- Confirm on Bun 1.4.4 (the pinned version). The prototype ran on 1.4.5.
+- Confirm on the pinned Bun version. The prototype ran on 1.4.5.
 - Bun doesn't support WebSockets or response trailers over HTTP/2. agy didn't use either during testing.
 - Brotli and `deflate` responses aren't decoded for parsing. Google has sent gzip for JSON, so this hasn't mattered.
 - Memory under `tee()` when a client reads slowly over a long session isn't measured yet.

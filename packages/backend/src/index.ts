@@ -34,7 +34,6 @@ import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 
 import { frontendChunkPaths } from '../../frontend/dist/chunk-manifest.js';
 import indexHtmlPath from '../../frontend/dist/index.html' with { type: 'file' };
-// @ts-expect-error -- ESM entry resolves as a JS module under allowJs; at runtime with {type:'file'} this is the asset path string (cast at use site).
 import mainJsPath from '../../frontend/dist/main.js' with { type: 'file' };
 import { getConfig } from './config';
 import { closeDatabase, initializeDatabase } from './db/client';
@@ -74,7 +73,6 @@ import { isEncryptionEnabled } from './utils/encryption';
 import { closeFetchSessions } from './utils/fetch-sessions';
 import { logger } from './utils/logger';
 
-// @ts-expect-error — CSS import with type:'file' resolved at build time
 import mainCssPath from '../../frontend/dist/main.css' with { type: 'file' };
 
 registerBunOAuthFlows();

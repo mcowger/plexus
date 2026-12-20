@@ -3,6 +3,19 @@
 [test]
 preload = ["./packages/backend/test/bun-test.setup.ts"]
 
+[lint]
+typeAware = true
+
+[lint.rules]
+"no-dupe-keys" = "error"
+"no-unreachable" = "error"
+"no-unsafe-finally" = "error"
+"no-async-promise-executor" = "error"
+# Report existing promise issues without blocking unrelated changes.
+"@typescript-eslint/await-thenable" = "warn"
+"@typescript-eslint/no-floating-promises" = "warn"
+"@typescript-eslint/no-misused-promises" = "warn"
+
 # Formatter configuration for `bun fmt` (Bun 1.4.4+, replacing Biome).
 # `bun fmt` already skips .gitignore matches, node_modules, minified files and
 # lockfiles; ignorePatterns adds the generated and vendored paths below.
