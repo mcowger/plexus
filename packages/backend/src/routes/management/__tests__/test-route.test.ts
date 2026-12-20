@@ -7,6 +7,7 @@ import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { ProbeService } from '../../../services/probes/probe-service';
 import { type QuotaCheckSnapshot, QuotaEnforcer } from '../../../services/quota/quota-enforcer';
+import { BackgroundExplorer } from '../../../services/routing/background-explorer';
 import { ConcurrencyTracker } from '../../../services/runtime/concurrency-tracker';
 import { registerManagementRoutes } from '../../management';
 
@@ -148,6 +149,8 @@ describe('POST /v0/management/test', () => {
     const backup = { provider: 'backup', model: 'two' };
 
     beforeEach(() => {
+      BackgroundExplorer.resetForTesting();
+      spyOn(BackgroundExplorer.initialize(probeService), 'maybeTrigger');
       ConcurrencyTracker.resetForTesting();
       const provider = ProviderConfigSchema.parse({
         api_base_url: 'https://example.org/v1',
@@ -174,6 +177,7 @@ describe('POST /v0/management/test', () => {
       });
     });
     afterEach(() => {
+      BackgroundExplorer.resetForTesting();
       ConcurrencyTracker.resetForTesting();
       setConfigForTesting(TEST_CONFIG);
     });
@@ -192,6 +196,43 @@ describe('POST /v0/management/test', () => {
       expect(tracker.acquire('backup', 'two')).toBe(true);
       expect((await preview('test-key')).statusCode).toBe(503);
       expect(mockDispatcher.dispatch).not.toHaveBeenCalled();
+      expect(BackgroundExplorer.getInstance()!.maybeTrigger).not.toHaveBeenCalled();
+    });
+
+    it('does not skip an incompatible first chat target unless failover is enabled', async () => {
+      const config = {
+        ...TEST_CONFIG,
+        providers: {
+          primary: ProviderConfigSchema.parse({
+            api_base_url: { 'openai-videos': 'https://example.org/v1/videos' },
+            api_key: 'private',
+          }),
+          backup: ProviderConfigSchema.parse({
+            api_base_url: 'https://example.org/v1',
+            api_key: 'private',
+          }),
+        },
+        models: {
+          writer: ModelConfigSchema.parse({ selector: 'in_order', targets: [primary, backup] }),
+          movie: ModelConfigSchema.parse({ selector: 'in_order', targets: [backup, primary] }),
+        },
+      };
+      setConfigForTesting({ ...config, failover: { ...config.failover, enabled: false } });
+      const chat = await preview('test-key');
+      expect(chat.statusCode).toBe(503);
+      expect(chat.json().error).toBe('No compatible target available');
+
+      // Video routing removes chat-only targets before applying the failover limit.
+      const video = await fastify.inject({
+        method: 'POST',
+        url: '/v0/management/test-route',
+        headers: { 'x-admin-key': 'test-admin-key' },
+        payload: { slug: 'movie', keyName: 'test-key', apiType: 'videos' },
+      });
+      expect(video.json().selected).toEqual(primary);
+
+      setConfigForTesting({ ...config, failover: { ...config.failover, enabled: true } });
+      expect((await preview('test-key')).json().selected).toEqual(backup);
     });
 
     it('honors key restrictions on tiered aliases and rejects unauthorized previews', async () => {
