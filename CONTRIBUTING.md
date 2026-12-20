@@ -61,7 +61,7 @@ When running Drizzle Kit commands, specify the appropriate config file with `--c
 
 Plexus uses **RevEngine** (`.github/workflows/rev-engine-review.yml`, the `laude-institute/rev-engine` GitHub Action) for automated code reviews:
 
-- One automatic review runs when a non-draft pull request is opened, reopened, or marked ready for review, claimed by a marker comment so it runs only once.
+- RevEngine reviews a non-draft PR once when it's opened, reopened, or marked ready for review. An eyes reaction on the PR shows the review is running. The `rev-engine-attempted` label prevents another automatic attempt even if the run fails or is cancelled.
 - Collaborators can comment `/review`, `/review agent`, or `/review recheck` on a PR to start another review; `/review agent` produces a single comment listing every finding for an agent managing the PR.
 - Pushing new commits (`synchronize`) schedules an automatic recheck of only the new commits — and only when the latest full review advised "fix, then merge" or "merge and fast-follow". A recheck never triggers another recheck.
 - The check fails only when the review advises "not safe to merge" (or the review did not complete); other advice is informational.

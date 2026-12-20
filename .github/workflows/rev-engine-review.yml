@@ -12,8 +12,8 @@
 # - `pull_request_target` (not `pull_request`) so secrets are available for fork
 #   PRs. Safe: the action checks out PR code read-only and never executes it.
 # - Automatic runs (opened/reopened/ready_for_review) happen once per PR, claimed
-#   by a marker comment that is deleted once a review is posted (existing engine
-#   reviews also prevent a repeat). Fork PRs from outside contributors get the
+#   by the rev-engine-attempted label. Prior reviews and legacy marker comments
+#   also prevent a repeat. Fork PRs from outside contributors get the
 #   automatic review too (explicit choice; reviews cost Plexus credits).
 #   Bot-authored PRs are skipped.
 # - `synchronize` never posts a new review. It schedules an automatic `recheck`
@@ -25,9 +25,7 @@
 #   `blockers-only: on`). "Report RevEngine verdict" picks this run's review by
 #   id (newer than the gate's last_review_id), re-decodes its footer, and fails
 #   the check only on "not safe to merge". A non-success action outcome fails as
-#   "no verdict produced" and rewrites the automatic claim comment so it no
-#   longer says the review "has started" (the claim stays: one automatic
-#   attempt per PR). When a run posts a review, its claim comment is deleted.
+#   "no verdict produced". Failed initial reviews link to the run logs.
 #   `tests: focused` keeps test requests to the main success path and ordinary
 #   failures.
 # - `skip-code-review` label bypasses the automatic `pull_request_target` review
@@ -87,6 +85,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
   pull-requests: write
 
 jobs:
@@ -200,22 +199,19 @@ jobs:
               return;
             }
 
+            // Queued events can predate the preceding run's claim.
+            const { data: livePr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: prNumber,
+            });
             if (submitter?.toLowerCase() === 'mcowger') {
-              // Fetch live PR labels so labels applied right after PR creation
-              // (e.g. `gh pr create --label skip-code-review`) or before a manual
-              // job rerun are observed, and removed labels are not stale.
-              const { data: livePr } = await github.rest.pulls.get({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                pull_number: prNumber,
-              });
               if (hasSkipLabel(livePr.labels)) {
                 skip(
                   'Skipping RevEngine review: skip-code-review label is present and PR submitter is mcowger.',
                 );
                 return;
               }
-            } else if (hasSkipLabel(pr.labels)) {
+            } else if (hasSkipLabel(livePr.labels)) {
               core.info(
                 `Ignoring skip-code-review label: PR submitter is ${submitter ?? 'unknown'}, not mcowger.`,
               );
@@ -266,6 +262,12 @@ jobs:
               return;
             }
 
+            const label = 'rev-engine-attempted';
+            if (livePr.labels.some(({ name }) => name.toLowerCase() === label)) {
+              skip('RevEngine already attempted an automatic review. Comment `/review` to rerun it.');
+              return;
+            }
+
             const marker = '<!-- rev-engine-auto-review -->';
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner: context.repo.owner,
@@ -282,25 +284,29 @@ jobs:
               return;
             }
 
-            // Claim the automatic attempt before starting the review, including
-            // failed or cancelled runs. The verdict step deletes this comment
-            // once a review is posted, or rewrites it if the review never
-            // produces a verdict.
-            const { data: claim } = await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              body: [
-                marker,
-                '## RevEngine',
-                '',
-                'The one-time automatic review has started.',
-                'To request another review, comment `/review` (or `/review agent`, `/review recheck`).',
-              ].join('\n'),
-            });
+            // Different PRs can race to create the repository label on first use.
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              try {
+                await github.rest.issues.createLabel({ ...context.repo, name: label, color: 'ededed' });
+              } catch (createError) {
+                if (!createError.response?.data?.errors?.some(e => e.code === 'already_exists')) throw createError;
+              }
+            }
+            await github.rest.issues.addLabels({ ...context.repo, issue_number: prNumber, labels: [label] });
             core.setOutput('mode', 'human');
             core.setOutput('claimed', 'true');
-            core.setOutput('claim_comment_id', claim.id);
+            try {
+              const reaction = await github.rest.reactions.createForIssue({
+                ...context.repo, issue_number: prNumber, content: 'eyes',
+              });
+              // A 200 reuses another workflow's reaction. Only remove our own.
+              if (reaction.status === 201) core.setOutput('reaction_id', reaction.data.id);
+            } catch (error) {
+              core.warning(`Could not add review reaction: ${error.message}`);
+            }
             core.setOutput('last_review_id', lastReviewId(engineReviews));
             core.setOutput('should_run', 'true');
 
@@ -361,15 +367,15 @@ jobs:
           allow-forks: 'true'
 
       - name: Report RevEngine verdict
-        # always(): a failed or cancelled review step must still fail the check
-        # instead of passing silently.
+        # Remove the reaction even if setup failed or the job was cancelled.
         if: always() && steps.review-gate.outputs.should_run == 'true'
         uses: actions/github-script@v9
         env:
           REV_OUTCOME: ${{ steps.rev.outcome }}
           LAST_REVIEW_ID: ${{ steps.review-gate.outputs.last_review_id }}
           CLAIMED: ${{ steps.review-gate.outputs.claimed }}
-          CLAIM_COMMENT_ID: ${{ steps.review-gate.outputs.claim_comment_id }}
+          REACTION_ID: ${{ steps.review-gate.outputs.reaction_id }}
+          CANCELLED: ${{ job.status == 'cancelled' }}
           PR_NUMBER: ${{ steps.review-gate.outputs.pr_number }}
         with:
           script: |
@@ -393,25 +399,31 @@ jobs:
             const prNumber = Number(process.env.PR_NUMBER);
             const repoName = `${context.repo.owner}/${context.repo.repo}`;
 
+            if (process.env.REACTION_ID) {
+              try {
+                await github.rest.reactions.deleteForIssue({
+                  ...context.repo, issue_number: prNumber, reaction_id: Number(process.env.REACTION_ID),
+                });
+              } catch (error) {
+                core.warning(`Could not remove review reaction: ${error.message}`);
+              }
+            }
+            if (process.env.CANCELLED === 'true' || process.env.REV_OUTCOME === 'cancelled') return;
             if (process.env.REV_OUTCOME !== 'success') {
-              // The claim comment is kept — one automatic attempt per PR — but
-              // it must not still say the review "has started".
-              if (process.env.CLAIMED === 'true' && process.env.CLAIM_COMMENT_ID) {
+              if (process.env.CLAIMED === 'true') {
                 const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
                 try {
-                  await github.rest.issues.updateComment({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    comment_id: Number(process.env.CLAIM_COMMENT_ID),
+                  await github.rest.issues.createComment({
+                    ...context.repo,
+                    issue_number: prNumber,
                     body: [
-                      '<!-- rev-engine-auto-review -->',
                       '## RevEngine',
                       '',
                       `The automatic review did not complete ([run logs](${runUrl})). Comment \`/review\` to run it.`,
                     ].join('\n'),
                   });
                 } catch (error) {
-                  core.warning(`Could not update the automatic-review claim comment: ${error.message}`);
+                  core.warning(`Could not post review failure: ${error.message}`);
                 }
               }
               core.setFailed('RevEngine review did not complete; no verdict was produced.');
@@ -447,17 +459,6 @@ jobs:
                   '(it may have skipped: permissions, or a recheck plan it declined).',
               );
               return;
-            }
-            if (process.env.CLAIMED === 'true' && process.env.CLAIM_COMMENT_ID) {
-              try {
-                await github.rest.issues.deleteComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  comment_id: Number(process.env.CLAIM_COMMENT_ID),
-                });
-              } catch (error) {
-                core.warning(`Could not delete the automatic-review claim comment: ${error.message}`);
-              }
             }
             if (decision.advice === 'not safe to merge') {
               core.setFailed('RevEngine advises: not safe to merge.');
