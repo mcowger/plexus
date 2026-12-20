@@ -136,7 +136,7 @@ export async function serveAssetBytes(
 
   let etag: string | undefined;
   let payload = body;
-  let encoding: ContentEncoding | null = null;
+  let encoding: ContentEncoding | null;
 
   if (cacheControl === 'no-cache') {
     const hash = hashFor(cacheKey, body, fingerprint);

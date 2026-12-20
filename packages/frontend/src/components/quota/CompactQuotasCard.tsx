@@ -40,7 +40,7 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          navigate('/quotas');
+          void navigate('/quotas');
         }
       }}
     >

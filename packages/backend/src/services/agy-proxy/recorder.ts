@@ -3,6 +3,7 @@
  * performs inline (usage row, debug trace, live in-flight progress, errors), for Cloud Code
  * inference requests only. Everything else is forwarded unrecorded (`beginRecording` returns null).
  */
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import type { PassThrough } from 'node:stream';
 
 import type { UsageRecord } from '../../types/usage';

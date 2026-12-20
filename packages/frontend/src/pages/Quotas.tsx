@@ -38,8 +38,8 @@ export const Quotas = () => {
   };
 
   useEffect(() => {
-    fetchQuotas();
-    const interval = setInterval(fetchQuotas, 30000);
+    void fetchQuotas();
+    const interval = setInterval(() => void fetchQuotas(), 30000);
     return () => clearInterval(interval);
   }, []);
 

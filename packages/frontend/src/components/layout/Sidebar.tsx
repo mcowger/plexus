@@ -111,7 +111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
   }, [location.pathname, mode, isMobileOpen, closeMobile]);
 
   useEffect(() => {
-    api.getDebugMode().then((result) => setDebugMode(result.enabled));
+    void api.getDebugMode().then((result) => setDebugMode(result.enabled));
   }, []);
 
   useEffect(() => {
@@ -120,8 +120,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
       setDisplayNameMap(new Map(data.knownTypes.map((t) => [t.type, t.displayName])));
       setQuotas(data.configured);
     };
-    loadQuotas();
-    const interval = setInterval(loadQuotas, 60000);
+    void loadQuotas();
+    const interval = setInterval(() => void loadQuotas(), 60000);
     return () => clearInterval(interval);
   }, []);
 
@@ -129,15 +129,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
     const calverMatch = tag.match(/^(\d{4})\.(\d{2})\.(\d{2})\.(\d+)$/);
     if (calverMatch) {
       return [
-        parseInt(calverMatch[1]!, 10),
-        parseInt(calverMatch[2]!, 10),
-        parseInt(calverMatch[3]!, 10),
-        parseInt(calverMatch[4]!, 10),
+        parseInt(calverMatch[1], 10),
+        parseInt(calverMatch[2], 10),
+        parseInt(calverMatch[3], 10),
+        parseInt(calverMatch[4], 10),
       ];
     }
     const semverMatch = tag.match(/^v(\d+)\.(\d+)\.(\d+)$/);
     if (semverMatch) {
-      return [0, 0, 0, parseInt(semverMatch[1] + semverMatch[2] + semverMatch[3]!, 10)];
+      return [0, 0, 0, parseInt(semverMatch[1] + semverMatch[2] + semverMatch[3], 10)];
     }
     return null;
   };
@@ -147,8 +147,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
     const parsedB = parseVersionTag(b);
     if (!parsedA || !parsedB) return 0;
     for (let i = 0; i < 4; i++) {
-      if (parsedA[i]! !== parsedB[i]!) {
-        return parsedA[i]! - parsedB[i]!;
+      if (parsedA[i] !== parsedB[i]) {
+        return parsedA[i] - parsedB[i];
       }
     }
     return 0;
@@ -176,7 +176,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
         }
       }
     };
-    fetchLatestVersion();
+    void fetchLatestVersion();
     return () => controller.abort();
   }, []);
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import crypto from 'node:crypto';
 import { Readable } from 'stream';
 

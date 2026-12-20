@@ -20,7 +20,7 @@ export const CostToolTip: React.FC<CostToolTipProps> = ({
   costBreakdown,
   children,
 }) => {
-  let content: React.ReactNode = 'No details';
+  let content: React.ReactNode;
 
   const containerStyle: React.CSSProperties = {
     display: 'flex',

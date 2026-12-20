@@ -76,7 +76,7 @@ export const loggerMockModule = {
   },
 };
 
-mock.module('../src/utils/logger', () => loggerMockModule);
+void mock.module('../src/utils/logger', () => loggerMockModule);
 
 // ---------------------------------------------------------------------------
 // @earendil-works/pi-ai — single authoritative mock for the whole process.
@@ -283,7 +283,7 @@ const mockModels = {
 // mocked specifier from inside the factory would recurse into the factory.
 const actualPiAi = await import('@earendil-works/pi-ai');
 
-mock.module('@earendil-works/pi-ai', () => {
+void mock.module('@earendil-works/pi-ai', () => {
   return {
     complete: mockModels.complete,
     stream: mockModels.stream,
@@ -297,14 +297,14 @@ mock.module('@earendil-works/pi-ai', () => {
   };
 });
 
-mock.module('@earendil-works/pi-ai/providers/all', () => ({
+void mock.module('@earendil-works/pi-ai/providers/all', () => ({
   builtinModels: () => mockModels,
   getBuiltinModel: mockGetModel,
   getBuiltinModels: mockGetModels,
   getBuiltinProviders: mockGetProviders,
 }));
 
-mock.module('@earendil-works/pi-ai/compat', () => ({
+void mock.module('@earendil-works/pi-ai/compat', () => ({
   complete: mockComplete,
   stream: mockStream,
   getModels: mockGetModels,

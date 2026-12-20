@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import { lookup } from 'node:dns/promises';
 
 import { getConfig, getProviderTypes } from '../../config';

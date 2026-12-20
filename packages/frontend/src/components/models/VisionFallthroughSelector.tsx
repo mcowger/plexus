@@ -22,7 +22,7 @@ export function VisionFallthroughSelector({ aliases }: Props) {
         console.error('Failed to load VF config', e);
       }
     };
-    fetchVFConfig();
+    void fetchVFConfig();
   }, []);
 
   const handleSaveDescriptor = async () => {

@@ -124,7 +124,7 @@ export async function registerImagesRoute(
     };
 
     // Emit 'started' event immediately - this allows frontend to show in-flight requests
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     try {
       const body = (request.body ?? {}) as any;
@@ -135,7 +135,7 @@ export async function registerImagesRoute(
       usageRecord.attribution = (request as any).attribution || null;
 
       // Emit 'updated' event with parsed request details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: body.model,
         apiKey: (request as any).keyName,
@@ -180,7 +180,7 @@ export async function registerImagesRoute(
         : unifiedResponse;
 
       // Emit 'updated' event with routing decision details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         provider: unifiedResponse.plexus?.provider,
         selectedModelName: unifiedResponse.plexus?.model,
@@ -207,13 +207,13 @@ export async function registerImagesRoute(
       usageRecord.retryHistory =
         ((unifiedResponse.plexus as any)?.retryHistory as string | undefined) || null;
 
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       DebugManager.getInstance().addTransformedResponse(requestId, {
         created: unifiedResponse.created,
         imageCount: unifiedResponse.data?.length || 0,
       });
-      DebugManager.getInstance().flush(requestId);
+      void DebugManager.getInstance().flush(requestId);
 
       // Remove internal plexus metadata before sending to client
       if (unifiedResponse.plexus) {
@@ -231,15 +231,15 @@ export async function registerImagesRoute(
       usageRecord.durationMs = Date.now() - startTime;
       usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
       usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const errorDetails = {
         apiType: 'images',
         ...(e.routingContext || {}),
       };
 
-      usageStorage.saveError(requestId, e, errorDetails);
-      DebugManager.getInstance().flush(requestId);
+      void usageStorage.saveError(requestId, e, errorDetails);
+      void DebugManager.getInstance().flush(requestId);
       logger.error('Error processing image generation request', e);
 
       const statusCode = e.routingContext?.statusCode || 500;
@@ -302,7 +302,7 @@ export async function registerImagesRoute(
       responseStatus: 'pending',
     };
 
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     try {
       // Parse multipart/form-data from whichever shape the plugin produced.
@@ -345,7 +345,7 @@ export async function registerImagesRoute(
       usageRecord.apiKey = (request as any).keyName;
       usageRecord.attribution = (request as any).attribution || null;
 
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: formFields.model,
         apiKey: (request as any).keyName,
@@ -411,7 +411,7 @@ export async function registerImagesRoute(
         resolveTimeoutMs
       );
 
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         provider: unifiedResponse.plexus?.provider,
         selectedModelName: unifiedResponse.plexus?.model,
@@ -434,13 +434,13 @@ export async function registerImagesRoute(
       usageRecord.retryHistory =
         ((unifiedResponse.plexus as any)?.retryHistory as string | undefined) || null;
 
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       DebugManager.getInstance().addTransformedResponse(requestId, {
         created: unifiedResponse.created,
         imageCount: unifiedResponse.data?.length || 0,
       });
-      DebugManager.getInstance().flush(requestId);
+      void DebugManager.getInstance().flush(requestId);
 
       // Remove internal plexus metadata before sending to client
       if (unifiedResponse.plexus) {
@@ -458,15 +458,15 @@ export async function registerImagesRoute(
       usageRecord.durationMs = Date.now() - startTime;
       usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
       usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const errorDetails = {
         apiType: 'images',
         ...(e.routingContext || {}),
       };
 
-      usageStorage.saveError(requestId, e, errorDetails);
-      DebugManager.getInstance().flush(requestId);
+      void usageStorage.saveError(requestId, e, errorDetails);
+      void DebugManager.getInstance().flush(requestId);
       logger.error('Error processing image edit request', e);
 
       const statusCode = e.routingContext?.statusCode || 500;

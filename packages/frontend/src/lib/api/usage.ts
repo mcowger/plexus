@@ -70,8 +70,8 @@ export const getUsageRangeConfig = (
 ) => {
   const startDate = new Date(now);
   let bucketFormat: (d: Date) => string;
-  let buckets = 0;
-  let step = 0;
+  let buckets: number;
+  let step: number;
 
   switch (range) {
     case 'hour':

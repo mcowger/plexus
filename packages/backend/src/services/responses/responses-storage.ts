@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-misused-promises */
 import { eq, inArray, lt, sql } from 'drizzle-orm';
 
 import { getDatabase, getSchema } from '../../db/client';

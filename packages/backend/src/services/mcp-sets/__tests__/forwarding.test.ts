@@ -80,7 +80,12 @@ function startRichUpstream(): RichUpstream {
     },
   });
 
-  return { url: `http://127.0.0.1:${httpServer.port}/mcp`, stop: () => httpServer.stop(true) };
+  return {
+    url: `http://127.0.0.1:${httpServer.port}/mcp`,
+    stop: () => {
+      void httpServer.stop(true);
+    },
+  };
 }
 
 let upstream: RichUpstream;

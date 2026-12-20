@@ -188,28 +188,30 @@ if (isWatchMode) {
   let debounceTimer: Timer | null = null;
   let isBuilding = false;
 
-  watch('./src', { recursive: true }, async (event, filename) => {
-    if (isBuilding) return;
-    if (!filename) return;
-
-    if (filename.includes('assets/')) {
-      return;
-    }
-
-    if (debounceTimer) {
-      clearTimeout(debounceTimer);
-    }
-
-    debounceTimer = setTimeout(async () => {
+  watch('./src', { recursive: true }, (event, filename) => {
+    void (async () => {
       if (isBuilding) return;
-      isBuilding = true;
-      console.log(`Detected change in ${filename}`);
-      try {
-        await runBuild();
-      } finally {
-        isBuilding = false;
-        debounceTimer = null;
+      if (!filename) return;
+
+      if (filename.includes('assets/')) {
+        return;
       }
-    }, 300);
+
+      clearTimeout(debounceTimer);
+
+      debounceTimer = setTimeout(() => {
+        void (async () => {
+          if (isBuilding) return;
+          isBuilding = true;
+          console.log(`Detected change in ${filename}`);
+          try {
+            await runBuild();
+          } finally {
+            isBuilding = false;
+            debounceTimer = null;
+          }
+        })();
+      }, 300);
+    })();
   });
 }

@@ -458,7 +458,7 @@ describe('MCP Proxy Service', () => {
           expect(result.body).toEqual(JSON.parse(payload));
         }
       } finally {
-        server.stop(true);
+        await server.stop(true);
       }
     });
 

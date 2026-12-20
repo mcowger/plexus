@@ -133,7 +133,7 @@ export function McpSetTable({
                           variant="ghost"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onDelete(name);
+                            void onDelete(name);
                           }}
                           style={{ color: 'var(--color-danger)' }}
                           aria-label={`Delete ${name}`}

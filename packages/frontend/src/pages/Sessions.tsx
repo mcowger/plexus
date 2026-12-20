@@ -120,7 +120,7 @@ export const Sessions: React.FC = () => {
                     onClick={() => navigate(`/session?id=${encodeURIComponent(s.sessionId)}`)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter')
-                        navigate(`/session?id=${encodeURIComponent(s.sessionId)}`);
+                        void navigate(`/session?id=${encodeURIComponent(s.sessionId)}`);
                     }}
                     className="border-border hover:bg-bg-hover cursor-pointer border-b last:border-0"
                   >

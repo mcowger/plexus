@@ -107,7 +107,7 @@ export function useSSEStream<T = unknown>(options: SSEOptions<T>): { status: SSE
           if (reconnect) {
             attempts += 1;
             const delay = Math.min(30000, reconnectDelayMs * 2 ** Math.min(attempts - 1, 4));
-            setTimeout(connect, delay);
+            setTimeout(() => void connect(), delay);
           }
         }
       }

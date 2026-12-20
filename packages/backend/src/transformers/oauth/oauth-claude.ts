@@ -665,7 +665,7 @@ export function applyClaudeOAuthTransform(
   let result = JSON.parse(JSON.stringify(payload));
   const modelId = typeof result?.model === 'string' ? result.model : undefined;
   result = clampAnthropicEffortAndThinking(result, modelId);
-  let toolNamesRemapped = false;
+  let toolNamesRemapped: boolean;
 
   // 1. Tool name remapping
   const remapResult = remapOAuthToolNames(result);

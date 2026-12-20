@@ -374,7 +374,7 @@ async function main() {
   console.log(`  Save mode:     ${shouldSave ? 'yes' : 'no'}`);
   console.log(`  Admin key from: ${process.env.ADMIN_KEY ? 'ADMIN_KEY' : 'default (password)'}\n`);
 
-  let backupData: Buffer<ArrayBuffer> | null = null;
+  let backupData: Buffer<ArrayBuffer> | null;
 
   // Determine source of data
   if (shouldUseLive) {

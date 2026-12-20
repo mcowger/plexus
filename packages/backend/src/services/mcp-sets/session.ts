@@ -214,9 +214,11 @@ export class McpSetSession {
 
     if (this.forward.capabilities.roots?.listChanged) {
       this.server.setNotificationHandler(RootsListChangedNotificationSchema, async () => {
-        const clients = await Promise.all(this.clients.values());
+        const clients = await Promise.all([...this.clients.values()]);
         await Promise.all(
-          clients.map((client) => client?.sendRootsListChanged().catch(() => undefined))
+          clients
+            .filter((client): client is Client => client !== null)
+            .map((client) => client.sendRootsListChanged().catch(() => undefined))
         );
       });
     }

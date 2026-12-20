@@ -51,7 +51,7 @@ export const OpenRouterSlugInput: React.FC<OpenRouterSlugInputProps> = ({
       }
     };
 
-    const debounceTimer = setTimeout(fetchSuggestions, 300);
+    const debounceTimer = setTimeout(() => void fetchSuggestions(), 300);
     return () => clearTimeout(debounceTimer);
   }, [inputValue]);
 

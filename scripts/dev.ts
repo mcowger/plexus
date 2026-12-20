@@ -441,7 +441,7 @@ async function populateDevData(source: DevDataSource): Promise<void> {
   } catch (err) {
     console.error(`[dev] ${err instanceof Error ? err.message : err}. Not opening browser.`);
   }
-})();
+})().catch(console.error);
 
 // --- Wait for server ready (populate, browser, tunnel) ---
 
@@ -476,7 +476,7 @@ async function waitForServer(timeout = 30000): Promise<void> {
       `[frpc] Tunnel disabled: server did not become ready (${error instanceof Error ? error.message : 'unknown error'}).`
     );
   }
-})();
+})().catch(console.error);
 
 // Keep the event loop alive. The child handles already do this, but
 // the interval acts as a safety net in case Bun optimises them away.

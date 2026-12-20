@@ -32,9 +32,9 @@ export function saveQuotaExceededUsage(
   usageRecord.durationMs = Date.now() - startTime;
   usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
   usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
-  usageStorage.saveRequest(usageRecord as UsageRecord);
-  usageStorage.saveError(requestId, e, { apiType, ...(e.routingContext || {}) });
-  DebugManager.getInstance().flush(requestId);
+  void usageStorage.saveRequest(usageRecord as UsageRecord);
+  void usageStorage.saveError(requestId, e, { apiType, ...(e.routingContext || {}) });
+  void DebugManager.getInstance().flush(requestId);
 }
 
 /**
@@ -54,6 +54,6 @@ export function saveQuotaBlockedUsage(
 ): void {
   usageRecord.responseStatus = 'quota_exceeded';
   usageRecord.durationMs = Date.now() - startTime;
-  usageStorage.saveRequest(usageRecord as UsageRecord);
-  DebugManager.getInstance().flush(requestId);
+  void usageStorage.saveRequest(usageRecord as UsageRecord);
+  void DebugManager.getInstance().flush(requestId);
 }

@@ -8,33 +8,22 @@ async function readAllChunks(stream: ReadableStream): Promise<any[]> {
   const reader = stream.getReader();
   const chunks: any[] = [];
   const decoder = new TextDecoder();
-  let parser: any;
-
-  return new Promise((resolve) => {
-    parser = createParser({
-      onEvent: (event: EventSourceMessage) => {
-        if (event.data === '[DONE]') return;
-        try {
-          chunks.push({ event: event.event, data: JSON.parse(event.data) });
-        } catch {
-          // ignore malformed events
-        }
-      },
-    });
-
-    const read = async () => {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) {
-          resolve(chunks);
-          break;
-        }
-        parser.feed(decoder.decode(value, { stream: true }));
+  const parser = createParser({
+    onEvent: (event: EventSourceMessage) => {
+      if (event.data === '[DONE]') return;
+      try {
+        chunks.push({ event: event.event, data: JSON.parse(event.data) });
+      } catch {
+        // ignore malformed events
       }
-    };
-
-    read();
+    },
   });
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return chunks;
+    parser.feed(decoder.decode(value, { stream: true }));
+  }
 }
 
 describe('formatGeminiStream', () => {

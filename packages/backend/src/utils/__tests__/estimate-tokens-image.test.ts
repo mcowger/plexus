@@ -74,7 +74,7 @@ function makeJpeg(width: number, height: number): Buffer {
   i = 2 + 2 + segLen + 2 + segLen;
   // EOI
   buf[i++] = 0xff;
-  buf[i++] = 0xd9;
+  buf[i] = 0xd9;
   return buf;
 }
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-misused-promises */
 import type { ProviderConfig } from '../../config';
 import { ConfigRepository } from '../../db/config-repository';
 import { logger } from '../../utils/logger';

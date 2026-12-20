@@ -181,7 +181,7 @@ function saveCompletedUsage(
 ): void {
   usageRecord.durationMs = Date.now() - startTime;
   usageRecord.responseStatus = status < 400 ? 'success' : `HTTP ${status}`;
-  usageStorage.saveRequest(usageRecord as UsageRecord);
+  void usageStorage.saveRequest(usageRecord as UsageRecord);
 }
 
 export async function registerRawPassthroughRoutes(
@@ -316,8 +316,8 @@ export async function registerRawPassthroughRoutes(
         } catch (error: any) {
           usageRecord.responseStatus = 'error';
           usageRecord.durationMs = Date.now() - startTime;
-          usageStorage.saveRequest(usageRecord as UsageRecord);
-          usageStorage.saveError(
+          void usageStorage.saveRequest(usageRecord as UsageRecord);
+          void usageStorage.saveError(
             requestId,
             error,
             { apiType: 'raw', provider: providerSlug, path: rawSuffix, statusCode: 400 },
@@ -334,7 +334,7 @@ export async function registerRawPassthroughRoutes(
           if (!quotaCheck.ok) {
             usageRecord.responseStatus = 'quota_exceeded';
             usageRecord.durationMs = Date.now() - startTime;
-            usageStorage.saveRequest(usageRecord as UsageRecord);
+            void usageStorage.saveRequest(usageRecord as UsageRecord);
             debugManager.flush(requestId);
             return;
           }
@@ -345,7 +345,7 @@ export async function registerRawPassthroughRoutes(
             if (allowed.length === 0 && blocked.length > 0) {
               usageRecord.responseStatus = 'quota_exceeded';
               usageRecord.durationMs = Date.now() - startTime;
-              usageStorage.saveRequest(usageRecord as UsageRecord);
+              void usageStorage.saveRequest(usageRecord as UsageRecord);
               debugManager.flush(requestId);
               return reply
                 .code(429)
@@ -357,7 +357,7 @@ export async function registerRawPassthroughRoutes(
         if (!ConcurrencyTracker.getInstance().acquire(providerSlug, rawModel)) {
           usageRecord.responseStatus = 'concurrency_exceeded';
           usageRecord.durationMs = Date.now() - startTime;
-          usageStorage.saveRequest(usageRecord as UsageRecord);
+          void usageStorage.saveRequest(usageRecord as UsageRecord);
           debugManager.flush(requestId);
           return reply.code(429).send({
             error: { message: 'Provider concurrency limit exceeded', type: 'concurrency_exceeded' },
@@ -527,7 +527,7 @@ export async function registerRawPassthroughRoutes(
             : null;
           if ((upstream.statusCode ?? 502) >= 400) {
             const upstreamError = new Error(`Upstream returned HTTP ${upstream.statusCode ?? 502}`);
-            usageStorage.saveError(
+            void usageStorage.saveError(
               requestId,
               upstreamError,
               {
@@ -571,9 +571,9 @@ export async function registerRawPassthroughRoutes(
             usageRecord.serviceTier = actualTier.tier;
             usageRecord.serviceTierRaw = actualTier.raw;
           }
-          usageStorage.saveRequest(usageRecord as UsageRecord);
+          void usageStorage.saveRequest(usageRecord as UsageRecord);
           if (!isClientDisconnect) {
-            usageStorage.saveError(requestId, error, {
+            void usageStorage.saveError(requestId, error, {
               apiType: 'raw',
               provider: providerSlug,
               path: rawSuffix,

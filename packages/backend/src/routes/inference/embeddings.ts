@@ -42,7 +42,7 @@ export async function registerEmbeddingsRoute(
     };
 
     // Emit 'started' event immediately - this allows frontend to show in-flight requests
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     try {
       const body = request.body as any;
@@ -51,7 +51,7 @@ export async function registerEmbeddingsRoute(
       usageRecord.attribution = (request as any).attribution || null;
 
       // Emit 'updated' event with parsed request details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: body.model,
         apiKey: (request as any).keyName,
@@ -78,7 +78,7 @@ export async function registerEmbeddingsRoute(
       const unifiedResponse = await dispatcher.dispatchEmbeddings(unifiedRequest);
 
       // Emit 'updated' event with routing decision details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         provider: unifiedResponse.plexus?.provider,
         selectedModelName: unifiedResponse.plexus?.model,
@@ -103,12 +103,12 @@ export async function registerEmbeddingsRoute(
       const providerDiscount = unifiedResponse.plexus?.providerDiscount;
       calculateCosts(usageRecord, pricing, providerDiscount);
 
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const formattedResponse = await transformer.formatResponse(unifiedResponse);
 
       DebugManager.getInstance().addTransformedResponse(requestId, formattedResponse);
-      DebugManager.getInstance().flush(requestId);
+      void DebugManager.getInstance().flush(requestId);
 
       return reply.send(formattedResponse);
     } catch (e: any) {
@@ -116,15 +116,15 @@ export async function registerEmbeddingsRoute(
       usageRecord.durationMs = Date.now() - startTime;
       usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
       usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const errorDetails = {
         apiType: 'embeddings',
         ...(e.routingContext || {}),
       };
 
-      usageStorage.saveError(requestId, e, errorDetails);
-      DebugManager.getInstance().flush(requestId);
+      void usageStorage.saveError(requestId, e, errorDetails);
+      void DebugManager.getInstance().flush(requestId);
       logger.error('Error processing embeddings request', e);
 
       return reply.code(e.routingContext?.statusCode || 500).send({

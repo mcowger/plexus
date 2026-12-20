@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-misused-promises */
 import { EventEmitter } from 'node:events';
 
 import { and, asc, desc, eq, getTableName, gte, isNotNull, like, lt, lte, sql } from 'drizzle-orm';

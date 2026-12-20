@@ -209,7 +209,7 @@ export const OverallTab: React.FC = () => {
         );
       });
 
-    Promise.allSettled([metaPromise, quotaPromise, summaryPromise]).then(() => {
+    void Promise.allSettled([metaPromise, quotaPromise, summaryPromise]).then(() => {
       if (!cancelled) setLoading(false);
     });
 

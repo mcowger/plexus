@@ -302,7 +302,7 @@ export const Playground = () => {
   };
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, []);
 
   useEffect(() => {
@@ -318,7 +318,7 @@ export const Playground = () => {
 
   const handleRefresh = () => {
     setRefreshing(true);
-    loadData();
+    void loadData();
   };
 
   const handleRoutingPending = useCallback((clientRequestId: string) => {

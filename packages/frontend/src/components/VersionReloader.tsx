@@ -125,7 +125,7 @@ export const VersionReloader: React.FC = () => {
   }, [checkDevBundle, handleStale]);
 
   useEffect(() => {
-    const timer = window.setInterval(check, VERSION_POLL_INTERVAL_MS);
+    const timer = window.setInterval(() => void check(), VERSION_POLL_INTERVAL_MS);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void check();
     };

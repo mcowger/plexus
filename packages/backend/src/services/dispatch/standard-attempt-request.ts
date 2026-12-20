@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import type { ResolvedAdapter } from '../../types/provider-adapter';
 import type { UnifiedChatRequest, UnifiedChatResponse } from '../../types/unified';
 import { getApiBaseType } from '../../utils/api-format';
@@ -229,7 +230,7 @@ async function runStandardAttempt(
   // unsupported-param, below) would inherit a reduced or null ttfbMs from
   // the failed attempt instead of the full configured budget.
   const pristineStallConfig = initialStallConfig;
-  let effectiveStallConfig = pristineStallConfig;
+  let effectiveStallConfig: typeof pristineStallConfig;
 
   const incomingApi = currentRequest.incomingApiType || 'unknown';
   let url = host.buildRequestUrl(route, transformer, requestWithTargetModel, targetApiType);
@@ -237,7 +238,7 @@ async function runStandardAttempt(
   // the auto fast-mode beta tracks the CURRENT payload (a strip-and-retry that
   // removes `speed` must drop the beta too).
   let baseHeaders = host.setupHeaders(route, targetApiType, requestWithTargetModel);
-  let headers = baseHeaders;
+  let headers: typeof baseHeaders;
 
   logger.info(
     `Dispatching ${currentRequest.model} to ${route.provider}:${route.model} ${incomingApi} <-> ${transformer.name}`
@@ -262,7 +263,7 @@ async function runStandardAttempt(
   // strip-retry's silly-level log reflects the field that was actually
   // removed, not just the original request.
   let response: Response;
-  let stickyExpiresAt = 0;
+  let stickyExpiresAt: number;
   while (true) {
     // Reset to the pristine, full TTFB budget at the start of every
     // iteration — see the comment on `pristineStallConfig` above.
@@ -387,7 +388,6 @@ async function runStandardAttempt(
 
       // Fetch returned — clear the TTFB timer (we beat the timeout)
       clearTimeout(ttfbTimerId);
-      ttfbTimerId = undefined;
 
       // Adjust the stall config's ttfbMs for the probe — subtract the time
       // already spent waiting for fetch() to return. The probe only needs

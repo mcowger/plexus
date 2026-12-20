@@ -578,7 +578,7 @@ const start = async () => {
 
 // Only start the server if this file is being executed directly by Bun
 if (import.meta.main) {
-  start();
+  void start();
 }
 
 export default {

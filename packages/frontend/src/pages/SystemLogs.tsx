@@ -57,7 +57,7 @@ export const SystemLogs: React.FC = () => {
   }, [isPaused]);
 
   useEffect(() => {
-    connect();
+    void connect();
     return () => {
       disconnect();
     };
@@ -65,13 +65,13 @@ export const SystemLogs: React.FC = () => {
   }, [adminKey]);
 
   useEffect(() => {
-    api.getLoggingLevel().then((state) => {
+    void api.getLoggingLevel().then((state) => {
       setCurrentLevel(state.level);
       setStartupLevel(state.startupLevel);
       setSupportedLevels(state.supportedLevels);
       setSelectedLevel(state.level);
     });
-    api.getModuleFilter().then((state) => {
+    void api.getModuleFilter().then((state) => {
       setModuleFilterState(state.modules);
     });
   }, []);

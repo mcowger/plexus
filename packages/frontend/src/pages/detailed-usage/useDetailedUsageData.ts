@@ -92,12 +92,12 @@ export const useDetailedUsageData = ({
   }, [timeRange, customDateRange, groupBy, viewMode, api]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
     if (timeRange === 'custom') return;
 
     const { minutes } = getRangeConfig(timeRange);
     const refreshInterval = minutes <= 60 ? 30000 : 60000;
-    const interval = setInterval(loadData, refreshInterval);
+    const interval = setInterval(() => void loadData(), refreshInterval);
     return () => clearInterval(interval);
   }, [loadData, timeRange]);
 

@@ -144,12 +144,7 @@ describe('NativeCompactor', () => {
     const protected_ = makeUserMessage('keep');
     const context: Context = { messages: [userMsg, protected_] };
 
-    let result: Context['messages'];
-    await expect(async () => {
-      result = await compactor.compact(context, settings, ctx);
-    }).not.toThrow();
-
-    result = await compactor.compact(context, settings, ctx);
+    const result = await compactor.compact(context, settings, ctx);
     const compactedMsg = result[0] as UserMessage;
     // string content compacted via compactText
     expect(typeof compactedMsg.content).toBe('string');

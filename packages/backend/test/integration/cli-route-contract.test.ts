@@ -111,7 +111,7 @@ describe('plexus-cli ↔ backend management contract', () => {
     process.env.ADMIN_KEY = TEST_ADMIN_KEY;
     DebugManager.getInstance().resetForTesting();
     DebugManager.getInstance().setEnabled(false);
-    CooldownManager.getInstance().clearCooldown();
+    await CooldownManager.getInstance().clearCooldown();
 
     setConfigForTesting({
       providers: {},
@@ -275,7 +275,7 @@ describe('plexus-cli ↔ backend management contract', () => {
     await fastify.close();
     DebugManager.getInstance().resetForTesting();
     DebugManager.getInstance().setEnabled(false);
-    CooldownManager.getInstance().clearCooldown();
+    await CooldownManager.getInstance().clearCooldown();
     process.env.ADMIN_KEY = originalAdminKey;
     setConfigForTesting(structuredClone(originalConfig));
   });
@@ -481,7 +481,7 @@ describe('plexus-cli ↔ backend management contract', () => {
     expect((await execCli(['logs', 'recent', '--limit', '5', '--json'])).code).toBe(0);
 
     // Cooldowns with slash-containing provider ID
-    CooldownManager.getInstance().markProviderFailure('org/wokey', 'gpt-5', 60_000);
+    await CooldownManager.getInstance().markProviderFailure('org/wokey', 'gpt-5', 60_000);
     expect(JSON.parse((await execCli(['cooldowns', 'list', '--json'])).stdout)).toHaveLength(1);
     expect(
       (await execCli(['cooldowns', 'clear', 'org/wokey', '--model', 'gpt-5', '-y'])).code

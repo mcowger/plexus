@@ -131,8 +131,8 @@ export const McpPage: React.FC = () => {
   }, [logsFilters]);
 
   useEffect(() => {
-    loadData();
-    loadOAuthClients();
+    void loadData();
+    void loadOAuthClients();
     const url = new URL(window.location.href);
     const result = url.searchParams.get('upstream_oauth');
     if (result) {
@@ -144,7 +144,7 @@ export const McpPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    loadLogs();
+    void loadLogs();
   }, [logsOffset]);
 
   useEffect(() => {
@@ -337,7 +337,7 @@ export const McpPage: React.FC = () => {
   const handleLogSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setLogsOffset(0);
-    loadLogs();
+    void loadLogs();
   };
 
   const handleDeleteAllLogs = () => {

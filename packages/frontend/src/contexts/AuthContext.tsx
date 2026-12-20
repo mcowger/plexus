@@ -38,7 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!storedKey) return;
 
     const seq = ++verifySeqRef.current;
-    verifyAdminKey(storedKey).then((p) => {
+    void verifyAdminKey(storedKey).then((p) => {
       // A newer verify (from login/rotate) has superseded us — drop this
       // result even if it was successful; whoever bumped the sequence is
       // responsible for setting the current principal.

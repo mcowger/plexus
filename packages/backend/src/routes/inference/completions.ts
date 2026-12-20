@@ -45,7 +45,7 @@ export async function registerCompletionsRoute(
     };
 
     // Emit 'started' event immediately
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     let earlyDisconnect: ReturnType<typeof wireEarlyDisconnectDetection> | undefined;
     try {
@@ -54,7 +54,7 @@ export async function registerCompletionsRoute(
       usageRecord.apiKey = (request as any).keyName;
       usageRecord.attribution = (request as any).attribution || null;
 
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: body.model,
         apiKey: (request as any).keyName,
@@ -111,7 +111,7 @@ export async function registerCompletionsRoute(
         stallDetectionResult?.addStallConfig
       );
 
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         provider: unifiedResponse.plexus?.provider,
         selectedModelName: unifiedResponse.plexus?.model,
@@ -153,7 +153,7 @@ export async function registerCompletionsRoute(
         usageRecord.retryHistory =
           e.routingContext?.retryHistory || usageRecord.retryHistory || null;
         applyRequestedServiceTierFromError(usageRecord, e);
-        usageStorage.saveRequest(usageRecord as UsageRecord);
+        void usageStorage.saveRequest(usageRecord as UsageRecord);
         logger.info(
           `Request ${requestId}: ${e.message}, usage recorded as ${e?.routingContext?.code === 'upstream_timeout' ? 'timeout' : 'cancelled'}`
         );
@@ -169,15 +169,15 @@ export async function registerCompletionsRoute(
       usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
       usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
       applyRequestedServiceTierFromError(usageRecord, e);
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const errorDetails = {
         apiType: 'completions',
         ...(e.routingContext || {}),
       };
 
-      usageStorage.saveError(requestId, e, errorDetails);
-      DebugManager.getInstance().flush(requestId);
+      void usageStorage.saveError(requestId, e, errorDetails);
+      void DebugManager.getInstance().flush(requestId);
 
       logger.error('Error processing Completions request', e);
       const statusCode = e.routingContext?.statusCode || 500;

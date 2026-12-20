@@ -29,7 +29,7 @@ export async function registerSystemLogRoutes(fastify: FastifyInstance) {
     });
 
     let cleanedUp = false;
-    const listener = async (log: any) => {
+    const listener = (log: any) => {
       if (reply.raw.destroyed) return;
       reply.raw.write(
         encode({

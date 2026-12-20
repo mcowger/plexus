@@ -94,8 +94,8 @@ export const Errors: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchErrors();
-    const interval = setInterval(fetchErrors, 10000);
+    void fetchErrors();
+    const interval = setInterval(() => void fetchErrors(), 10000);
     return () => clearInterval(interval);
   }, []);
 

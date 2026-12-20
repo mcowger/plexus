@@ -184,7 +184,7 @@ export function McpServerTable({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onCopyMcpPath('/mcp/plexus');
+                          void onCopyMcpPath('/mcp/plexus');
                         }}
                         className="text-text-muted hover:bg-bg-hover hover:text-text rounded p-1"
                         title="Copy path"
@@ -284,7 +284,7 @@ export function McpServerTable({
                             variant="ghost"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onDelete(name);
+                              void onDelete(name);
                             }}
                             style={{ color: 'var(--color-danger)' }}
                           >

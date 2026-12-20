@@ -91,8 +91,8 @@ type PostgresSslOption = false | 'allow' | 'prefer' | 'require' | 'verify-full';
  * explicit option even when its value is `undefined`.
  */
 export function resolvePostgresSsl(connectionString: string): PostgresSslOption | undefined {
-  let sslmode: string | null = null;
-  let sslrootcert: string | null = null;
+  let sslmode: string | null;
+  let sslrootcert: string | null;
   try {
     const url = new URL(connectionString);
     sslmode = url.searchParams.get('sslmode');

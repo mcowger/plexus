@@ -42,7 +42,7 @@ export async function registerTranscriptionsRoute(
     };
 
     // Emit 'started' event immediately - this allows frontend to show in-flight requests
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     try {
       // Extract form fields from request.body
@@ -132,7 +132,7 @@ export async function registerTranscriptionsRoute(
       usageRecord.attribution = (request as any).attribution || null;
 
       // Emit 'updated' event with parsed request details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: model,
         apiKey: (request as any).keyName,
@@ -158,7 +158,7 @@ export async function registerTranscriptionsRoute(
       const unifiedResponse = await dispatcher.dispatchTranscription(unifiedRequest);
 
       // Emit 'updated' event with routing decision details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         provider: unifiedResponse.plexus?.provider,
         selectedModelName: unifiedResponse.plexus?.model,
@@ -183,12 +183,12 @@ export async function registerTranscriptionsRoute(
       usageRecord.attemptCount = unifiedResponse.plexus?.attemptCount || 1;
       usageRecord.retryHistory = unifiedResponse.plexus?.retryHistory || null;
 
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const formattedResponse = await transformer.formatResponse(unifiedResponse, response_format);
 
       DebugManager.getInstance().addTransformedResponse(requestId, formattedResponse);
-      DebugManager.getInstance().flush(requestId);
+      void DebugManager.getInstance().flush(requestId);
 
       // Set appropriate content type
       if (response_format === 'text') {
@@ -203,15 +203,15 @@ export async function registerTranscriptionsRoute(
       usageRecord.durationMs = Date.now() - startTime;
       usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
       usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const errorDetails = {
         apiType: 'transcriptions',
         ...(e.routingContext || {}),
       };
 
-      usageStorage.saveError(requestId, e, errorDetails);
-      DebugManager.getInstance().flush(requestId);
+      void usageStorage.saveError(requestId, e, errorDetails);
+      void DebugManager.getInstance().flush(requestId);
       logger.error('Error processing transcription request', e);
 
       return reply.code(e.routingContext?.statusCode || 500).send({

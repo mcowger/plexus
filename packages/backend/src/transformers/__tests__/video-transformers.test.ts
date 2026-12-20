@@ -430,8 +430,8 @@ describe('loadVideoInput remote fetch pinning', () => {
     });
   });
 
-  afterAll(() => {
-    server.stop(true);
+  afterAll(async () => {
+    await server.stop(true);
   });
 
   beforeEach(() => {

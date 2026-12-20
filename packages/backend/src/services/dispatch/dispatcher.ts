@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import { createParser } from 'eventsource-parser';
 
 import { getConfig } from '../../config';

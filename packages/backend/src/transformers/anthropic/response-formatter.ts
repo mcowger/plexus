@@ -54,7 +54,7 @@ export async function formatAnthropicResponse(response: UnifiedChatResponse): Pr
 
   if (response.tool_calls) {
     for (const toolCall of response.tool_calls) {
-      let input = {};
+      let input: unknown;
       try {
         const argumentsStr = toolCall.function.arguments || '{}';
         input = typeof argumentsStr === 'object' ? argumentsStr : JSON.parse(argumentsStr);

@@ -137,15 +137,15 @@ export const Debug: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchLogs();
-    const interval = setInterval(fetchLogs, 10000); // Auto-refresh list
+    void fetchLogs();
+    const interval = setInterval(() => void fetchLogs(), 10000); // Auto-refresh list
     return () => clearInterval(interval);
   }, []);
 
   useEffect(() => {
     if (selectedId) {
       setLoadingDetail(true);
-      api.getDebugLogDetail(selectedId).then((data) => {
+      void api.getDebugLogDetail(selectedId).then((data) => {
         setDetail(data);
         setLoadingDetail(false);
       });
@@ -189,7 +189,7 @@ export const Debug: React.FC = () => {
         }
       }
     };
-    fetchProvidersAndStatus();
+    void fetchProvidersAndStatus();
   }, [isAdmin]);
 
   const handleToggleCaptureTraceOnError = async (checked: boolean) => {

@@ -226,7 +226,7 @@ export async function registerVideosRoute(
       apiKey,
       attribution,
     };
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     try {
       let input: VideoIngressInput;
@@ -249,7 +249,7 @@ export async function registerVideosRoute(
       );
       usageRecord.incomingModelAlias = unified.model;
       usageRecord.incomingApiType = unified.incomingApiType;
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: unified.model,
         incomingApiType: unified.incomingApiType,
@@ -337,7 +337,7 @@ export async function registerVideosRoute(
         } else {
           await usageStorage.saveRequest(job.usageSnapshot as UsageRecord);
         }
-        usageStorage.emitUpdatedAsync({
+        void usageStorage.emitUpdatedAsync({
           requestId,
           provider: result.provider,
           selectedModelName: result.targetModel,
@@ -347,7 +347,7 @@ export async function registerVideosRoute(
       } catch (postError) {
         logger.error(`Video job ${jobId} is stored; post-insert step failed`, postError);
       }
-      DebugManager.getInstance().flush(requestId);
+      void DebugManager.getInstance().flush(requestId);
       return reply.code(202).send(formatVideoJob(stored ?? job, getRequestBaseUrl(request)));
     } catch (e: unknown) {
       if (signal.aborted) {
@@ -359,12 +359,12 @@ export async function registerVideosRoute(
       if (routing?.code === 'quota_exceeded') {
         saveQuotaExceededUsage(e, 'videos', usageRecord, usageStorage, requestId, startTime);
       } else {
-        usageStorage.saveRequest(usageRecord as UsageRecord);
-        usageStorage.saveError(requestId, e as Error, {
+        void usageStorage.saveRequest(usageRecord as UsageRecord);
+        void usageStorage.saveError(requestId, e as Error, {
           apiType: 'videos',
           ...routing,
         });
-        DebugManager.getInstance().flush(requestId);
+        void DebugManager.getInstance().flush(requestId);
       }
       logger.error('Error processing video create request', e);
       return sendError(reply, e);

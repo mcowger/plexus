@@ -45,7 +45,7 @@ export const Login: React.FC = () => {
         // router, so leave the SPA explicitly after completing login.
         window.location.assign(returnTo);
       } else {
-        navigate(from, { replace: true });
+        void navigate(from, { replace: true });
       }
     }
   }, [isAuthenticated, navigate, from, returnTo]);
@@ -57,14 +57,14 @@ export const Login: React.FC = () => {
     if (!token) return;
 
     // Strip token from URL immediately so it doesn't linger in the address bar.
-    navigate(returnTo ? `/login?returnTo=${encodeURIComponent(returnTo)}` : '/login', {
+    void navigate(returnTo ? `/login?returnTo=${encodeURIComponent(returnTo)}` : '/login', {
       replace: true,
     });
     // Pre-fill the input so the user sees what's happening.
     setKey(token);
 
     // Attempt login — AuthContext.login sets localStorage on success.
-    login(token).then((valid) => {
+    void login(token).then((valid) => {
       if (!valid) {
         setError('Invalid key. Verify the prefix and try again.');
       }

@@ -255,7 +255,7 @@ export const Logs = () => {
   };
 
   useEffect(() => {
-    loadLogs();
+    void loadLogs();
   }, [offset, limit, sortBy, sortDir]); // Refresh when page or sort changes
 
   useEffect(() => {
@@ -531,7 +531,7 @@ export const Logs = () => {
     e.preventDefault();
     setIsMobileFiltersOpen(false);
     if (offset === 0) {
-      loadLogs();
+      void loadLogs();
       return;
     }
     updateOffset(0);

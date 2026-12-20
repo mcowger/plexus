@@ -26,10 +26,10 @@ async function createRoot(): Promise<string> {
 describe('local MCP data directories', () => {
   test('creates a stable directory and preserves data across repeated provisioning', async () => {
     const root = await createRoot();
-    const firstPath = await ensureMcpServerDataDir('weather', root);
+    const firstPath = ensureMcpServerDataDir('weather', root);
     await writeFile(path.join(firstPath, 'state.json'), '{"saved":true}');
 
-    const afterRestartPath = await ensureMcpServerDataDir('weather', root);
+    const afterRestartPath = ensureMcpServerDataDir('weather', root);
 
     expect(afterRestartPath).toBe(firstPath);
     expect(await Bun.file(path.join(afterRestartPath, 'state.json')).text()).toBe('{"saved":true}');
@@ -37,8 +37,8 @@ describe('local MCP data directories', () => {
 
   test('uses distinct non-user-controlled paths for different servers', async () => {
     const root = await createRoot();
-    const firstPath = await ensureMcpServerDataDir('server-one', root);
-    const secondPath = await ensureMcpServerDataDir('server-two', root);
+    const firstPath = ensureMcpServerDataDir('server-one', root);
+    const secondPath = ensureMcpServerDataDir('server-two', root);
 
     expect(secondPath).not.toBe(firstPath);
     expect(path.dirname(firstPath)).toBe(path.dirname(secondPath));
@@ -64,10 +64,10 @@ describe('local MCP data directories', () => {
   test('does not change permissions on an existing root and secures the server directory', async () => {
     const root = await createRoot();
     await chmod(root, 0o750);
-    const directory = await ensureMcpServerDataDir('private', root);
+    const directory = ensureMcpServerDataDir('private', root);
     await chmod(directory, 0o777);
 
-    await ensureMcpServerDataDir('private', root);
+    ensureMcpServerDataDir('private', root);
 
     expect((await stat(root)).mode & 0o777).toBe(0o750);
     expect((await stat(directory)).mode & 0o777).toBe(0o700);
@@ -96,7 +96,7 @@ describe('local MCP data directories', () => {
 
   test('removes a server data directory when the server is deleted', async () => {
     const root = await createRoot();
-    const directory = await ensureMcpServerDataDir('removed', root);
+    const directory = ensureMcpServerDataDir('removed', root);
     await writeFile(path.join(directory, 'state.json'), '{}');
 
     removeMcpServerDataDir('removed', root);

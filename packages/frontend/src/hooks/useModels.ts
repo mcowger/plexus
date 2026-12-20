@@ -219,8 +219,8 @@ export const useModels = () => {
   }, []);
 
   useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 10000);
+    void loadData();
+    const interval = setInterval(() => void loadData(), 10000);
     return () => clearInterval(interval);
   }, [loadData]);
 
@@ -305,8 +305,8 @@ export const useModels = () => {
       await api.saveAlias(updatedAlias, alias.id);
     } catch (e) {
       console.error('Toggle error', e);
-      toast.error('Failed to update target status: ' + e);
-      loadData();
+      toast.error(`Failed to update target status: ${e instanceof Error ? e.message : String(e)}`);
+      void loadData();
     }
   };
 

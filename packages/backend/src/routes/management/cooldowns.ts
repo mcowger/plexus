@@ -17,7 +17,7 @@ export async function registerCooldownRoutes(fastify: FastifyInstance) {
   // limits, outages, quota exhaustion), so forcing a retry has system-wide
   // blast radius and is not a safe self-service action for a key holder.
   fastify.delete('/v0/management/cooldowns', { preHandler: requireAdmin }, (_request, reply) => {
-    CooldownManager.getInstance().clearCooldown();
+    void CooldownManager.getInstance().clearCooldown();
     logger.info('[AUDIT] admin cleared all cooldowns');
     return reply.send({ success: true });
   });
@@ -37,7 +37,7 @@ export async function registerCooldownRoutes(fastify: FastifyInstance) {
       `[AUDIT] admin cleared cooldown for provider='${provider}' model='${model ?? '*'}'`
     );
 
-    CooldownManager.getInstance().clearCooldown(provider, model);
+    void CooldownManager.getInstance().clearCooldown(provider, model);
     return reply.send({ success: true });
   });
 }

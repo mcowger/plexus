@@ -32,7 +32,7 @@ export const CompactBalancesCard: React.FC<CompactBalancesCardProps> = ({
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          navigate('/quotas');
+          void navigate('/quotas');
         }
       }}
     >

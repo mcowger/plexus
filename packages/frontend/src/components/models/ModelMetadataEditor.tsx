@@ -201,7 +201,7 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
         preferred_api: _preferredApi,
         ...automatic
       } = current;
-      return automatic as Alias;
+      return automatic;
     });
     setShowAdvancedMetadata(false);
   };
@@ -590,7 +590,7 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
                         const provider = e.target.value;
                         if (!provider) {
                           const { pi_model: _removed, ...rest } = editingAlias;
-                          setEditingAlias(rest as Alias);
+                          setEditingAlias(rest);
                         } else {
                           setEditingAlias({
                             ...editingAlias,
@@ -656,7 +656,7 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
                         size="sm"
                         onClick={() => {
                           const { pi_model: _removed, ...rest } = editingAlias;
-                          setEditingAlias(rest as Alias);
+                          setEditingAlias(rest);
                         }}
                         style={{
                           color: 'var(--color-danger)',
@@ -777,7 +777,7 @@ export function ModelMetadataEditor({ editingAlias, setEditingAlias, isModalOpen
                                 cur.source !== 'custom' &&
                                 cur.source_path
                               ) {
-                                populateOverridesFromCatalog(cur.source, cur.source_path);
+                                void populateOverridesFromCatalog(cur.source, cur.source_path);
                               }
                             }
                           }}

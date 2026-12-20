@@ -41,8 +41,8 @@ describe('plexus-cli end-to-end', () => {
     cliPath = result.outputs[0]!.path;
   });
 
-  afterEach(() => {
-    server?.stop(true);
+  afterEach(async () => {
+    await server?.stop(true);
     server = undefined;
   });
 

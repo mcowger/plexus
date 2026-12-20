@@ -56,7 +56,7 @@ export async function registerDecisionsRoute(
     };
 
     // Emit 'started' event immediately - this allows frontend to show in-flight requests
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     try {
       const body = (request.body ?? {}) as any;
@@ -74,7 +74,7 @@ export async function registerDecisionsRoute(
       usageRecord.attribution = (request as any).attribution || null;
 
       // Emit 'updated' event with parsed request details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: parsed.data.model,
         apiKey: (request as any).keyName,
@@ -118,7 +118,7 @@ export async function registerDecisionsRoute(
       );
 
       // Emit 'updated' event with routing decision details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         provider: unifiedResponse.plexus?.provider,
         selectedModelName: unifiedResponse.plexus?.model,
@@ -148,7 +148,7 @@ export async function registerDecisionsRoute(
       usageRecord.retryHistory =
         ((unifiedResponse.plexus as any)?.retryHistory as string | undefined) || null;
 
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       // Quota headers (x-plexus-quota*) — computed from the context
       // checkQuotaMiddleware stashed on the raw request and the FINAL
@@ -184,7 +184,7 @@ export async function registerDecisionsRoute(
         model: unifiedResponse.model,
         answerCount: Object.keys(unifiedResponse.answers ?? {}).length,
       });
-      DebugManager.getInstance().flush(requestId);
+      void DebugManager.getInstance().flush(requestId);
 
       // The client shape mirrors the upstream response (model/answers/usage
       // plus optional id/provider extras). Internal plexus metadata never
@@ -214,15 +214,15 @@ export async function registerDecisionsRoute(
       usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
       usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
       applyRequestedServiceTierFromError(usageRecord, e);
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       const errorDetails = {
         apiType: 'decisions',
         ...(e.routingContext || {}),
       };
 
-      usageStorage.saveError(requestId, e, errorDetails);
-      DebugManager.getInstance().flush(requestId);
+      void usageStorage.saveError(requestId, e, errorDetails);
+      void DebugManager.getInstance().flush(requestId);
       logger.error('Error processing decisions request', e);
 
       const statusCode = e.routingContext?.statusCode || 500;

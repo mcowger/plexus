@@ -50,6 +50,10 @@ pre-commit:
     typecheck:
       run: bun run typecheck
 
+    # --- Bun lint ------------------------------------------------------------
+    lint:
+      run: bun run lint
+
     # --- Frontend build (catches broken imports/exports) ---------------------
     frontend-build:
       glob: 'packages/frontend/src/**'

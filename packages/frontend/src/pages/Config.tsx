@@ -665,17 +665,17 @@ export const Config = () => {
   };
 
   useEffect(() => {
-    loadConfig();
-    loadFailoverPolicy();
-    loadCaptureTraceOnError();
-    loadCooldownPolicy();
-    loadTrustedProxies();
-    loadTimeoutConfig();
-    loadStallConfig();
-    loadCompactionConfig();
-    loadMcpOAuthConfig();
-    loadExplorationRates();
-    loadBackgroundExploration();
+    void loadConfig();
+    void loadFailoverPolicy();
+    void loadCaptureTraceOnError();
+    void loadCooldownPolicy();
+    void loadTrustedProxies();
+    void loadTimeoutConfig();
+    void loadStallConfig();
+    void loadCompactionConfig();
+    void loadMcpOAuthConfig();
+    void loadExplorationRates();
+    void loadBackgroundExploration();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

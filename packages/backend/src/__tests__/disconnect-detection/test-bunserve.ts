@@ -29,7 +29,7 @@ const server = Bun.serve({
           if (count >= 20) {
             clearInterval(interval);
             controller.close();
-            server.stop();
+            void server.stop();
           }
         }, 250);
       },

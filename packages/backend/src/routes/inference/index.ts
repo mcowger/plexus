@@ -44,7 +44,7 @@ export async function registerInferenceRoutes(
       { parseAs: 'string' },
       (request, body, done) => {
         const start = performance.now();
-        parse(request, body, (error, parsed) => {
+        void parse(request, body, (error, parsed) => {
           recordStage(
             'json_parse',
             performance.now() - start,

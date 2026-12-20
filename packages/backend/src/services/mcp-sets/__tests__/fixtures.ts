@@ -105,7 +105,7 @@ export function startFakeUpstream(initialTools: string[]): FakeUpstream {
       await notifyToolListChanged();
     },
     stop: () => {
-      httpServer.stop(true);
+      void httpServer.stop(true);
     },
   };
 }

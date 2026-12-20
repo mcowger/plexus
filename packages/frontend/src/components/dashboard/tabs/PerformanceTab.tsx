@@ -158,7 +158,7 @@ export const PerformanceTab = () => {
   };
 
   useEffect(() => {
-    loadPerformance();
+    void loadPerformance();
   }, []);
 
   const models = useMemo(() => {
@@ -169,7 +169,7 @@ export const PerformanceTab = () => {
 
   useEffect(() => {
     if (!selectedModel && models.length > 0) {
-      setSelectedModel(models[0]!);
+      setSelectedModel(models[0]);
     }
   }, [models, selectedModel]);
 

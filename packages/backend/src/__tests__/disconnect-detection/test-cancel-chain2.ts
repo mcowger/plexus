@@ -108,7 +108,7 @@ async function testC() {
     console.log(`  fetch threw: ${e.name} ${e.message}`);
   }
 
-  server.stop(true);
+  await server.stop(true);
 }
 
 await testA();

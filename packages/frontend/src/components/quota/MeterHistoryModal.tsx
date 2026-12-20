@@ -112,7 +112,7 @@ export const MeterHistoryModal: React.FC<MeterHistoryModalProps> = ({
       }
     };
 
-    fetch();
+    void fetch();
     return () => {
       cancelled = true;
     };

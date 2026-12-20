@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import { McpServerConfig } from '../../types/mcp';
 import { logger } from '../../utils/logger';
 import { ensureMcpServerDataDir, removeMcpServerDataDir } from './mcp-data-dir';

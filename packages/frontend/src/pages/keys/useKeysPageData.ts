@@ -15,7 +15,7 @@ export function useKeysPageData(): KeysPageData {
   const [defaultQuotaNames, setDefaultQuotaNames] = useState<string[]>([]);
 
   useEffect(() => {
-    loadData();
+    void loadData();
   }, []);
 
   // Returns the refreshed per-key status map so callers (e.g. the reset /

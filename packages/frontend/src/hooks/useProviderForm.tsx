@@ -282,7 +282,7 @@ export function useProviderForm() {
 
   // Effects
   useEffect(() => {
-    fetchQuotaCheckers().then((res) => {
+    void fetchQuotaCheckers().then((res) => {
       setQuotaCheckerTypes(res.knownTypes.map((t) => t.type));
       setCustomCheckerIds(res.knownTypes.filter((t) => t.custom).map((t) => t.type));
     });
@@ -321,8 +321,8 @@ export function useProviderForm() {
   };
 
   useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 10000);
+    void loadData();
+    const interval = setInterval(() => void loadData(), 10000);
     return () => clearInterval(interval);
   }, []);
 
@@ -334,7 +334,6 @@ export function useProviderForm() {
       setOauthCredentialStatus(null);
       setOauthCredentialChecking(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isModalOpen]);
 
   // OAuth credential check
@@ -381,7 +380,14 @@ export function useProviderForm() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [isModalOpen, isOAuthMode, editingProvider.oauthProvider, editingProvider.id, oauthStatus]);
+  }, [
+    isModalOpen,
+    isOAuthMode,
+    editingProvider.oauthProvider,
+    editingProvider.id,
+    oauthStatus,
+    OAUTH_PROVIDERS,
+  ]);
 
   useEffect(() => {
     if (!isOAuthMode) return;
@@ -407,24 +413,26 @@ export function useProviderForm() {
       : undefined;
     if (urls.length === 0 && !oauthProvider) return;
     let cancelled = false;
-    const timer = setTimeout(async () => {
-      let suggestion: string | null = null;
-      try {
-        suggestion = await api.resolvePiAiProvider({ urls, oauthProvider });
-      } catch {
-        return; // non-fatal — the user can still pick manually
-      }
-      if (cancelled || !suggestion) return;
-      const previous = lastAutoSuggestion.current;
-      lastAutoSuggestion.current = suggestion;
-      setEditingProvider((prev) => {
-        if (prev.pi_ai_quirks) return prev;
-        const current = prev.pi_ai_provider;
-        const untouched = !current || current === PI_AI_AUTO_VALUE || current === previous;
-        if (!untouched) return prev;
-        if (current === suggestion && prev.auto_compat === true) return prev;
-        return { ...prev, pi_ai_provider: suggestion, auto_compat: true };
-      });
+    const timer = setTimeout(() => {
+      void (async () => {
+        let suggestion: string | null = null;
+        try {
+          suggestion = await api.resolvePiAiProvider({ urls, oauthProvider });
+        } catch {
+          return; // non-fatal — the user can still pick manually
+        }
+        if (cancelled || !suggestion) return;
+        const previous = lastAutoSuggestion.current;
+        lastAutoSuggestion.current = suggestion;
+        setEditingProvider((prev) => {
+          if (prev.pi_ai_quirks) return prev;
+          const current = prev.pi_ai_provider;
+          const untouched = !current || current === PI_AI_AUTO_VALUE || current === previous;
+          if (!untouched) return prev;
+          if (current === suggestion && prev.auto_compat === true) return prev;
+          return { ...prev, pi_ai_provider: suggestion, auto_compat: true };
+        });
+      })();
     }, 400);
     return () => {
       cancelled = true;
@@ -458,7 +466,7 @@ export function useProviderForm() {
           setOauthBusy(false);
           return;
         }
-        setTimeout(poll, 1000);
+        setTimeout(() => void poll(), 1000);
       } catch (error) {
         if (!cancelled) {
           setOauthError(error instanceof Error ? error.message : 'Failed to load OAuth session');
@@ -466,7 +474,7 @@ export function useProviderForm() {
         }
       }
     };
-    poll();
+    void poll();
     return () => {
       cancelled = true;
     };
@@ -533,7 +541,7 @@ export function useProviderForm() {
       await loadData();
       setDeleteModalProvider(null);
     } catch (e) {
-      toast.error('Failed to delete provider: ' + e);
+      toast.error(`Failed to delete provider: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setDeleteModalLoading(false);
     }
@@ -549,7 +557,7 @@ export function useProviderForm() {
     // the save here instead of persisting a broken provider.
     const unresolvedTemplateVars =
       typeof editingProvider.apiBaseUrl === 'object' && editingProvider.apiBaseUrl !== null
-        ? findUnresolvedPresetVars(editingProvider.apiBaseUrl as Record<string, string>)
+        ? findUnresolvedPresetVars(editingProvider.apiBaseUrl)
         : [];
     if (unresolvedTemplateVars.length > 0) {
       toast.error(`Fill in template values (${unresolvedTemplateVars.join(', ')}) before saving`);
@@ -587,7 +595,7 @@ export function useProviderForm() {
       setIsModalOpen(false);
     } catch (e) {
       console.error('Save error', e);
-      toast.error('Failed to save provider: ' + e);
+      toast.error(`Failed to save provider: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setIsSaving(false);
     }
@@ -599,8 +607,10 @@ export function useProviderForm() {
       await api.updateProviderEnabled(provider.id, newState);
     } catch (e) {
       console.error('Toggle error', e);
-      toast.error('Failed to update provider status: ' + e);
-      loadData();
+      toast.error(
+        `Failed to update provider status: ${e instanceof Error ? e.message : String(e)}`
+      );
+      void loadData();
     }
   };
 
@@ -819,7 +829,7 @@ export function useProviderForm() {
       editingProvider.apiBaseUrl !== null &&
       !Array.isArray(editingProvider.apiBaseUrl)
     ) {
-      return { ...(editingProvider.apiBaseUrl as Record<string, string>) };
+      return { ...editingProvider.apiBaseUrl };
     }
     if (typeof editingProvider.apiBaseUrl === 'string' && editingProvider.apiBaseUrl.trim()) {
       const inferredTypes = inferProviderTypes(editingProvider.apiBaseUrl);
@@ -1126,7 +1136,7 @@ export function useProviderForm() {
     if (quotasLoading) return <span className="text-text-secondary text-xs">—</span>;
     const handleQuotaClick = (e: React.MouseEvent) => {
       e.stopPropagation();
-      navigate('/quotas');
+      void navigate('/quotas');
     };
     const quota = quotas.find((q) => q.checkerId === provider.id);
     if (!quota) return null;

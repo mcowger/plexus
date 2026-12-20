@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-floating-promises */
 import { getConfig } from '../../config';
 import type {
   UnifiedChatRequest,

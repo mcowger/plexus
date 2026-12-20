@@ -235,7 +235,7 @@ export const UsageTab: React.FC<UsageTabProps> = ({
       .then((result) => {
         if (!cancelled) setConcurrencyByModel(result);
       });
-    Promise.allSettled([summaryPromise, providerPromise, modelPromise]).then(() => {
+    void Promise.allSettled([summaryPromise, providerPromise, modelPromise]).then(() => {
       if (!cancelled) setLoading(false);
     });
 
@@ -440,7 +440,7 @@ export const UsageTab: React.FC<UsageTabProps> = ({
       return null;
     };
 
-    const sortedData = [...data].sort((a, b) => (b[dataKey] as number) - (a[dataKey] as number));
+    const sortedData = [...data].sort((a, b) => b[dataKey] - a[dataKey]);
 
     const toggleBtnStyle = (active: boolean): React.CSSProperties => ({
       padding: '4px 6px',
@@ -492,8 +492,8 @@ export const UsageTab: React.FC<UsageTabProps> = ({
                   formatter={(value: string) => {
                     const item = sortedData.find((d) => d.name === value);
                     if (!item) return value;
-                    const itemValue = item[dataKey] as number;
-                    const total = sortedData.reduce((sum, d) => sum + (d[dataKey] as number), 0);
+                    const itemValue = item[dataKey];
+                    const total = sortedData.reduce((sum, d) => sum + d[dataKey], 0);
                     const percent = total > 0 ? ((itemValue / total) * 100).toFixed(0) : 0;
                     return `${value} (${percent}%)`;
                   }}

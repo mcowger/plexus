@@ -82,7 +82,7 @@ export async function registerOAuthRoutes(
     }
 
     const authManager = OAuthAuthManager.getInstance();
-    let deleted = false;
+    let deleted: boolean;
     try {
       deleted = await authManager.deleteCredentials(
         parsed.data.providerId as OAuthProvider,

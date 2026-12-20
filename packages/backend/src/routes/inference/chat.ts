@@ -53,7 +53,7 @@ export async function registerChatRoute(
     };
 
     // Emit 'started' event immediately - this allows frontend to show in-flight requests
-    usageStorage.emitStartedAsync(usageRecord);
+    void usageStorage.emitStartedAsync(usageRecord);
 
     let earlyDisconnect: ReturnType<typeof wireEarlyDisconnectDetection> | undefined;
     try {
@@ -65,7 +65,7 @@ export async function registerChatRoute(
       usageRecord.attribution = (request as any).attribution || null;
 
       // Emit 'updated' event with parsed request details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         incomingModelAlias: body.model,
         apiKey: (request as any).keyName,
@@ -123,7 +123,7 @@ export async function registerChatRoute(
       );
 
       // Emit 'updated' event with routing decision details
-      usageStorage.emitUpdatedAsync({
+      void usageStorage.emitUpdatedAsync({
         requestId,
         provider: unifiedResponse.plexus?.provider,
         selectedModelName: unifiedResponse.plexus?.model,
@@ -167,7 +167,7 @@ export async function registerChatRoute(
         usageRecord.retryHistory =
           e.routingContext?.retryHistory || usageRecord.retryHistory || null;
         applyRequestedServiceTierFromError(usageRecord, e);
-        usageStorage.saveRequest(usageRecord as UsageRecord);
+        void usageStorage.saveRequest(usageRecord as UsageRecord);
         logger.info(
           `Request ${requestId}: ${e.message}, usage recorded as ${e?.routingContext?.code === 'upstream_timeout' ? 'timeout' : 'cancelled'}`
         );
@@ -183,7 +183,7 @@ export async function registerChatRoute(
       usageRecord.attemptCount = e.routingContext?.attemptCount || usageRecord.attemptCount || 1;
       usageRecord.retryHistory = e.routingContext?.retryHistory || usageRecord.retryHistory || null;
       applyRequestedServiceTierFromError(usageRecord, e);
-      usageStorage.saveRequest(usageRecord as UsageRecord);
+      void usageStorage.saveRequest(usageRecord as UsageRecord);
 
       // Extract routing context if available from enriched error
       const errorDetails = {
@@ -191,9 +191,9 @@ export async function registerChatRoute(
         ...(e.routingContext || {}),
       };
 
-      usageStorage.saveError(requestId, e, errorDetails);
+      void usageStorage.saveError(requestId, e, errorDetails);
 
-      DebugManager.getInstance().flush(requestId);
+      void DebugManager.getInstance().flush(requestId);
 
       logger.error('Error processing OpenAI request', e);
       const statusCode = e.routingContext?.statusCode || 500;

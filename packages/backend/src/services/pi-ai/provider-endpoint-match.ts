@@ -28,7 +28,7 @@ export function listPiAiEndpointProviders(): PiAiEndpointProvider[] {
   return getBuiltinProviders()
     .sort()
     .map((id) => {
-      let baseUrl = '';
+      let baseUrl: string;
       try {
         baseUrl = models.getProvider(id)?.baseUrl ?? '';
       } catch {

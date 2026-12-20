@@ -447,7 +447,11 @@ describe('handleResponse', () => {
       updatePerformanceMetrics: mock(async () => {}),
     } as unknown as UsageStorageService;
     const send = mock((stream: Readable) => stream);
-    const reply = { ...mockReply, send } as unknown as FastifyReply;
+    const reply = {
+      header: mockReply.header,
+      code: mockReply.code,
+      send,
+    } as unknown as FastifyReply;
 
     await handleResponse(
       mockRequest,

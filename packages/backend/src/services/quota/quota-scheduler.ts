@@ -3,6 +3,7 @@ import {
   makeModelScopeCooldownKey,
   resolveMeterModelScope,
 } from '@plexus/shared';
+/* eslint-disable @typescript-eslint/no-misused-promises */
 import { and, desc, eq, gte, lt, sql } from 'drizzle-orm';
 
 import type { QuotaConfig } from '../../config';

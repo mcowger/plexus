@@ -32,12 +32,13 @@ export function asOptionalString(value: unknown): string | undefined {
 }
 
 export function toMcpToolError(response: { statusCode: number; body: string }): McpToolError {
-  let parsed: any = null;
-  try {
-    parsed = response.body ? JSON.parse(response.body) : null;
-  } catch {
-    parsed = null;
-  }
+  const parsed = (() => {
+    try {
+      return response.body ? JSON.parse(response.body) : null;
+    } catch {
+      return null;
+    }
+  })();
 
   const message =
     parsed?.error?.message ??

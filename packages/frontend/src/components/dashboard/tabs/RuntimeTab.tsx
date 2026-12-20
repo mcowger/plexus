@@ -38,7 +38,7 @@ export function RuntimeTab() {
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(load, 10000);
+        if (!controller.signal.aborted) timer = setTimeout(() => void load(), 10000);
       }
     }
     void load();

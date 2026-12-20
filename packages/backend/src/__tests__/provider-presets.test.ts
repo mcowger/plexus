@@ -469,8 +469,8 @@ describe('loadProviderPresets remote source', () => {
     });
   let server: ReturnType<typeof Bun.serve> | undefined;
 
-  afterEach(() => {
-    server?.stop(true);
+  afterEach(async () => {
+    await server?.stop(true);
     server = undefined;
     handler = () =>
       new Response(JSON.stringify({ presets: [remoteEntry] }), {

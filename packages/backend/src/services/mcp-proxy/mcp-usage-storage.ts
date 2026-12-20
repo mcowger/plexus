@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-misused-promises */
 import { and, desc, eq, like, lt, sql } from 'drizzle-orm';
 
 import * as pgMcp from '../../../drizzle/schema/postgres/mcp';

@@ -163,7 +163,7 @@ export function useMetadataEditor(
           !Array.isArray(rv)
         ) {
           const nested: Record<string, unknown> = {};
-          for (const sub of Object.keys(ev as object)) {
+          for (const sub of Object.keys(ev)) {
             const sev = (ev as Record<string, unknown>)[sub];
             const srv = (rv as Record<string, unknown>)[sub];
             if (sev !== undefined && !valuesEqual(sev, srv)) nested[sub] = sev;
@@ -251,15 +251,17 @@ export function useMetadataEditor(
       }
       setIsMetadataSearching(true);
       setShowMetadataDropdown(true);
-      metadataSearchRef.current = setTimeout(async () => {
-        try {
-          const resp = await api.searchModelMetadata(source, query, 30);
-          setMetadataResults(dedupeById(resp.data));
-        } catch {
-          setMetadataResults([]);
-        } finally {
-          setIsMetadataSearching(false);
-        }
+      metadataSearchRef.current = setTimeout(() => {
+        void (async () => {
+          try {
+            const resp = await api.searchModelMetadata(source, query, 30);
+            setMetadataResults(dedupeById(resp.data));
+          } catch {
+            setMetadataResults([]);
+          } finally {
+            setIsMetadataSearching(false);
+          }
+        })();
       }, 250);
     },
     [cancelMetadataDebounce]
@@ -287,7 +289,7 @@ export function useMetadataEditor(
       setShowMetadataDropdown(false);
       setMetadataResults([]);
       if (isOverrideOpen) {
-        populateOverridesFromCatalog(source, result.id);
+        void populateOverridesFromCatalog(source, result.id);
       }
     },
     [setEditingAlias, isOverrideOpen, populateOverridesFromCatalog]
@@ -297,7 +299,7 @@ export function useMetadataEditor(
     cancelMetadataDebounce();
     const current = aliasRef.current;
     const { metadata: _removed, ...rest } = current;
-    setEditingAlias(rest as Alias);
+    setEditingAlias(rest);
     setMetadataQuery('');
     setMetadataResults([]);
     setShowMetadataDropdown(false);
@@ -370,7 +372,7 @@ export function useMetadataEditor(
       const arch = { ...(current.overrides?.architecture ?? {}) };
       if (value === undefined || (Array.isArray(value) && value.length === 0) || value === '')
         delete arch[key];
-      else (arch as any)[key] = value;
+      else (arch as Record<string, unknown>)[key] = value;
       const nextOverrides: MetadataOverrides = { ...(current.overrides ?? {}) };
       if (Object.keys(arch).length === 0) delete nextOverrides.architecture;
       else nextOverrides.architecture = arch;
@@ -509,7 +511,7 @@ export function useMetadataEditor(
     }
     const { source, source_path } = meta;
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const catalog = await api.getModelMetadata(source, source_path);
         if (cancelled) return;
