@@ -521,8 +521,8 @@ export async function run(
     }
     if (args.help) {
       const [group, action] = args.positionals;
-      if (group === 'test-model') {
-        runtime.stdout(renderResourceHelp('test-model', 'test-model') ?? HELP);
+      if (group === 'test-model' || group === 'test-route') {
+        runtime.stdout(renderResourceHelp(group, group) ?? HELP);
       } else if (group && RESOURCE_COMMANDS.has(group)) {
         runtime.stdout(renderResourceHelp(group, action) ?? HELP);
       } else if (group === 'api') {

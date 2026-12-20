@@ -30,6 +30,7 @@ export PLEXUS_ADMIN_KEY=password
 
 plexus-cli status
 plexus-cli providers list
+plexus-cli test-route my-alias --key my-key
 plexus-cli logs recent --limit 50
 plexus-cli logs tail
 plexus-cli api list
@@ -38,6 +39,8 @@ plexus-cli api list
 Use `--url` and `--admin-key` to override the environment for one invocation, and `--json`, `--yaml`, or `--table` (`-o`) to control output format.
 
 Run `plexus-cli --version` to print the CLI version, and `plexus-cli <command> --help` (or `<command> <action> --help`) for the body fields and merge rules of a command.
+
+`test-route` previews routing without inference. Pass a configured Plexus key name, not its secret. The result is a live snapshot; random selection may differ on a later request.
 
 Resource `update` commands send deep-merge `PATCH` requests (`?merge=deep`) so you only need to pass the fields you are changing: map fields merge key-by-key, arrays replace, and `null` removes a field or map entry. `put`/`create` replace the whole record. Use `--merge replace` to opt out of deep merge, or add one provider model directly:
 

@@ -1,8 +1,9 @@
 import { FastifyRequest } from 'fastify';
 
-import { getConfig, isKeyDisabled } from '../config';
+import { getConfig, isKeyDisabled, type KeyConfig } from '../config';
 import { ConfigService } from '../services/configuration/config-service';
 import { enterRequestContext } from '../services/observability/request-context';
+import type { PlexusMetadata } from '../types/unified';
 import { getTrustedClientIp } from './ip';
 import { isIpAllowed } from './ip-match';
 import { logger } from './logger';
@@ -11,16 +12,13 @@ export function attachKeyAccessPolicy<T extends { metadata?: Record<string, any>
   request: FastifyRequest,
   unifiedRequest: T
 ): T {
-  const keyConfig = (request as any).keyConfig as
-    | {
-        allowedModels?: string[];
-        allowedProviders?: string[];
-        excludedModels?: string[];
-        excludedProviders?: string[];
-        defaultServiceTier?: string;
-      }
-    | undefined;
+  const { keyConfig } = request as FastifyRequest & { keyConfig?: KeyConfig };
+  return attachConfiguredKeyPolicy(keyConfig, unifiedRequest);
+}
 
+export function attachConfiguredKeyPolicy<
+  T extends { metadata?: { plexus_metadata?: PlexusMetadata } },
+>(keyConfig: KeyConfig | undefined, unifiedRequest: T): T {
   // Canonical normalization: trim/strip empty entries.
   // Dispatcher's getKeyAccessPolicy() trusts this is already clean.
   const allowedModels = keyConfig?.allowedModels?.map((entry) => entry.trim()).filter(Boolean);

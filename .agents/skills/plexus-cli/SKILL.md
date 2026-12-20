@@ -94,6 +94,7 @@ request-body fields, required values, and merge behavior of that command.
 
 - `status` — config counts, active cooldowns, and debug state
 - `test-model <model_slug> [--provider ID] [--api-type TYPE]` — run the admin UI model test. Omit `--provider` to resolve the slug as an alias through normal routing; pass it to use the direct inference path (`direct/<provider>/<model_slug>`). `--api-type` defaults to `chat` and accepts `messages`, `gemini`, `responses`, `embeddings`, `images`, `decisions`, `speech`, or `oauth`. Output includes `mode` (`direct`/`alias`) and `target` (the exact routing target).
+- `test-route <slug> --key NAME [--api-type TYPE]` — preview routing for a configured key name (not its secret), without inference. Results are a live snapshot; random selection can differ on a later request.
 - `providers list | get <id> | put|create|update <id> | add-model|remove-model <id> <model> | delete <id> | fetch-models <id>`
 - `aliases list | get <id> | put|create|update <id> | delete <id> | delete-all`
 - `keys list | get <id> | put|create|update <id> | disable <id> | delete <id>`
@@ -176,6 +177,25 @@ for example `questions.cause.criteria: Invalid input: expected record,
 received undefined`.
 
 ## Common Read Workflows
+
+### Preview routing for an inference key
+
+To find out where Plexus would send a new request, use `plexus_test_route`
+with `{"slug":"support","keyName":"mobile-app","apiType":"messages"}`.
+If MCP is unavailable, run:
+
+```bash
+$PLEXUSCLI test-route support --key mobile-app --api-type messages --json
+```
+
+Use admin credentials and the configured inference key name, never its secret.
+Match the client's API type (default `chat`). Unlike `test-model`, this sends
+no inference request and consumes no quota.
+
+Report `selected.provider` and `selected.model`. `candidates` lists the first
+choice followed by eligible fallbacks under current key policy, quotas,
+cooldowns and capacity. Random selection or changing conditions can change
+that order. For a past request, check usage by request ID instead.
 
 ### Inspect Available Operations
 

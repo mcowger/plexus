@@ -13,7 +13,7 @@ Common workflows:
 - Inspect or update provider setup with plexus_provider list, get, put, update, delete, or fetch_models.
 - Inspect pi-ai provider/model IDs with plexus_pi_catalog providers, models, or validate_config.
 - Raw provider access uses provider raw_passthrough { enabled, base_url, auth } plus key allowRawPassthrough. It is provider-wide, bypasses model restrictions/routing/failover/transformation, and should be treated as high-impact.
-- Inspect or update model routing with plexus_model_alias list, get, put, update, delete, or delete_all.
+- Inspect or update model routing with plexus_model_alias list, get, put, update, delete, or delete_all. Preview routing for a configured key name with plexus_test_route.
 - Inspect or update inference keys with plexus_key list, get, put, update, disable, or delete; normal responses redact secrets.
 - Check upstream quota state with plexus_quota_checker types, list, or get.
 - Inspect or update user quota definitions with plexus_quota list, get, put, update, or delete; check or repair a key's quota usage with plexus_quota status, clear, or recompute.

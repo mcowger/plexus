@@ -1,6 +1,18 @@
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 
+import { getConfig, isKeyDisabled } from '../../config';
+import { appendSkippedAttempt } from '../../services/dispatch/attempt-history';
+import { isImageModelRoute } from '../../services/dispatch/image-model-bridge';
 import { ProbeApiType, ProbeService } from '../../services/probes/probe-service';
+import { selectTargetApiType } from '../../services/providers/provider-api-selection';
+import type { QuotaEnforcer } from '../../services/quota/quota-enforcer';
+import { attachQuotaContext, buildQuotaExceededError } from '../../services/quota/quota-middleware';
+import { resolveRouteCandidates } from '../../services/routing/route-candidates';
+import { RouteSelectionError } from '../../services/routing/router';
+import type { UnifiedChatRequest } from '../../types/unified';
+import { getApiBaseType } from '../../utils/api-format';
+import { attachConfiguredKeyPolicy } from '../../utils/auth';
 import { getClientIp } from '../../utils/ip';
 import { logger } from '../../utils/logger';
 
@@ -16,7 +28,76 @@ const VALID_API_TYPES: ProbeApiType[] = [
   'oauth',
 ];
 
-export async function registerTestRoutes(fastify: FastifyInstance, probeService: ProbeService) {
+const routeTypes = new Set<string>([...VALID_API_TYPES, 'videos', 'transcriptions', 'completions']);
+
+const routeInput = z.object({
+  slug: z.string().trim().min(1),
+  keyName: z.string().trim().min(1),
+  apiType: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .refine((type) => routeTypes.has(getApiBaseType(type)))
+    .default('chat'),
+});
+
+export async function registerTestRoutes(
+  fastify: FastifyInstance,
+  probeService: ProbeService,
+  quotaEnforcer?: QuotaEnforcer
+) {
+  fastify.post('/v0/management/test-route', async (request, reply) => {
+    const parsed = routeInput.safeParse(request.body);
+    if (!parsed.success)
+      return reply
+        .code(400)
+        .send({ error: 'Expected slug, keyName and an optional valid apiType' });
+    const { slug, keyName, apiType } = parsed.data;
+    const config = getConfig();
+    const key = Object.hasOwn(config.keys, keyName) ? config.keys[keyName] : undefined;
+    if (!key) return reply.code(404).send({ error: 'Unknown API key name' });
+    if (isKeyDisabled(key))
+      return reply.code(403).send({ error: 'API key is disabled or expired' });
+
+    const quota = (await quotaEnforcer?.loadQuotaContext(keyName)) ?? null;
+    if (quota?.blockedGlobal)
+      return reply
+        .code(429)
+        .send({ error: buildQuotaExceededError([quota.blockedGlobal]).message });
+    const unified = attachQuotaContext(
+      attachConfiguredKeyPolicy<UnifiedChatRequest>(key, {
+        model: slug,
+        incomingApiType: apiType,
+        messages: [],
+      }),
+      quota
+    );
+    try {
+      const routes = await resolveRouteCandidates(unified, [], null, appendSkippedAttempt, true);
+      const targets = config.failover?.enabled === false ? routes.slice(0, 1) : routes;
+      const imageBridge = isImageModelRoute(unified, routes, config);
+      const candidates = targets
+        .filter((route) => imageBridge || selectTargetApiType(route, apiType).targetApiType)
+        .map(({ provider, model }) => ({ provider, model }));
+      if (!candidates.length)
+        return reply.code(503).send({ error: 'No compatible target available' });
+      return { ...parsed.data, selected: candidates[0], candidates };
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      const context = 'routingContext' in error ? error.routingContext : null;
+      if (
+        context &&
+        typeof context === 'object' &&
+        'statusCode' in context &&
+        typeof context.statusCode === 'number'
+      ) {
+        return reply.code(context.statusCode).send({ error: error.message });
+      }
+      if (error instanceof RouteSelectionError)
+        return reply.code(error.previewStatus).send({ error: error.message });
+      throw error;
+    }
+  });
   /**
    * POST /v0/management/test
    * Test a model with a canonical probe request. Delegates to

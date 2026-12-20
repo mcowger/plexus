@@ -59,6 +59,7 @@ export type ManagementShimContext = {
 
 export type PlexusToolName =
   | 'plexus_config'
+  | 'plexus_test_route'
   | 'plexus_provider'
   | 'plexus_pi_catalog'
   | 'plexus_model_alias'

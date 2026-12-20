@@ -17,18 +17,25 @@ export async function resolveRouteCandidates(
   request: UnifiedChatRequest,
   retryHistory: RetryAttemptRecord[],
   sessionKey: string | null,
-  appendSkippedAttempt: AppendSkippedAttempt
+  appendSkippedAttempt: AppendSkippedAttempt,
+  preview = false
 ): Promise<RouteResult[]> {
   // `<alias>@<tier>` picks a service tier by model name. Route and authorize against the bare
   // alias; `request.model` keeps what the client sent (it is logged as the incoming alias).
   const { model: routedModel, serviceTier } = Router.splitServiceTier(request.model);
   if (serviceTier) request.serviceTier = serviceTier;
 
-  let candidates = await Router.resolveCandidates(routedModel, request.incomingApiType, sessionKey);
+  let candidates = await Router.resolveCandidates(
+    routedModel,
+    request.incomingApiType,
+    sessionKey,
+    undefined,
+    preview
+  );
 
   // Fallback for direct/provider/model syntax and legacy single-route behavior.
   if (candidates.length === 0) {
-    candidates = [await Router.resolve(routedModel, request.incomingApiType)];
+    candidates = [await Router.resolve(routedModel, request.incomingApiType, preview)];
   }
 
   if (candidates.length === 0) {

@@ -105,12 +105,17 @@ enabling it; callers need `allowRawPassthrough: true` and provider policy access
 | Action | Method | Path |
 | --- | --- | --- |
 | List aliases | `GET` | `/v0/management/aliases` |
+| Preview routing for a key | `POST` | `/v0/management/test-route` |
 | Create or replace alias | `PUT` | `/v0/management/aliases/{slug}` |
 | Patch alias | `PATCH` | `/v0/management/aliases/{slug}` |
 | Delete one alias | `DELETE` | `/v0/management/models/{aliasId}` |
 | Delete all aliases | `DELETE` | `/v0/management/models` |
 
 Alias deletion is implemented under `/v0/management/models/*` in `packages/backend/src/routes/management/config.ts`, while create/update/list use `/v0/management/aliases`. Generated OpenAPI docs may not show this delete route.
+
+Route preview body: `{"slug":"support","keyName":"mobile-app","apiType":"messages"}`.
+Use the configured key name, not its secret. `apiType` defaults to `chat`.
+The response includes `selected` and ordered `candidates` without running inference.
 
 Minimal alias body:
 

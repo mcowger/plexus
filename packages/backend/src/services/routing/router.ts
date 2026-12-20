@@ -25,6 +25,15 @@ import { SelectorFactory } from './selectors/factory';
 import { type ServiceTierSplit, splitServiceTierSuffix } from './service-tier-suffix';
 import { StickySessionManager } from './sticky-session-manager';
 
+export class RouteSelectionError extends Error {
+  constructor(
+    message: string,
+    readonly previewStatus = 503
+  ) {
+    super(message);
+  }
+}
+
 export interface RouteResult {
   provider: string;
   model: string;
@@ -515,7 +524,8 @@ async function buildGroupCandidates(
   logModelName: string | undefined,
   canonicalModel: string,
   sessionKey: string | null | undefined,
-  visited: Set<string>
+  visited: Set<string>,
+  preview: boolean
 ): Promise<RouteResult[]> {
   const concreteTargets = group.targets.filter((t) => !t.alias);
 
@@ -564,7 +574,8 @@ async function buildGroupCandidates(
       target.alias,
       incomingApiType,
       sessionKey,
-      visited
+      visited,
+      preview
     );
     // Rewrite metadata to the outer alias so downstream logic (extraBody,
     // advanced behaviors, context limits, vision fallthrough, compaction,
@@ -579,7 +590,7 @@ async function buildGroupCandidates(
     }
   }
 
-  BackgroundExplorer.getInstance()?.maybeTrigger(group, alias.type);
+  if (!preview) BackgroundExplorer.getInstance()?.maybeTrigger(group, alias.type);
 
   return merged;
 }
@@ -605,7 +616,8 @@ export class Router {
     modelName: string,
     incomingApiType?: string,
     sessionKey?: string | null,
-    visited: Set<string> = new Set()
+    visited: Set<string> = new Set(),
+    preview = false
   ): Promise<RouteResult[]> {
     const config = getConfig();
 
@@ -626,7 +638,8 @@ export class Router {
             modelName,
             canonicalModel,
             sessionKey,
-            withVisited(visited, canonicalModel)
+            withVisited(visited, canonicalModel),
+            preview
           );
           return dedupeCandidates(results);
         }
@@ -674,7 +687,8 @@ export class Router {
         modelName,
         canonicalModel,
         sessionKey,
-        nextVisited
+        nextVisited,
+        preview
       );
       orderedCandidates.push(...results);
     }
@@ -701,7 +715,11 @@ export class Router {
     return orderedCandidates;
   }
 
-  static async resolve(modelName: string, incomingApiType?: string): Promise<RouteResult> {
+  static async resolve(
+    modelName: string,
+    incomingApiType?: string,
+    preview = false
+  ): Promise<RouteResult> {
     const config = getConfig();
 
     // Direct routing bypass
@@ -715,7 +733,7 @@ export class Router {
           const group = alias.target_groups.find((g) => g.name === groupName);
           if (group) {
             if (!group.targets || group.targets.length === 0) {
-              throw new Error(
+              throw new RouteSelectionError(
                 `No targets configured in group '${groupName}' for alias '${aliasName}'`
               );
             }
@@ -728,13 +746,14 @@ export class Router {
               modelName,
               canonicalModel,
               null,
-              withVisited(new Set(), canonicalModel)
+              withVisited(new Set(), canonicalModel),
+              preview
             );
 
             const [target] = dedupeCandidates(candidates);
 
             if (!target) {
-              throw new Error(
+              throw new RouteSelectionError(
                 `No healthy targets in group '${groupName}' for alias '${aliasName}'`
               );
             }
@@ -768,7 +787,7 @@ export class Router {
         alias.target_groups.some((group) => group.targets && group.targets.length > 0);
 
       if (!hasConfiguredTargets) {
-        throw new Error(`No targets configured for alias '${modelName}'`);
+        throw new RouteSelectionError(`No targets configured for alias '${modelName}'`);
       }
 
       const visited = withVisited(new Set(), canonicalModel);
@@ -781,12 +800,13 @@ export class Router {
           modelName,
           canonicalModel,
           null,
-          visited
+          visited,
+          preview
         );
 
         if (candidates.length === 0) continue;
 
-        BackgroundExplorer.getInstance()?.maybeTrigger(group, alias.type);
+        if (!preview) BackgroundExplorer.getInstance()?.maybeTrigger(group, alias.type);
 
         const deduped = dedupeCandidates(candidates);
         const target = deduped[0]!;
@@ -801,10 +821,10 @@ export class Router {
         return target;
       }
 
-      throw new Error(`No healthy target selected for alias '${modelName}'`);
+      throw new RouteSelectionError(`No healthy target selected for alias '${modelName}'`);
     }
 
-    throw new Error(`Model '${modelName}' not found in configuration`);
+    throw new RouteSelectionError(`Model '${modelName}' not found in configuration`, 404);
   }
 
   private static resolveDirect(
