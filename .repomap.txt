@@ -926,8 +926,8 @@ packages/backend/src/services/dispatch/standard-attempt-request.ts:88 [function]
 packages/backend/src/services/dispatch/transformer-factory.ts:23 [class] TransformerFactory
 packages/backend/src/services/dispatch/transformer-factory.ts:24 [method] TransformerFactory.getTransformer
 packages/backend/src/services/dispatch/upstream-execution.ts:16 [function] createAttemptTimeout
-packages/backend/src/services/dispatch/upstream-execution.ts:38 [function] executeUpstreamRequest
-packages/backend/src/services/dispatch/upstream-execution.ts:54 [function] probeStreamingStart
+packages/backend/src/services/dispatch/upstream-execution.ts:43 [function] executeUpstreamRequest
+packages/backend/src/services/dispatch/upstream-execution.ts:80 [function] probeStreamingStart
 packages/backend/src/services/dispatch/video-transformer-factory.ts:8 [class] VideoGenerationTransformerFactory
 packages/backend/src/services/dispatch/video-transformer-factory.ts:9 [method] VideoGenerationTransformerFactory.getTransformer
 packages/backend/src/services/inspectors/base.ts:10 [method] BaseInspector.createInspector
