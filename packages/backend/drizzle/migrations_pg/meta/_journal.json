@@ -743,6 +743,13 @@
       "when": 1797299897769,
       "tag": "0105_add_legacy_provider_estimate_column",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1797800936450,
+      "tag": "0106_add_sticky_within_group",
+      "breakpoints": true
     }
   ]
 }

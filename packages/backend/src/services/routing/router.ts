@@ -663,20 +663,16 @@ export class Router {
     }
     const nextVisited = withVisited(visited, canonicalModel);
 
-    let orderedCandidates: RouteResult[] = [];
-
-    // Sticky session: if enabled and we have a session key, look up the
-    // provider:model used last turn. We don't return early — we still build
-    // the full candidate list so failover works — but we hoist the sticky
-    // pick to position 0 if it's still a healthy candidate.
-    let stickyPick: { provider: string; model: string } | null = null;
-    if (alias.sticky_session && sessionKey) {
-      stickyPick = StickySessionManager.getInstance().get(
-        canonicalModel,
-        incomingApiType || 'chat',
-        sessionKey
-      );
-    }
+    const orderedCandidates: RouteResult[] = [];
+    const stickyPick =
+      alias.sticky_session && sessionKey
+        ? StickySessionManager.getInstance().get(
+            canonicalModel,
+            incomingApiType || 'chat',
+            sessionKey
+          )
+        : null;
+    let foundSticky = false;
 
     for (const group of alias.target_groups) {
       const results = await buildGroupCandidates(
@@ -690,29 +686,33 @@ export class Router {
         nextVisited,
         preview
       );
+      // Promote the first eligible match before flattening loses the group boundary.
+      if (stickyPick && !foundSticky) {
+        const index = results.findIndex(
+          (c) => c.provider === stickyPick.provider && c.model === stickyPick.model
+        );
+        if (index !== -1) {
+          foundSticky = true;
+          const global = alias.sticky_session === true;
+          if (index > 0 || (global && orderedCandidates.length > 0)) {
+            const [picked] = results.splice(index, 1);
+            if (global) orderedCandidates.unshift(picked!);
+            else results.unshift(picked!);
+            logger.info(
+              `Router: sticky_session preferred '${stickyPick.provider}/${stickyPick.model}' for alias '${modelName}'.`
+            );
+          }
+        }
+      }
       orderedCandidates.push(...results);
     }
 
-    orderedCandidates = dedupeCandidates(orderedCandidates);
-
-    if (stickyPick) {
-      const idx = orderedCandidates.findIndex(
-        (c) => c.provider === stickyPick!.provider && c.model === stickyPick!.model
+    if (stickyPick && !foundSticky) {
+      logger.debug(
+        `Router: sticky_session pick '${stickyPick.provider}/${stickyPick.model}' for alias '${modelName}' is no longer a healthy candidate; using normal selection.`
       );
-      if (idx > 0) {
-        const [picked] = orderedCandidates.splice(idx, 1);
-        orderedCandidates.unshift(picked!);
-        logger.info(
-          `Router: sticky_session hoisted '${stickyPick.provider}/${stickyPick.model}' to front for alias '${modelName}'.`
-        );
-      } else if (idx === -1) {
-        logger.debug(
-          `Router: sticky_session pick '${stickyPick.provider}/${stickyPick.model}' for alias '${modelName}' is no longer a healthy candidate; using normal selection.`
-        );
-      }
     }
-
-    return orderedCandidates;
+    return dedupeCandidates(orderedCandidates);
   }
 
   static async resolve(

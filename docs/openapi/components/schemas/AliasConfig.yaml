@@ -129,12 +129,15 @@ properties:
       this alias. Merged after provider-level and model-level extraBody,
       so alias values win.
   sticky_session:
-    type: boolean
-    default: false
+    oneOf:
+      - type: boolean
+      - type: string
+        enum: [target_group]
+    default: true
     description: >
-      When enabled, multi-turn conversations prefer the same provider/model
-      from the previous turn (when still healthy) for better prompt-cache
-      hit rates.
+      false disables sticky routing. true prefers the previous healthy provider/model
+      across all groups. target_group prefers it only within its group, so a
+      higher-priority group takes over as soon as it becomes available.
   synthetic_safeguard_approval:
     type: boolean
     default: false

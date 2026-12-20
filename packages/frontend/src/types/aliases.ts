@@ -238,7 +238,7 @@ export interface Alias {
   metadata?: AliasMetadata;
   use_image_fallthrough?: boolean;
   enforce_limits?: boolean;
-  sticky_session?: boolean;
+  sticky_session?: boolean | 'target_group';
   synthetic_safeguard_approval?: boolean;
   /**
    * Auto-map targets: derive this alias's targets from every provider that

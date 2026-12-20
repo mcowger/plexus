@@ -45,7 +45,12 @@ describe('ModelConfigSchema sticky_session parsing', () => {
     expect(cfg.models?.['test-alias']?.sticky_session).toBe(true);
   });
 
-  it('rejects non-boolean sticky_session', () => {
+  it('accepts group-scoped affinity', () => {
+    const cfg = validateConfig(configWithAlias({ sticky_session: 'target_group' }));
+    expect(cfg.models?.['test-alias']?.sticky_session).toBe('target_group');
+  });
+
+  it('rejects unknown sticky_session values', () => {
     expect(() => validateConfig(configWithAlias({ sticky_session: 'yes' }))).toThrow();
     expect(() => validateConfig(configWithAlias({ sticky_session: 1 }))).toThrow();
   });
