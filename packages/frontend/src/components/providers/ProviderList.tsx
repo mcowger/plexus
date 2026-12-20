@@ -1,6 +1,7 @@
 import { Edit2, Trash2 } from 'lucide-react';
 
 import type { Provider } from '../../lib/api';
+import { ActionMenu } from '../ui/ActionMenu';
 import { Button } from '../ui/Button';
 import { Switch } from '../ui/Switch';
 
@@ -11,6 +12,8 @@ interface Props {
   onToggleEnabled: (provider: Provider, newState: boolean) => void;
   onDelete: (provider: Provider) => void;
 }
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const countModels = (p: Provider): number => {
   if (!p.models) return 0;
@@ -28,62 +31,57 @@ export function ProviderList({
 }: Props) {
   return (
     <>
-      {/* Mobile cards */}
-      <div className="p-3 md:hidden">
+      {/* Mobile rows */}
+      <div className="px-3 md:hidden">
         {providers.length === 0 ? (
-          <div className="border-border-glass text-text-secondary rounded-lg border p-4 text-center text-sm">
+          <div className="text-text-secondary py-6 text-center text-sm">
             No providers configured
           </div>
         ) : (
-          providers.map((p) => (
-            <article
-              key={p.id}
-              onClick={() => onEdit(p)}
-              className="border-border-glass hover:bg-bg-hover cursor-pointer border-b py-3 transition-colors first:pt-0 last:border-b-0"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Edit2 size={12} className="text-text-muted shrink-0" />
-                    <h3 className="text-text truncate text-sm font-semibold">{p.id}</h3>
+          providers.map((p) => {
+            const enabled = p.enabled !== false;
+            const quota = getQuotaDisplay(p);
+            return (
+              <article key={p.id} className="border-border-glass border-b last:border-b-0">
+                <div className="flex items-start gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onEdit(p)}
+                    className="flex min-h-11 min-w-0 flex-1 flex-col gap-1 py-3 text-left"
+                  >
+                    <span
+                      className={`font-heading text-sm font-semibold break-all ${enabled ? 'text-text' : 'text-text-muted'}`}
+                    >
+                      {p.id}
+                    </span>
+                    {p.name && p.name !== p.id && (
+                      <span className="text-text-secondary truncate text-xs">{p.name}</span>
+                    )}
+                    <span className="text-text-muted flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                      <span>{plural(countModels(p), 'model')}</span>
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-1 pt-3">
+                    <Switch
+                      checked={enabled}
+                      aria-label={`Enable ${p.id}`}
+                      onChange={(val) => onToggleEnabled(p, val)}
+                      size="sm"
+                    />
+                    <ActionMenu
+                      label={`Actions for ${p.id}`}
+                      items={[
+                        { label: 'Edit', onSelect: () => onEdit(p) },
+                        { label: 'Delete', onSelect: () => onDelete(p), danger: true },
+                      ]}
+                      className="-mt-1.5"
+                    />
                   </div>
-                  <p className="text-text-secondary mt-0.5 truncate text-xs">{p.name}</p>
                 </div>
-                <div onClick={(e) => e.stopPropagation()}>
-                  <Switch
-                    checked={p.enabled !== false}
-                    onChange={(val) => onToggleEnabled(p, val)}
-                    size="sm"
-                  />
-                </div>
-              </div>
-              <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  <div className="text-text-muted text-[10px] tracking-wider uppercase">Models</div>
-                  <div className="text-text">{countModels(p)}</div>
-                </div>
-                <div>
-                  <div className="text-text-muted text-[10px] tracking-wider uppercase">
-                    Quota/Balance
-                  </div>
-                  <div className="mt-1 min-h-5">{getQuotaDisplay(p) || '-'}</div>
-                </div>
-              </div>
-              <div className="mt-2 flex justify-end">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDelete(p);
-                  }}
-                  className="text-danger"
-                >
-                  <Trash2 size={14} /> Delete
-                </Button>
-              </div>
-            </article>
-          ))
+                {quota ? <div className="-mt-1 flex items-center pb-3">{quota}</div> : null}
+              </article>
+            );
+          })
         )}
       </div>
 
