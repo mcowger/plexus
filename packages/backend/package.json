@@ -45,7 +45,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "^1.5.0",
     "@types/node": "^26.6.11",
     "@types/winston": "^2.4.4",
     "drizzle-kit": "^0.31.11",

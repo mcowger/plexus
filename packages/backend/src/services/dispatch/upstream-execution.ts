@@ -34,6 +34,11 @@ export function createAttemptTimeout(
   };
 }
 
+// lib.dom omits Bun's zstd decoder overload.
+const BunDecompressionStream = DecompressionStream as new (
+  format: Bun.CompressionFormat
+) => DecompressionStream;
+
 /** Performs the HTTP request to an upstream provider. */
 export async function executeUpstreamRequest(
   url: string,
@@ -42,12 +47,33 @@ export async function executeUpstreamRequest(
   signal?: AbortSignal
 ): Promise<Response> {
   const body: string | undefined = measureSync('request_serialize', () => JSON.stringify(payload));
-  return fetchWithSession(url, {
+  // Bun 1.5's automatic decoder accepts a truncated body as a clean EOF.
+  // Keep the same compression negotiation but surface decode errors to the stream consumer.
+  const init: BunFetchRequestInit = {
     method: 'POST',
-    headers,
+    headers: { 'accept-encoding': 'gzip, deflate, br, zstd', ...headers },
     body,
     signal,
-  });
+    decompress: false,
+  };
+  const response = await fetchWithSession(url, init);
+  const encoding = response.headers.get('content-encoding');
+  if (!encoding || !response.body) return response;
+
+  let decoded = response.body;
+  for (const coding of encoding.toLowerCase().split(',').reverse()) {
+    const format = coding.trim();
+    if (format === 'identity') continue;
+    if (format !== 'gzip' && format !== 'deflate' && format !== 'br' && format !== 'zstd') {
+      await decoded.cancel();
+      throw new Error(`Unsupported upstream content encoding: ${format}`);
+    }
+    decoded = decoded.pipeThrough(new BunDecompressionStream(format === 'br' ? 'brotli' : format));
+  }
+  const result = new Response(decoded, response);
+  result.headers.delete('content-encoding');
+  result.headers.delete('content-length');
+  return result;
 }
 
 /** Probes a streaming response before it is committed to the client. */
