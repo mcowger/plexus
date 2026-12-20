@@ -49,6 +49,7 @@ interface AliasRow {
   enforceLimits: unknown;
   syntheticSafeguardApproval: unknown;
   stickySession: unknown;
+  stickyWithinGroup: unknown;
   preferredApi: unknown;
   piModel: unknown;
   targetGroups: unknown;
@@ -336,7 +337,8 @@ export class AliasRepository {
       modelArchitecture: null,
       enforceLimits: fromBool(config.enforce_limits === true),
       syntheticSafeguardApproval: fromBool(config.synthetic_safeguard_approval === true),
-      stickySession: fromBool(config.sticky_session === true),
+      stickySession: fromBool(!!config.sticky_session),
+      stickyWithinGroup: fromBool(config.sticky_session === 'target_group'),
       preferredApi: config.preferred_api ? toJson(config.preferred_api) : null,
       piModel: config.pi_model ? toJson(config.pi_model) : null,
       autoTargets: config.auto_targets ? toJson(config.auto_targets) : null,
@@ -506,7 +508,8 @@ export class AliasRepository {
       use_image_fallthrough: toBool(row.useImageFallthrough),
       enforce_limits: toBool(row.enforceLimits),
       synthetic_safeguard_approval: toBool(row.syntheticSafeguardApproval),
-      sticky_session: toBool(row.stickySession),
+      sticky_session:
+        toBool(row.stickySession) && (toBool(row.stickyWithinGroup) ? 'target_group' : true),
       ...(row.selector ? { selector: row.selector } : {}),
       ...(row.modelType ? { type: row.modelType } : {}),
       ...(row.additionalAliases ? { additional_aliases: parseJson(row.additionalAliases) } : {}),

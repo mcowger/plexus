@@ -232,20 +232,42 @@ export function ModelBehaviorsEditor({ editingAlias, setEditingAlias, providerId
               />
             </div>
 
-            <div className="flex items-center justify-between py-1">
+            <div className="flex items-start justify-between gap-3 py-1">
               <div>
                 <span className="font-body text-text text-[13px]">Sticky Session</span>
                 <p className="font-body text-text-muted mt-0.5 text-[11px]">
-                  For multi-turn conversations, prefer the same provider/model used on the previous
-                  turn (when still healthy) for better prompt-cache hit rates and consistent model
-                  behaviour. Session continuity is tracked in memory only.
+                  Prefer the previous provider and model for multi-turn conversations when healthy.
+                  Global prefers it across all target groups. Target Group prefers it only within
+                  its group, so higher-priority groups can take precedence. Off disables this
+                  preference. Session continuity is tracked in memory only.
                 </p>
               </div>
-              <Switch
-                checked={editingAlias.sticky_session ?? true}
-                onChange={(val) => setEditingAlias({ ...editingAlias, sticky_session: val })}
-                size="sm"
-              />
+              <select
+                aria-label="Sticky session"
+                className="font-body text-text bg-bg-glass border-border-glass focus:border-primary mt-0.5 shrink-0 rounded-sm border py-1 pr-2 pl-2 text-[12px] outline-none"
+                value={
+                  editingAlias.sticky_session === false
+                    ? 'off'
+                    : editingAlias.sticky_session === 'target_group'
+                      ? 'target_group'
+                      : 'global'
+                }
+                onChange={(e) =>
+                  setEditingAlias({
+                    ...editingAlias,
+                    sticky_session:
+                      e.target.value === 'off'
+                        ? false
+                        : e.target.value === 'target_group'
+                          ? 'target_group'
+                          : true,
+                  })
+                }
+              >
+                <option value="off">Off</option>
+                <option value="global">Global</option>
+                <option value="target_group">Target Group</option>
+              </select>
             </div>
 
             <div className="flex items-center justify-between py-1">

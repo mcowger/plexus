@@ -4698,6 +4698,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/v0/management/test-route': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview routing for a key (admin only)
+     * @description Returns the first target and ordered candidates for a new request without
+     *     sending inference, recording usage or reserving capacity. Uses the current
+     *     key policy, quotas, cooldowns, concurrency and selector. This previews routing
+     *     after authentication, not client IP checks or conversation affinity.
+     *     Live conditions and random selection can change the next result.
+     */
+    post: operations['postV0ManagementTestRoute'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/v0/management/test': {
     parameters: {
       query?: never;
@@ -7219,10 +7243,10 @@ export interface components {
         [key: string]: unknown;
       };
       /**
-       * @description When enabled, multi-turn conversations prefer the same provider/model from the previous turn (when still healthy) for better prompt-cache hit rates.
-       * @default false
+       * @description false disables sticky routing. true prefers the previous healthy provider/model across all groups. target_group prefers it only within its group, so a higher-priority group takes over as soon as it becomes available.
+       * @default true
        */
-      sticky_session: boolean;
+      sticky_session: boolean | 'target_group';
       /**
        * @description When enabled, translated (non-native Messages) responses for this alias carry synthetic safeguard_results (evaluated/not_flagged with an explanatory note) when the inbound Messages request asked via safeguards. Opt-in: no real classifier runs.
        * @default false
@@ -15499,6 +15523,97 @@ export interface operations {
       };
       /** @description Key not found. */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  postV0ManagementTestRoute: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @example writer */
+          slug: string;
+          /**
+           * @description Configured API key name, not the secret.
+           * @example editor
+           */
+          keyName: string;
+          /**
+           * @default chat
+           * @example messages
+           */
+          apiType?: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The selected target is the first entry in candidates. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            slug: string;
+            keyName: string;
+            apiType: string;
+            selected: {
+              provider: string;
+              model: string;
+            };
+            candidates: {
+              provider: string;
+              model: string;
+            }[];
+          };
+        };
+      };
+      /** @description Invalid input. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Missing or invalid credentials. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Admin access required, key disabled or expired, or key policy denied routing. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Unknown key name or model. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Quota exhausted or direct target at capacity. */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description No eligible target available. */
+      503: {
         headers: {
           [name: string]: unknown;
         };

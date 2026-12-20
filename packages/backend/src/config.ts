@@ -712,11 +712,8 @@ export const ModelConfigSchema = z
     additional_aliases: z.array(z.string()).optional(),
     use_image_fallthrough: z.boolean().default(false).optional(),
     enforce_limits: z.boolean().default(false).optional(),
-    // When true, multi-turn requests prefer the provider:model used on the
-    // previous turn of the same conversation (when still healthy and present
-    // in the alias targets). Tracked in-memory only; see
-    // services/sticky-session-manager.ts.
-    sticky_session: z.boolean().default(true),
+    // true prefers the previous provider/model across all groups; target_group preserves group order.
+    sticky_session: z.union([z.boolean(), z.literal('target_group')]).default(true),
     // When enabled, targets are derived at load time from providers whose
     // `models` include the resolved upstream model id (optionally narrowed by
     // `providers` / `exclude_providers`). The derived group is appended after

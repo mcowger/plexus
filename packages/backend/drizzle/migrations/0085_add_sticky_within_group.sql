@@ -1,0 +1,1 @@
+ALTER TABLE `model_aliases` ADD `sticky_within_group` integer DEFAULT 0 NOT NULL;

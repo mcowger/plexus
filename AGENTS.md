@@ -72,8 +72,7 @@ Run these commands from the repository root:
 - Format only changed files: `bun run format:changed`
 
 For lifecycle targets, ports, and FRP tunnels, read [Development](CONTRIBUTING.md#development).
-For optional review commands, read [Manual RevEngine review](CONTRIBUTING.md#manual-revengine-review); never invoke RevEngine automatically during commits or install it just for a review.
-The `skip-code-review` PR label makes the automatic CI RevEngine review (and its automatic rechecks) skip with success; it can only be used by the maintainer (`mcowger`) and only after running a local code review (explicit `/review` comments still run).
+For optional review commands, read [Manual RevEngine review](CONTRIBUTING.md#manual-revengine-review); never invoke RevEngine automatically during commits or install it just for a review. If the user has run a local code review with the `code-review` skill, remember that review for PR submission. When submitting a PR as `mcowger`, add the `skip-code-review` label so CI does not run a duplicative RevEngine review; GitHub enforces that only the maintainer can apply the label, and explicit `/review` comments still run. When the user asks to merge a PR, do not wait for CI tests to finish: tests are run locally on commit.
 
 ## Before handing work back
 

@@ -233,7 +233,7 @@ export const getAliases = async (): Promise<Alias[]> => {
       target_groups?: RawTargetGroup[];
       use_image_fallthrough?: boolean;
       enforce_limits?: boolean;
-      sticky_session?: boolean;
+      sticky_session?: Alias['sticky_session'];
       synthetic_safeguard_approval?: boolean;
       auto_targets?: Alias['auto_targets'];
       advanced?: Alias['advanced'];

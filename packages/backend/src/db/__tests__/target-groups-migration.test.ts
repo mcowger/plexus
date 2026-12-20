@@ -287,6 +287,11 @@ describe('migrateLegacyTargetGroups', () => {
     } as any);
 
     expect((await repo.getAlias('sticky-on'))!.sticky_session).toBe(true);
+    const alias = (await repo.getAlias('sticky-on'))!;
+    await repo.saveAlias('sticky-on', { ...alias, sticky_session: 'target_group' });
+    expect((await repo.getAlias('sticky-on'))!.sticky_session).toBe('target_group');
+    await repo.saveAlias('sticky-on', alias);
+    expect((await repo.getAlias('sticky-on'))!.sticky_session).toBe(true);
     expect((await repo.getAlias('sticky-off'))!.sticky_session).toBe(false);
     // Unset on input defaults to false in the DB column.
     expect((await repo.getAlias('sticky-unset'))!.sticky_session).toBe(false);

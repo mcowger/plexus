@@ -37,6 +37,7 @@ export const modelAliases = pgTable('model_aliases', {
   modelArchitecture: jsonb('model_architecture'), // Deprecated / Unused: override for total_params, active_params, layers, heads, kv_lora_rank, qk_rope_head_dim, context_length, dtype
   enforceLimits: boolean('enforce_limits').notNull().default(false),
   stickySession: boolean('sticky_session').notNull().default(false),
+  stickyWithinGroup: boolean('sticky_within_group').notNull().default(false),
   preferredApi: jsonb('preferred_api'), // ('chat_completions' | 'messages' | 'gemini' | 'responses')[]
   piModel: jsonb('pi_model'), // { provider: string, model_id: string }
   targetGroups: jsonb('target_groups'), // {name, selector}[]

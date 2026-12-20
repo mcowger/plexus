@@ -68,6 +68,36 @@ describe('Router sticky_session integration', () => {
     expect(remaining).toContain('p2/m2');
   });
 
+  test.each([
+    ['target_group', ['p1', 'p3', 'p2']],
+    [true, ['p3', 'p1', 'p2']],
+    [false, ['p1', 'p2', 'p3']],
+  ] satisfies [boolean | string, string[]][])(
+    'respects sticky_session=%s when the primary recovers',
+    async (mode, recovered) => {
+      const cfg = configWithThreeTargets();
+      const alias = cfg.models['sticky-alias'];
+      const [primary, ...fallback] = alias.targets;
+      cfg.models['sticky-alias'] = {
+        sticky_session: mode,
+        target_groups: [
+          { name: 'primary', selector: 'in_order', targets: [primary] },
+          { name: 'fallback', selector: 'in_order', targets: fallback },
+        ],
+      };
+      StickySessionManager.getInstance().set('sticky-alias', 'chat', 'm:abc', 'p3', 'm3');
+
+      cfg.providers.p1.enabled = false;
+      setConfigForTesting(cfg);
+      const down = await Router.resolveCandidates('sticky-alias', 'chat', 'm:abc');
+      expect(down.map((r) => r.provider)).toEqual(mode ? ['p3', 'p2'] : ['p2', 'p3']);
+      cfg.providers.p1.enabled = true;
+      setConfigForTesting(cfg);
+      const up = await Router.resolveCandidates('sticky-alias', 'chat', 'm:abc');
+      expect(up.map((r) => r.provider)).toEqual(recovered);
+    }
+  );
+
   test('does not hoist when sticky_session flag is disabled on the alias', async () => {
     const cfg = configWithThreeTargets();
     cfg.models['sticky-alias'].sticky_session = false;
