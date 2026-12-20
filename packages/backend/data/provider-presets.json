@@ -988,6 +988,20 @@
       "notes": "Get a key at https://infer.flow7.org/app#/keys (prepaid wallet) and send it as a Bearer token on chat/responses or x-api-key on /v1/messages. Model ids end in a route suffix (:low-cost, :balanced, :stable or :official), such as infer/claude-sonnet-5-5:low-cost or infer/gpt-6.2-sol:low-cost; current routes and prices are at https://infer.flow7.org/models. Fetch Models reads GET /v1/models on the same base, which needs the key. The list also includes video generation models, which these chat endpoints don't serve. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "scrokroad",
+      "name": "Scrokroad",
+      "description": "Open-weight chat models, including uncensored variants, over OpenAI Chat Completions, Responses and Anthropic Messages.",
+      "docsUrl": "https://scrokroad.com/docs",
+      "suggestedProviderId": "scrokroad",
+      "suggestedName": "Scrokroad",
+      "apiBaseUrl": {
+        "chat": "https://api.scrokroad.com/v1",
+        "responses": "https://api.scrokroad.com/v1",
+        "messages": "https://api.scrokroad.com/v1"
+      },
+      "notes": "Create a key at https://scrokroad.com/dashboard/keys (prepaid USD credits). Fetch Models reads GET /v1/models on the same base, which needs the key. Each id is one exact variant, such as deepseek-v4.1-flash or qwen4-35b-uncensored. Chat and Responses use bearer auth; Messages takes the same key as x-api-key. The Responses API is stateless: send the conversation with each request and omit previous_response_id."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
