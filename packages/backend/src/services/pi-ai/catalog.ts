@@ -52,6 +52,13 @@ const CATALOG_USER_AGENT = 'plexus-gateway';
 /** Matches pi's own throttle for configured-provider catalog checks. */
 export const REMOTE_CATALOG_REFRESH_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
+/**
+ * How often to look for stale overlays. Must be well below the throttle above:
+ * checkedAt is stamped after the fetch completes, so a timer with the same
+ * period fires just before the entry goes stale and skips a whole cycle.
+ */
+const STALENESS_CHECK_INTERVAL_MS = 15 * 60 * 1000;
+
 /** Providers that manage their own catalog lifecycle (e.g. Radius gateways). */
 const SELF_REFRESHING_PROVIDERS = new Set(['radius']);
 
@@ -269,7 +276,7 @@ export interface ModelCatalogDeps {
   fetchImpl?: typeof fetch;
   catalogBaseUrl?: string;
   now?: () => number;
-  /** Periodic re-refresh cadence. Defaults to the 4h throttle interval. */
+  /** How often to check for stale providers. Defaults to 15 minutes. */
   refreshIntervalMs?: number;
 }
 
@@ -319,6 +326,8 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
   let wrapped = false;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   const refreshGenerations = new Map<string, number>();
+  // checkedAt is only stored on success; this throttles retries of failures.
+  const failedAt = new Map<string, number>();
 
   async function refreshProvider(
     provider: Provider,
@@ -393,17 +402,24 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
           });
           if (allowNetwork && !signal.aborted) {
             const stored = await store.read(provider.id, { signal });
+            const checkedAt = failedAt.get(provider.id) ?? stored?.checkedAt;
             const stale =
               options.force === true ||
-              stored?.checkedAt === undefined ||
-              now() - stored.checkedAt >= REMOTE_CATALOG_REFRESH_INTERVAL_MS;
+              checkedAt === undefined ||
+              now() - checkedAt >= REMOTE_CATALOG_REFRESH_INTERVAL_MS;
             if (stale) {
-              await refreshProvider(provider, {
-                allowNetwork: true,
-                force: options.force,
-                signal,
-                generation,
-              });
+              try {
+                await refreshProvider(provider, {
+                  allowNetwork: true,
+                  force: options.force,
+                  signal,
+                  generation,
+                });
+                failedAt.delete(provider.id);
+              } catch (error) {
+                failedAt.set(provider.id, now());
+                throw error;
+              }
             }
           }
           refreshed++;
@@ -440,11 +456,11 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
       await refresh({ allowNetwork: false });
       if (options.allowNetwork ?? true) {
         logRefreshOutcome(refresh());
-        // Long-running instances re-check pi.dev on the throttle cadence;
-        // models published after startup would otherwise need a restart.
+        // Models published after startup would otherwise need a restart. The
+        // 4h throttle in refresh() still bounds how often pi.dev is hit.
         refreshTimer ??= setInterval(
           () => logRefreshOutcome(refresh()),
-          deps.refreshIntervalMs ?? REMOTE_CATALOG_REFRESH_INTERVAL_MS
+          deps.refreshIntervalMs ?? STALENESS_CHECK_INTERVAL_MS
         );
         refreshTimer.unref?.();
       }
