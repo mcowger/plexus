@@ -266,6 +266,22 @@ describe('createModelCatalog', () => {
       jest.useRealTimers();
     }
   });
+
+  it('retries a failing provider only after the throttle expires', async () => {
+    jest.useFakeTimers();
+    const fetchImpl = mock(async () => jsonResponse({}, 500));
+    const catalog = makeCatalog({ fetchImpl });
+    try {
+      await catalog.init({ allowNetwork: true });
+      await advanceTimersByTimeAsync(REMOTE_CATALOG_REFRESH_INTERVAL_MS - 60_000, 60_000);
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await advanceTimersByTimeAsync(20 * 60_000, 60_000);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      catalog.dispose();
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('FileModelsStore', () => {

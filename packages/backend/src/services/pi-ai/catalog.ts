@@ -326,6 +326,8 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
   let wrapped = false;
   let refreshTimer: ReturnType<typeof setInterval> | undefined;
   const refreshGenerations = new Map<string, number>();
+  // checkedAt is only stored on success; this throttles retries of failures.
+  const failedAt = new Map<string, number>();
 
   async function refreshProvider(
     provider: Provider,
@@ -400,17 +402,24 @@ export function createModelCatalog(deps: ModelCatalogDeps): ModelCatalog {
           });
           if (allowNetwork && !signal.aborted) {
             const stored = await store.read(provider.id, { signal });
+            const checkedAt = failedAt.get(provider.id) ?? stored?.checkedAt;
             const stale =
               options.force === true ||
-              stored?.checkedAt === undefined ||
-              now() - stored.checkedAt >= REMOTE_CATALOG_REFRESH_INTERVAL_MS;
+              checkedAt === undefined ||
+              now() - checkedAt >= REMOTE_CATALOG_REFRESH_INTERVAL_MS;
             if (stale) {
-              await refreshProvider(provider, {
-                allowNetwork: true,
-                force: options.force,
-                signal,
-                generation,
-              });
+              try {
+                await refreshProvider(provider, {
+                  allowNetwork: true,
+                  force: options.force,
+                  signal,
+                  generation,
+                });
+                failedAt.delete(provider.id);
+              } catch (error) {
+                failedAt.set(provider.id, now());
+                throw error;
+              }
             }
           }
           refreshed++;
