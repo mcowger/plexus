@@ -1009,9 +1009,16 @@
       "suggestedProviderId": "hopscotch",
       "suggestedName": "Hopscotch",
       "apiBaseUrl": {
-        "chat": "https://api.hopscotchlabs.ai/v1"
+        "chat": "https://api.hopscotchlabs.ai/v1",
+        "completions": "https://api.hopscotchlabs.ai/v1",
+        "messages": "https://api.hopscotchlabs.ai/v1",
+        "responses": "https://api.hopscotchlabs.ai/v1",
+        "embeddings": "https://api.hopscotchlabs.ai/v1",
+        "openai-images": "https://api.hopscotchlabs.ai/v1",
+        "speech": "https://api.hopscotchlabs.ai/v1",
+        "transcriptions": "https://api.hopscotchlabs.ai/v1"
       },
-      "notes": "Create a key at https://platform.hopscotchlabs.ai/keys and send it as a Bearer token. Model ids name the serving provider (provider/model), such as z-ai/glm-5.3 or google-aistudio/gemini-4-neon; a bare id such as glm-5.3 is rejected. Fetch Models reads GET /v1/models on the same base, which needs the key; the list also includes embedding, image and speech models, so pick a chat model. Hopscotch also serves embeddings at /v1/embeddings (for example cohere/embed-english-v3.0), but this preset declares Chat Completions only. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Create a key at https://platform.hopscotchlabs.ai/keys and send it as a Bearer token; Messages takes the same key as x-api-key. Model ids name the serving provider (provider/model), such as z-ai/glm-5.3 or cohere/embed-english-v3.0; a bare id such as glm-5.3 is rejected. Each model serves only the endpoint families listed in uniblock.endpoint_families on GET /v1/models, and most list only chat_completions. Set each model's type and API access to match those families (for example chat only); otherwise Plexus forwards a Messages or Responses request to an endpoint the model does not serve and Hopscotch returns 404. Fetch Models reads GET /v1/models on the same base, which needs the key. An image size with no published price for that model returns 400. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "meta",
