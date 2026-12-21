@@ -1011,7 +1011,7 @@
       "apiBaseUrl": {
         "chat": "https://api.hopscotchlabs.ai/v1"
       },
-      "notes": "Create a key at https://platform.hopscotchlabs.ai/keys and send it as a Bearer token. Model ids name the serving provider (provider/model), such as z-ai/glm-5.3 or google-aistudio/gemini-4-neon; a bare id such as glm-5.3 is rejected. Fetch Models reads GET /v1/models on the same base, which needs the key; the list also includes embedding, image and speech models, so pick a chat model. Hopscotch does not serve embeddings. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Create a key at https://platform.hopscotchlabs.ai/keys and send it as a Bearer token. Model ids name the serving provider (provider/model), such as z-ai/glm-5.3 or google-aistudio/gemini-4-neon; a bare id such as glm-5.3 is rejected. Fetch Models reads GET /v1/models on the same base, which needs the key; the list also includes embedding, image and speech models, so pick a chat model. Hopscotch also serves embeddings at /v1/embeddings (for example cohere/embed-english-v3.0), but this preset declares Chat Completions only. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "meta",
