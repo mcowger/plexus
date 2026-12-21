@@ -1,11 +1,11 @@
-import { describe, expect, it, mock, test } from 'bun:test';
+import { describe, expect, it, jest, mock, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import type { ModelsStore, ModelsStoreEntry, MutableModels, Provider } from '@earendil-works/pi-ai';
 
-import { waitFor } from '../../../../test/test-utils';
+import { advanceTimersByTimeAsync, waitFor } from '../../../../test/test-utils';
 import {
   createModelCatalog,
   defaultModelsStorePath,
@@ -242,6 +242,29 @@ describe('createModelCatalog', () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     // A refresh already in flight may complete; no new ones may start.
     expect(fetchImpl.mock.calls.length).toBeLessThanOrEqual(callsAtDispose + 1);
+  });
+
+  it('re-fetches soon after the throttle expires, despite fetch latency', async () => {
+    jest.useFakeTimers();
+    const fetchImpl = mock(async () => {
+      // checkedAt is stamped after this resolves, i.e. later than the timer start.
+      const latency = Promise.withResolvers<void>();
+      setTimeout(latency.resolve, 1000); // faked clock
+      await latency.promise;
+      return jsonResponse({});
+    });
+    const catalog = makeCatalog({ fetchImpl });
+    try {
+      await catalog.init({ allowNetwork: true });
+      await advanceTimersByTimeAsync(
+        REMOTE_CATALOG_REFRESH_INTERVAL_MS + 20 * 60 * 1000,
+        60 * 1000
+      );
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      catalog.dispose();
+      jest.useRealTimers();
+    }
   });
 });
 
