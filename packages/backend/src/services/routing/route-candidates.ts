@@ -1,9 +1,12 @@
 import type { UnifiedChatRequest } from '../../types/unified';
+import { getApiBaseType } from '../../utils/api-format';
+import { estimateInputTokens } from '../../utils/estimate-tokens';
 import type { RetryAttemptRecord } from '../dispatch/dispatcher-types';
 import { QuotaEnforcer } from '../quota/quota-enforcer';
 import { buildQuotaExceededError } from '../quota/quota-middleware';
 import { type PolicyRequest, RouteAccess } from './key-access-policy';
 import { Router, type RouteResult } from './router';
+import type { PromptTokenEstimate } from './selectors/base';
 
 export type AppendSkippedAttempt = (
   retryHistory: RetryAttemptRecord[],
@@ -17,7 +20,8 @@ export async function resolveAuthorizedCandidates(
   apiType?: string,
   sessionKey?: string | null,
   preview = false,
-  baseModel?: string
+  baseModel?: string,
+  getPromptTokens?: PromptTokenEstimate
 ): Promise<RouteResult[]> {
   const model = baseModel ?? request.model;
   const access = new RouteAccess(request, apiType || 'chat', baseModel);
@@ -27,11 +31,22 @@ export async function resolveAuthorizedCandidates(
     sessionKey,
     undefined,
     preview,
-    access
+    access,
+    getPromptTokens
   );
   access.assertAuthorized();
   if (candidates.length) return candidates;
-  return [await Router.resolve(model, apiType, preview, access)];
+  return [await Router.resolve(model, apiType, preview, access, getPromptTokens)];
+}
+
+/** Estimates the whole prompt, so cached content is already included. Computed at most once. */
+function createPromptTokenEstimate(request: UnifiedChatRequest): PromptTokenEstimate {
+  let estimate: number | undefined;
+  return () =>
+    (estimate ??= estimateInputTokens(
+      request.originalBody ?? { messages: request.messages },
+      getApiBaseType(request.incomingApiType || 'chat')
+    ));
 }
 
 /** Resolves usable targets for a request, including access and quota filtering. */
@@ -52,7 +67,8 @@ export async function resolveRouteCandidates(
     request.incomingApiType,
     sessionKey,
     preview,
-    serviceTier ? routedModel : undefined
+    serviceTier ? routedModel : undefined,
+    createPromptTokenEstimate(request)
   );
   const apiType = request.incomingApiType || 'chat';
   const quotaContext = request.metadata?.plexus_metadata?.plexus_quota_context ?? null;

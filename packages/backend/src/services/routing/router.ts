@@ -22,7 +22,7 @@ import { ConcurrencyTracker } from '../runtime/concurrency-tracker';
 import { CooldownManager } from '../runtime/cooldown-manager';
 import { BackgroundExplorer } from './background-explorer';
 import type { RouteAccess } from './key-access-policy';
-import { EnrichedModelTarget } from './selectors/base';
+import { EnrichedModelTarget, type PromptTokenEstimate } from './selectors/base';
 import { SelectorFactory } from './selectors/factory';
 import { type ServiceTierSplit, splitServiceTierSuffix } from './service-tier-suffix';
 import { StickySessionManager } from './sticky-session-manager';
@@ -460,14 +460,15 @@ async function filterGroupTargets(
 
 async function selectOrderedTargets(
   selectorType: string,
-  enrichedTargets: EnrichedModelTarget[]
+  enrichedTargets: EnrichedModelTarget[],
+  getPromptTokens?: PromptTokenEstimate
 ): Promise<ModelTarget[]> {
   const selector = SelectorFactory.getSelector(selectorType);
   const ordered: ModelTarget[] = [];
   const remaining: EnrichedModelTarget[] = [...enrichedTargets];
 
   while (remaining.length > 0) {
-    const selected = await selector.select(remaining);
+    const selected = await selector.select(remaining, getPromptTokens);
     if (!selected) break;
     ordered.push(selected);
 
@@ -516,7 +517,8 @@ async function buildGroupCandidates(
   sessionKey: string | null | undefined,
   visited: Set<string>,
   preview: boolean,
-  access?: RouteAccess
+  access?: RouteAccess,
+  getPromptTokens?: PromptTokenEstimate
 ): Promise<RouteResult[]> {
   const concreteTargets = group.targets.filter(
     (target): target is ModelTarget & { provider: string; model: string } => {
@@ -538,7 +540,7 @@ async function buildGroupCandidates(
     incomingApiType,
     logModelName
   );
-  const ordered = await selectOrderedTargets(group.selector, enriched);
+  const ordered = await selectOrderedTargets(group.selector, enriched, getPromptTokens);
 
   const results: RouteResult[] = ordered.map((target) => {
     const providerConfig = config.providers[target.provider!];
@@ -578,7 +580,8 @@ async function buildGroupCandidates(
       sessionKey,
       visited,
       preview,
-      access
+      access,
+      getPromptTokens
     );
     // Rewrite metadata to the outer alias so downstream logic (extraBody,
     // advanced behaviors, context limits, vision fallthrough, compaction,
@@ -626,7 +629,8 @@ export class Router {
     sessionKey?: string | null,
     visited: Set<string> = new Set(),
     preview = false,
-    access?: RouteAccess
+    access?: RouteAccess,
+    getPromptTokens?: PromptTokenEstimate
   ): Promise<RouteResult[]> {
     const config = getConfig();
 
@@ -649,7 +653,8 @@ export class Router {
             sessionKey,
             withVisited(visited, canonicalModel),
             preview,
-            access
+            access,
+            getPromptTokens
           );
           return dedupeCandidates(results);
         }
@@ -695,7 +700,8 @@ export class Router {
         sessionKey,
         nextVisited,
         preview,
-        access
+        access,
+        getPromptTokens
       );
       // Promote the first eligible match before flattening loses the group boundary.
       if (stickyPick && !foundSticky) {
@@ -730,7 +736,8 @@ export class Router {
     modelName: string,
     incomingApiType?: string,
     preview = false,
-    access?: RouteAccess
+    access?: RouteAccess,
+    getPromptTokens?: PromptTokenEstimate
   ): Promise<RouteResult> {
     const config = getConfig();
 
@@ -760,7 +767,8 @@ export class Router {
               null,
               withVisited(new Set(), canonicalModel),
               preview,
-              access
+              access,
+              getPromptTokens
             );
 
             const [target] = dedupeCandidates(candidates);
@@ -815,7 +823,8 @@ export class Router {
           null,
           visited,
           preview,
-          access
+          access,
+          getPromptTokens
         );
 
         if (candidates.length === 0) continue;

@@ -1418,13 +1418,13 @@ Configure pricing to enable `cost` selector strategy, cost-based quotas, and usa
 
 ### Pricing Sources
 
-| Source        | Description                              |
-| ------------- | ---------------------------------------- |
-| `simple`      | Fixed per-million token rates            |
-| `openrouter`  | Live rates from OpenRouter API           |
-| `defined`     | Tiered rates based on input token volume |
-| `per_request` | Flat fee per API call                    |
-| `per_second`  | Fee per second of generated video        |
+| Source        | Description                                                                    |
+| ------------- | ------------------------------------------------------------------------------ |
+| `simple`      | Fixed per-million token rates                                                  |
+| `openrouter`  | Live rates from OpenRouter API                                                 |
+| `defined`     | Tiered rates based on total prompt length (input + cache reads + cache writes) |
+| `per_request` | Flat fee per API call                                                          |
+| `per_second`  | Fee per second of generated video                                              |
 
 ### Simple Pricing
 
