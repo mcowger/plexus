@@ -334,6 +334,7 @@ export class OpenAITransformer implements Transformer {
 
   transformStream(stream: ReadableStream): ReadableStream {
     const decoder = new TextDecoder();
+    let lastFinishReason: string | undefined;
 
     return new ReadableStream({
       async start(controller) {
@@ -347,7 +348,34 @@ export class OpenAITransformer implements Transformer {
               const choice = data.choices?.[0];
 
               const usage = data.usage ? normalizeOpenAIChatUsage(data.usage) : undefined;
+
+              // Mid-stream error frame: `{"error":{...}}`, or OpenRouter's variant that
+              // also carries a choice with `finish_reason: "error"`. Surface it as a
+              // unified error chunk, like the Anthropic and Responses transformers do,
+              // instead of ending the turn as a normal completion.
+              if (data.error && (!choice || choice.finish_reason === 'error')) {
+                controller.enqueue({
+                  id: data.id,
+                  model: data.model,
+                  created: data.created,
+                  event: 'error',
+                  delta: {},
+                  error: {
+                    statusCode: 500,
+                    code: String(data.error.code ?? data.error.type ?? 'upstream_error'),
+                    message:
+                      typeof data.error === 'string'
+                        ? data.error
+                        : data.error.message || 'Upstream error',
+                  },
+                  ...(usage ? { usage } : {}),
+                });
+                return;
+              }
+
               const blocks = splitContentBlocks(choice?.delta?.content);
+              const finishReason = choice?.finish_reason || data.finish_reason;
+              if (finishReason) lastFinishReason = finishReason;
 
               const unifiedChunk = {
                 id: data.id,
@@ -360,8 +388,11 @@ export class OpenAITransformer implements Transformer {
                     choice?.delta?.reasoning_content ?? choice?.delta?.reasoning ?? blocks.thinking,
                   tool_calls: choice?.delta?.tool_calls,
                 },
+                // A trailing usage-only frame (`choices: []`) repeats the finish reason
+                // already seen: formatters that keep the latest one would otherwise
+                // report `tool_calls` or `length` as a plain stop.
                 finish_reason:
-                  choice?.finish_reason || data.finish_reason || (choice?.delta ? null : 'stop'),
+                  finishReason || (choice?.delta ? null : (lastFinishReason ?? 'stop')),
                 usage,
               };
 

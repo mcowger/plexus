@@ -3,7 +3,10 @@ import { describe, expect, it, test } from 'bun:test';
 import { createParser, type EventSourceMessage } from 'eventsource-parser';
 
 import { GEMINI_MALFORMED_FUNCTION_CALL_CODE } from '../../utils/gemini-malformed-function-call';
+import { AnthropicTransformer } from '../anthropic';
+import { GeminiTransformer } from '../gemini';
 import { OpenAITransformer } from '../openai';
+import { ResponsesTransformer } from '../responses';
 
 function unifiedStreamFromChunks(chunks: any[]): ReadableStream {
   return new ReadableStream({
@@ -538,5 +541,116 @@ describe('OpenAITransformer.formatStream robustness', () => {
     expect(
       chunks.some((c) => c !== '[DONE]' && JSON.stringify(c).includes('image_generation_calls'))
     ).toBe(false);
+  });
+});
+
+describe('OpenAITransformer.transformStream to other client formats', () => {
+  const chunk = (delta: object, finish_reason: string | null = null, extra: object = {}) => ({
+    id: 'chatcmpl-x',
+    model: 'upstream-model',
+    created: 1234567890,
+    choices: [{ index: 0, delta, finish_reason }],
+    ...extra,
+  });
+  const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
+  const usageFrame = { id: 'chatcmpl-x', model: 'upstream-model', choices: [], usage };
+  const toolCallChunk = chunk({
+    tool_calls: [
+      { index: 0, id: 'call_1', type: 'function', function: { name: 'f', arguments: '{"a":1}' } },
+    ],
+  });
+
+  function toUnified(frames: readonly object[]): ReadableStream {
+    const encoder = new TextEncoder();
+    return new OpenAITransformer().transformStream(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const frame of frames) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(frame)}\n\n`));
+          }
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        },
+      })
+    );
+  }
+
+  const asMessages = (frames: readonly object[]) =>
+    readOpenAISSEChunks(new AnthropicTransformer().formatStream(toUnified(frames)));
+  const asResponses = (frames: readonly object[]) =>
+    readOpenAISSEChunks(new ResponsesTransformer().formatStream(toUnified(frames)));
+  const asGemini = (frames: readonly object[]) =>
+    readOpenAISSEChunks(new GeminiTransformer().formatStream(toUnified(frames)));
+  const asChat = (frames: readonly object[]) =>
+    readOpenAISSEChunks(new OpenAITransformer().formatStream(toUnified(frames)));
+
+  test.each([
+    { finish: 'tool_calls', expected: 'tool_use', output: toolCallChunk },
+    { finish: 'length', expected: 'max_tokens', output: chunk({ content: 'Trunc' }) },
+  ])('Messages stop_reason is $expected with or without a trailing usage frame', async (c) => {
+    const frames = [chunk({ role: 'assistant' }), c.output, chunk({}, c.finish)];
+
+    const withoutUsage = await asMessages(frames);
+    const withUsage = await asMessages([...frames, usageFrame]);
+
+    const stopReasons = [withoutUsage, withUsage].map(
+      (events) => events.find((e) => e.type === 'message_delta').delta.stop_reason
+    );
+    expect(stopReasons).toEqual([c.expected, c.expected]);
+    expect(withUsage.find((e) => e.type === 'message_delta').usage).toMatchObject({
+      input_tokens: 10,
+      output_tokens: 5,
+    });
+  });
+
+  test('Gemini clients still receive the usage from a trailing usage frame', async () => {
+    const events = await asGemini([chunk({ content: 'Hi' }), chunk({}, 'stop'), usageFrame]);
+
+    expect(events.at(-1).usageMetadata).toMatchObject({
+      promptTokenCount: 10,
+      candidatesTokenCount: 5,
+    });
+  });
+
+  const bareError = { error: { message: 'Upstream exploded', type: 'server_error' } };
+  const errorWithChoice = chunk({ content: '' }, 'error', {
+    error: { code: 502, message: 'Upstream exploded' },
+  });
+  const role = chunk({ role: 'assistant', content: '' });
+  const partial = chunk({ content: 'Partial' });
+
+  describe.each([
+    { shape: 'bare error frame', error: bareError, code: 'server_error' },
+    { shape: 'error frame with a choice', error: errorWithChoice, code: '502' },
+  ])('$shape', ({ error, code }) => {
+    describe.each([
+      { when: 'before the first output', frames: [role, error] },
+      { when: 'after partial output', frames: [role, partial, error] },
+    ])('$when', ({ frames }) => {
+      test('Messages clients receive an error event and no message_stop', async () => {
+        const events = await asMessages(frames);
+
+        expect(events.at(-1)).toEqual({
+          type: 'error',
+          error: { type: 'api_error', message: 'Upstream exploded' },
+        });
+        expect(events.some((e) => e.type === 'message_stop')).toBe(false);
+      });
+
+      test('Responses clients receive response.failed and no response.completed', async () => {
+        const events = await asResponses(frames);
+
+        expect(events.at(-1).type).toBe('response.failed');
+        expect(events.at(-1).response.error).toEqual({ code, message: 'Upstream exploded' });
+        expect(events.some((e) => e.type === 'response.completed')).toBe(false);
+      });
+
+      test('Chat clients receive an error payload when the stream is translated', async () => {
+        const chunks = await asChat(frames);
+
+        expect(chunks.at(-2).error).toMatchObject({ code, message: 'Upstream exploded' });
+        expect(chunks.at(-1)).toBe('[DONE]');
+      });
+    });
   });
 });
