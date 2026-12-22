@@ -323,6 +323,9 @@ properties:
             enum: [defined]
           range:
             type: array
+            description: >-
+              Pricing tiers, selected by total prompt length: fresh input tokens plus cache reads
+              and cache writes. The selected tier prices the entire request.
             minItems: 1
             items:
               type: object

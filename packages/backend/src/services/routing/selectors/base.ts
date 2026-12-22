@@ -10,6 +10,9 @@ export interface EnrichedModelTarget extends ModelTarget {
   };
 }
 
+/** Estimated total prompt length, cached content included. Lazy because tokenizing is costly. */
+export type PromptTokenEstimate = () => number;
+
 export interface CandidateStats {
   target: ModelTarget;
   sampleCount: number;
@@ -20,9 +23,13 @@ export abstract class Selector {
   /**
    * Selects a target from a list of available targets.
    * @param targets The list of model targets to choose from.
+   * @param getPromptTokens Estimated prompt length of the request, when known.
    * @returns The selected target, or null if no target could be selected.
    */
-  abstract select(targets: ModelTarget[]): ModelTarget | null | Promise<ModelTarget | null>;
+  abstract select(
+    targets: ModelTarget[],
+    getPromptTokens?: PromptTokenEstimate
+  ): ModelTarget | null | Promise<ModelTarget | null>;
 
   /**
    * Picks the best exploration candidate from a list:

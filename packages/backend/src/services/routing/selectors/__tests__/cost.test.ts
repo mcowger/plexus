@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, mock } from 'bun:test';
 
 import { EnrichedModelTarget } from '../base';
 import { CostSelector } from '../cost';
@@ -130,5 +130,39 @@ describe('CostSelector', () => {
     ];
     const selected = selector.select(targets);
     expect(selected).toBe(targets[1] ?? null); // p2/m2 is cheaper
+  });
+
+  describe('tiered pricing', () => {
+    const target = (provider: string, pricing: object): EnrichedModelTarget => ({
+      provider,
+      model: 'm',
+      route: { modelConfig: { pricing } },
+    });
+    const tiered = target('tiered', {
+      source: 'defined',
+      range: [
+        { lower_bound: 0, upper_bound: 100_000, input_per_m: 1, output_per_m: 1 },
+        { lower_bound: 100_001, upper_bound: Infinity, input_per_m: 10, output_per_m: 10 },
+      ],
+    });
+    const flat = target('flat', { source: 'simple', input: 5, output: 5 });
+
+    it.each([
+      [100_000, 'tiered'],
+      [100_001, 'flat'],
+    ])('picks the cheapest target for a %i-token prompt', (promptTokens, provider) => {
+      expect(selector.select([tiered, flat], () => promptTokens)?.provider).toBe(provider);
+    });
+
+    it('uses the simulated prompt length when no estimate is available', () => {
+      expect(selector.select([tiered, flat])?.provider).toBe('tiered');
+      expect(selector.select([tiered, flat], () => 0)?.provider).toBe('tiered');
+    });
+
+    it('does not estimate the prompt for flat pricing', () => {
+      const estimate = mock(() => 100_001);
+      selector.select([flat], estimate);
+      expect(estimate).not.toHaveBeenCalled();
+    });
   });
 });

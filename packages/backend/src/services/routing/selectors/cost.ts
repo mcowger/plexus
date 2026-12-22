@@ -1,10 +1,12 @@
 import { ModelTarget } from '../../../config';
-import { EnrichedModelTarget, Selector } from './base';
+import { findPricingRange } from '../../../utils/calculate-costs';
+import { EnrichedModelTarget, type PromptTokenEstimate, Selector } from './base';
 
 function calculatePriceForTarget(
   pricing: any,
   inputTokens: number,
   outputTokens: number,
+  getPromptTokens?: PromptTokenEstimate,
   cachedTokens: number = 0,
   cacheWriteTokens: number = 0
 ): number {
@@ -19,11 +21,7 @@ function calculatePriceForTarget(
       : 0;
     return inputCost + outputCost + cachedCost + cacheWriteCost;
   } else if (pricing.source === 'defined' && Array.isArray(pricing.range)) {
-    const match = pricing.range.find((r: any) => {
-      const lower = r.lower_bound ?? 0;
-      const upper = r.upper_bound ?? Infinity;
-      return inputTokens >= lower && inputTokens <= upper;
-    });
+    const match = findPricingRange(pricing.range, getPromptTokens?.() || inputTokens);
 
     if (match) {
       const inputCost = (inputTokens / 1_000_000) * (match.input_per_m || 0);
@@ -59,12 +57,12 @@ function calculatePriceForTarget(
 }
 
 export class CostSelector extends Selector {
-  select(targets: ModelTarget[]): ModelTarget | null {
+  select(targets: ModelTarget[], getPromptTokens?: PromptTokenEstimate): ModelTarget | null {
     if (!targets || targets.length === 0) {
       return null;
     }
 
-    // Use simulated token values for comparison
+    // Compare rates on a simulated token mix; the estimated prompt length only picks the tier.
     const simulatedInputTokens = 1000;
     const simulatedOutputTokens = 500;
 
@@ -74,7 +72,12 @@ export class CostSelector extends Selector {
     for (const target of targets) {
       const enrichedTarget = target as EnrichedModelTarget; // Targets are enriched with route by Router
       const pricing = enrichedTarget.route?.modelConfig?.pricing;
-      const cost = calculatePriceForTarget(pricing, simulatedInputTokens, simulatedOutputTokens);
+      const cost = calculatePriceForTarget(
+        pricing,
+        simulatedInputTokens,
+        simulatedOutputTokens,
+        getPromptTokens
+      );
 
       if (cost < lowestCost) {
         lowestCost = cost;
