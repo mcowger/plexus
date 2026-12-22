@@ -154,6 +154,14 @@ describe('CostSelector', () => {
       expect(selector.select([tiered, flat], () => promptTokens)?.provider).toBe(provider);
     });
 
+    it('does not treat a prompt above a bounded last tier as free', () => {
+      const bounded = target('bounded', {
+        source: 'defined',
+        range: [{ lower_bound: 0, upper_bound: 200_000, input_per_m: 10, output_per_m: 10 }],
+      });
+      expect(selector.select([bounded, flat], () => 250_000)?.provider).toBe('flat');
+    });
+
     it('uses the simulated prompt length when no estimate is available', () => {
       expect(selector.select([tiered, flat])?.provider).toBe('tiered');
       expect(selector.select([tiered, flat], () => 0)?.provider).toBe('tiered');

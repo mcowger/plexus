@@ -12,13 +12,19 @@ export interface CostAttribution {
 /**
  * Finds the tier for a request. `promptTokens` is the full prompt length: fresh input plus
  * cache reads and cache writes, each counted once. Output tokens never count.
+ * A prompt past the last bounded tier (or in a gap) uses the closest tier below it, so it is
+ * never treated as free.
  */
 export function findPricingRange(range: any[], promptTokens: number): any {
-  return range.find((r) => {
-    const lower = r.lower_bound ?? 0;
-    const upper = r.upper_bound ?? Infinity;
-    return promptTokens >= lower && promptTokens <= upper;
-  });
+  const upperBound = (r: any): number => r.upper_bound ?? Infinity;
+  const match = range.find(
+    (r) => promptTokens >= (r.lower_bound ?? 0) && promptTokens <= upperBound(r)
+  );
+  if (match) return match;
+
+  return range
+    .filter((r) => upperBound(r) < promptTokens)
+    .reduce((best, r) => (best && upperBound(best) >= upperBound(r) ? best : r), undefined);
 }
 
 export function calculateCosts(

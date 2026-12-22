@@ -58,6 +58,19 @@ describe('tiered pricing by total prompt length', () => {
     expect(bill(input, cached, written).costTotal).toBeCloseTo(expected, 8);
   });
 
+  test('bills prompts above a bounded last tier at that tier', () => {
+    const record: Partial<UsageRecord> = { tokensInput: 10_000, tokensCached: 250_000 };
+    calculateCosts(record, {
+      source: 'defined',
+      range: [
+        { lower_bound: 100_001, upper_bound: 200_000, ...UPPER },
+        { lower_bound: 0, upper_bound: 100_000, ...LOWER },
+      ],
+    });
+    expect(record.costSource).toBe('defined');
+    expect(record.costTotal).toBe(0.35);
+  });
+
   test('ignores output tokens', () => {
     expect(bill(100_000, 0, 0, 50_000).costInput).toBe(0.1);
   });
