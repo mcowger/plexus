@@ -809,9 +809,11 @@ export class Dispatcher {
       if (isThrottleStatus || response.status === 403) {
         const retryAfterHeader = response.headers.get('retry-after');
         if (retryAfterHeader) {
-          const seconds = parseFloat(retryAfterHeader);
-          if (Number.isFinite(seconds) && seconds > 0) {
-            cooldownDuration = Math.ceil(seconds * 1000);
+          // Number() rejects trailing text ("1 minute"). Numeric values never reach Date.parse,
+          // which would read "-46" as the year 2046.
+          const seconds = Number(retryAfterHeader);
+          if (Number.isFinite(seconds)) {
+            if (seconds > 0) cooldownDuration = Math.ceil(seconds * 1000);
           } else {
             const dateParsed = Date.parse(retryAfterHeader);
             if (Number.isFinite(dateParsed) && dateParsed > Date.now()) {

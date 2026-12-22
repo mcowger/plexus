@@ -1090,6 +1090,7 @@ When a provider returns errors, Plexus uses an escalating cooldown system to tem
 ### Behavior
 
 - Successful requests reset failure count to 0.
+- A valid `Retry-After` header on a `403`, `429`, or `503` response sets the cooldown duration instead of the schedule above, and is not limited by the maximum cooldown. The failure still counts toward the next scheduled cooldown.
 - `413 Payload Too Large` errors do NOT trigger cooldowns (client error).
 - Each provider+model combination tracks failures independently.
 - Cooldowns persist in the database across restarts.
