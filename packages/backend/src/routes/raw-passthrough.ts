@@ -3,7 +3,7 @@ import { finished, pipeline } from 'node:stream/promises';
 import bearerAuth from '@fastify/bearer-auth';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
-import { getConfig } from '../config';
+import { getConfig, type KeyConfig } from '../config';
 import {
   buildRawUpstreamHeaders,
   buildRawUpstreamUrl,
@@ -31,7 +31,7 @@ import {
   checkQuotaMiddleware,
   recordQuotaUsage,
 } from '../services/quota/quota-middleware';
-import { listAllows } from '../services/routing/scope-match';
+import { providerAllowsKey } from '../services/routing/key-access-policy';
 import { ConcurrencyTracker } from '../services/runtime/concurrency-tracker';
 import type { UsageRecord } from '../types/usage';
 import { createAuthHook } from '../utils/auth';
@@ -219,16 +219,13 @@ export async function registerRawPassthroughRoutes(
           });
         }
 
-        const keyConfig = (request as any).keyConfig as
-          | {
-              allowRawPassthrough?: boolean;
-              allowedProviders?: string[];
-              excludedProviders?: string[];
-            }
-          | undefined;
+        const { keyConfig, keyName } = request as FastifyRequest & {
+          keyConfig?: KeyConfig;
+          keyName?: string;
+        };
         if (
           keyConfig?.allowRawPassthrough !== true ||
-          !listAllows(keyConfig.allowedProviders, keyConfig.excludedProviders, providerSlug)
+          !providerAllowsKey(providerSlug, provider, keyName, keyConfig)
         ) {
           return reply.code(403).send({
             error: {

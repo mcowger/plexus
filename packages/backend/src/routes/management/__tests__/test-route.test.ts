@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, mock, spyOn, test } from '
 
 import Fastify, { FastifyInstance } from 'fastify';
 
-import { ModelConfigSchema, ProviderConfigSchema, setConfigForTesting } from '../../../config';
+import {
+  getConfig,
+  ModelConfigSchema,
+  ProviderConfigSchema,
+  setConfigForTesting,
+} from '../../../config';
 import { Dispatcher } from '../../../services/dispatch/dispatcher';
 import { UsageStorageService } from '../../../services/observability/usage-storage';
 import { ProbeService } from '../../../services/probes/probe-service';
@@ -180,6 +185,19 @@ describe('POST /v0/management/test', () => {
       BackgroundExplorer.resetForTesting();
       ConcurrencyTracker.resetForTesting();
       setConfigForTesting(TEST_CONFIG);
+    });
+
+    it('checks both policies by provider ID even with identical credentials', async () => {
+      const config = getConfig();
+      config.providers.backup = { ...config.providers.primary!, allowedKeys: ['restricted'] };
+      expect((await preview('test-key')).json().candidates).toEqual([primary]);
+      expect((await preview('restricted')).json().candidates).toEqual([backup]);
+      expect((await preview('test-key', 'direct/backup/two')).statusCode).toBe(403);
+      config.keys.restricted!.disabledAt = 1;
+      expect((await preview('restricted')).statusCode).toBe(403);
+      expect((await preview('test-key')).json().candidates).toEqual([primary]);
+      delete config.keys.restricted;
+      expect((await preview('test-key')).json().candidates).toEqual([primary]);
     });
 
     it('returns only public targets and follows current capacity without dispatching', async () => {

@@ -40,8 +40,9 @@ import {
   resolveImageProviderBaseUrl,
   selectTargetApiType,
 } from '../providers/provider-api-selection';
-import { applyKeyAccessPolicy } from '../routing/key-access-policy';
-import { Router, type RouteResult } from '../routing/router';
+import { AccessDeniedError } from '../routing/key-access-policy';
+import { resolveAuthorizedCandidates } from '../routing/route-candidates';
+import type { RouteResult } from '../routing/router';
 import { ConcurrencyTracker } from '../runtime/concurrency-tracker';
 import { CooldownManager } from '../runtime/cooldown-manager';
 import { admitProvider } from '../runtime/provider-admission';
@@ -654,13 +655,7 @@ export class MediaDispatcher {
     const failover = config.failover;
     const failoverEnabled = failover?.enabled !== false;
 
-    let candidates = await Router.resolveCandidates(request.model, 'embeddings');
-    if (candidates.length === 0) {
-      const singleRoute = await Router.resolve(request.model, 'embeddings');
-      candidates = [singleRoute];
-    }
-
-    candidates = applyKeyAccessPolicy(request, candidates, 'embeddings');
+    let candidates = await resolveAuthorizedCandidates(request, 'embeddings');
 
     const retryHistory: RetryAttemptRecord[] = [];
     candidates = host.applyQuotaFilter(request, candidates, retryHistory, 'embeddings');
@@ -918,13 +913,7 @@ export class MediaDispatcher {
     const failover = config.failover;
     const failoverEnabled = failover?.enabled !== false;
 
-    let candidates = await Router.resolveCandidates(request.model, 'transcriptions');
-    if (candidates.length === 0) {
-      const singleRoute = await Router.resolve(request.model, 'transcriptions');
-      candidates = [singleRoute];
-    }
-
-    candidates = applyKeyAccessPolicy(request, candidates, 'transcriptions');
+    let candidates = await resolveAuthorizedCandidates(request, 'transcriptions');
 
     const retryHistory: RetryAttemptRecord[] = [];
     candidates = host.applyQuotaFilter(request, candidates, retryHistory, 'transcriptions');
@@ -1164,13 +1153,7 @@ export class MediaDispatcher {
     const failover = config.failover;
     const failoverEnabled = failover?.enabled !== false;
 
-    let candidates = await Router.resolveCandidates(request.model, 'speech');
-    if (candidates.length === 0) {
-      const singleRoute = await Router.resolve(request.model, 'speech');
-      candidates = [singleRoute];
-    }
-
-    candidates = applyKeyAccessPolicy(request, candidates, 'speech');
+    let candidates = await resolveAuthorizedCandidates(request, 'speech');
 
     const retryHistory: RetryAttemptRecord[] = [];
     candidates = host.applyQuotaFilter(request, candidates, retryHistory, 'speech');
@@ -1471,13 +1454,7 @@ export class MediaDispatcher {
     const failover = config.failover;
     const failoverEnabled = failover?.enabled !== false;
 
-    let candidates = await Router.resolveCandidates(request.model, 'images');
-    if (candidates.length === 0) {
-      const singleRoute = await Router.resolve(request.model, 'images');
-      candidates = [singleRoute];
-    }
-
-    candidates = applyKeyAccessPolicy(request, candidates, 'images');
+    let candidates = await resolveAuthorizedCandidates(request, 'images');
     candidates = applyImageProviderPreferences(candidates, request);
 
     const retryHistory: RetryAttemptRecord[] = [];
@@ -1684,12 +1661,7 @@ export class MediaDispatcher {
     const host = this.host;
     if (signal?.aborted) throw host.buildCancelledError(signal);
 
-    let candidates = await Router.resolveCandidates(request.model, 'videos');
-    if (candidates.length === 0) {
-      candidates = [await Router.resolve(request.model, 'videos')];
-    }
-
-    candidates = applyKeyAccessPolicy(request, candidates, 'videos');
+    let candidates = await resolveAuthorizedCandidates(request, 'videos');
     candidates = applyVideoProviderPreferences(candidates, request);
 
     const retryHistory: RetryAttemptRecord[] = [];
@@ -1833,22 +1805,15 @@ export class MediaDispatcher {
     const failover = config.failover;
     const failoverEnabled = failover?.enabled !== false;
 
-    let candidates = await Router.resolveCandidates(request.model, 'decisions');
-    if (candidates.length === 0) {
-      // Strict capability routing: no decisions-capable target is a client
-      // configuration error (400), never a silent fallback onto a chat
-      // provider. This also covers unknown model names on this endpoint.
-      try {
-        const singleRoute = await Router.resolve(request.model, 'decisions');
-        candidates = [singleRoute];
-      } catch {
-        throw decisionsRoutingError(
-          `No decisions-capable target configured for model '${request.model}'`
-        );
-      }
+    let candidates: RouteResult[];
+    try {
+      candidates = await resolveAuthorizedCandidates(request, 'decisions');
+    } catch (error) {
+      if (error instanceof AccessDeniedError) throw error;
+      throw decisionsRoutingError(
+        `No decisions-capable target configured for model '${request.model}'`
+      );
     }
-
-    candidates = applyKeyAccessPolicy(request, candidates, 'decisions');
 
     const retryHistory: RetryAttemptRecord[] = [];
     candidates = host.applyQuotaFilter(request, candidates, retryHistory, 'decisions');

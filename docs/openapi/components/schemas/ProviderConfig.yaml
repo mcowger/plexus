@@ -57,6 +57,15 @@ properties:
     default: true
     description: >
       When false, this provider is excluded from all routing decisions.
+  allowedKeys:
+    type: array
+    items:
+      type: string
+      minLength: 1
+    description: >
+      Exact Plexus inference key names, not secrets. Omit to allow any key or
+      set to [] to deny all keys. Each key's provider restrictions also apply,
+      including for direct routing and raw passthrough. PATCH with null to clear.
   raw_passthrough:
     type: object
     description: >

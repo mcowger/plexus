@@ -71,6 +71,47 @@ describe('provider PATCH field clearing', () => {
     await fastify.close();
   });
 
+  it('creates, updates, and clears key restrictions without losing missing key names', async () => {
+    const url = '/v0/management/providers/restricted';
+    const names = ['active-key', 'deleted-key'];
+    const put = await fastify.inject({
+      method: 'PUT',
+      url,
+      payload: { ...populatedStaticProvider, allowedKeys: names },
+    });
+    expect(put.statusCode).toBe(200);
+    expect((await fastify.inject({ method: 'GET', url })).json().allowedKeys).toEqual(names);
+    const patchName = await fastify.inject({
+      method: 'PATCH',
+      url,
+      payload: { display_name: 'Updated' },
+    });
+    expect(patchName.statusCode).toBe(200);
+    expect((await fastify.inject({ method: 'GET', url })).json().allowedKeys).toEqual(names);
+    const deny = await fastify.inject({ method: 'PATCH', url, payload: { allowedKeys: [] } });
+    expect(deny.statusCode).toBe(200);
+    expect((await fastify.inject({ method: 'GET', url })).json().allowedKeys).toEqual([]);
+    const invalid = await fastify.inject({ method: 'PATCH', url, payload: { allowedKeys: [42] } });
+    expect(invalid.statusCode).toBe(400);
+    expect((await fastify.inject({ method: 'GET', url })).json().allowedKeys).toEqual([]);
+    const clear = await fastify.inject({ method: 'PATCH', url, payload: { allowedKeys: null } });
+    expect(clear.statusCode).toBe(200);
+    expect((await fastify.inject({ method: 'GET', url })).json().allowedKeys).toBeUndefined();
+    const deepSet = await fastify.inject({
+      method: 'PATCH',
+      url: `${url}?merge=deep`,
+      payload: { allowedKeys: names },
+    });
+    expect(deepSet.statusCode).toBe(200);
+    const deepClear = await fastify.inject({
+      method: 'PATCH',
+      url: `${url}?merge=deep`,
+      payload: { allowedKeys: null },
+    });
+    expect(deepClear.statusCode).toBe(200);
+    expect((await fastify.inject({ method: 'GET', url })).json().allowedKeys).toBeUndefined();
+  });
+
   it('preserves omitted quota_checker, clears it with null, and preserves provider and cooldowns', async () => {
     const url = '/v0/management/providers/claude-oauth';
     const put = await fastify.inject({

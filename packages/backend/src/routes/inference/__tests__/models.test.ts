@@ -4,7 +4,12 @@ import path from 'path';
 import Fastify from 'fastify';
 
 import { asFetch } from '../../../../test/test-utils';
-import { PlexusConfig, setConfigForTesting } from '../../../config';
+import {
+  ModelConfigSchema,
+  PlexusConfig,
+  ProviderConfigSchema,
+  setConfigForTesting,
+} from '../../../config';
 import { ModelMetadataManager } from '../../../services/models/model-metadata-manager';
 import { OAuthAuthManager } from '../../../services/oauth/oauth-auth-manager';
 import { resetCodexModelDiscoveryForTesting } from '../../../services/providers/provider-model-discovery';
@@ -21,6 +26,51 @@ afterEach(() => {
 // ─── Basic alias listing (backward-compat) ──────────────
 
 describe('GET /v1/models', () => {
+  it('lists shared aliases and follows nested targets for the authenticated key', async () => {
+    const fastify = Fastify();
+    await registerModelsRoute(fastify);
+    const provider = ProviderConfigSchema.parse({
+      api_base_url: 'https://example.org',
+      api_key: 'upstream',
+    });
+    const shared = { provider: 'shared', model: 'one' };
+    const reserved = { provider: 'reserved', model: 'two' };
+    setConfigForTesting({
+      keys: {
+        dedicated: { secret: 'private', allowedProviders: ['reserved'] },
+        other: { secret: 'dedicated' },
+      },
+      providers: { shared: provider, reserved: { ...provider, allowedKeys: ['dedicated'] } },
+      models: {
+        standard: ModelConfigSchema.parse({ targets: [shared, reserved] }),
+        public: ModelConfigSchema.parse({ targets: [shared] }),
+        special: ModelConfigSchema.parse({ targets: [reserved] }),
+        nested: ModelConfigSchema.parse({ targets: [{ alias: 'special' }] }),
+      },
+      failover: { enabled: true, retryableStatusCodes: [], retryableErrors: [] },
+      quotas: [],
+    });
+    const list = async (headers: Record<string, string>, url = '/v1/models') => {
+      const result = await fastify.inject({ url, headers });
+      expect(result.statusCode).toBe(200);
+      return result.json().data.map((model: { id: string }) => model.id);
+    };
+    try {
+      expect(await list({})).toEqual(['standard', 'public']);
+      expect(await list({ authorization: 'Bearer private:agent' })).toEqual([
+        'standard',
+        'special',
+        'nested',
+      ]);
+      expect(await list({ 'x-api-key': 'dedicated' })).toEqual(['standard', 'public']);
+      expect(await list({}, '/v1/models?key=dedicated')).toEqual(['standard', 'special', 'nested']);
+      expect(await list({ authorization: 'Bearer dedicated' }, '/v1/models?key=dedicated')).toEqual(
+        []
+      );
+    } finally {
+      await fastify.close();
+    }
+  });
   it('filters by bearer secret and key name without widening either scope', async () => {
     const app = Fastify();
     await registerModelsRoute(app);

@@ -9,6 +9,7 @@ import { isRecord } from '../../utils/is-record';
 import { logger } from '../../utils/logger';
 import { Dispatcher } from '../dispatch/dispatcher';
 import { MAX_PROVIDER_ERROR_BODY_BYTES } from '../dispatch/error-body';
+import { StickySessionManager } from '../routing/sticky-session-manager';
 import { CooldownManager } from '../runtime/cooldown-manager';
 
 const fetchMock: any = mock(async (): Promise<any> => {
@@ -1246,6 +1247,69 @@ describe('Dispatcher Failover', () => {
     const cooldowns = cm.getCooldowns();
     expect(cooldowns).toHaveLength(0);
   });
+
+  test.each([
+    ['dedicated', 'p2', 'p1'],
+    ['new-client', 'p1', 'p2'],
+  ])(
+    'never sends %s to a forbidden sticky pick or failover target',
+    async (name, expected, forbidden) => {
+      const config = makeConfig();
+      config.providers.p2.allowedKeys = ['dedicated'];
+      config.models['test-alias'].sticky_session = true;
+      setConfigForTesting(config);
+      const sticky = StickySessionManager.getInstance();
+      sticky.set(
+        'test-alias',
+        'chat',
+        'r:reservation',
+        forbidden,
+        forbidden === 'p1' ? 'model-1' : 'model-2'
+      );
+      const request = {
+        ...makeChatRequest(),
+        previousResponseId: 'reservation',
+        metadata: {
+          plexus_metadata: {
+            inferenceKeyName: name,
+            plexus_key_policy: name === 'dedicated' ? { allowedProviders: ['p2'] } : undefined,
+          },
+        },
+      };
+      fetchMock.mockImplementation(async () => errorResponse(503, 'unavailable'));
+      try {
+        const dispatcher = new Dispatcher();
+        await expect(dispatcher.dispatch(request)).rejects.toThrow();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(String(fetchMock.mock.calls[0][0])).toContain(`${expected}.example.com`);
+        spyOn(CooldownManager.getInstance(), 'filterHealthyTargets').mockImplementation(
+          async (targets) => targets.filter((t) => t.provider !== expected)
+        );
+        await expect(dispatcher.dispatch(request)).rejects.toThrow('No healthy target');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        sticky.clear();
+        await CooldownManager.getInstance().clearCooldown();
+      }
+    }
+  );
+
+  test.each(['test-alias', 'direct/test-alias/default', 'direct/p1/model-1'])(
+    'denies %s before fetch when no inference key is allowed',
+    async (model) => {
+      const config = makeConfig({ targetCount: 1 });
+      config.providers.p1.allowedKeys = [];
+      setConfigForTesting(config);
+      await expect(
+        new Dispatcher().dispatch({
+          ...makeChatRequest(),
+          model,
+          metadata: { plexus_metadata: { inferenceKeyName: 'dedicated' } },
+        })
+      ).rejects.toMatchObject({ routingContext: { statusCode: 403 } });
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
 
   test('provider allowlist filters candidates before dispatch', async () => {
     setConfigForTesting(makeConfig({ targetCount: 2 }));

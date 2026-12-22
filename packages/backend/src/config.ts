@@ -322,6 +322,7 @@ export const ProviderConfigSchema = z
       }),
     ]),
     api_key: z.string().optional(),
+    allowedKeys: z.array(z.string()).optional(),
     oauth_provider: OAuthProviderSchema.optional(),
     oauth_account: z.string().min(1).optional(),
     enabled: z.boolean().default(true).optional(),

@@ -122,6 +122,7 @@ export interface KeyAccessPolicy {
 // Unified Request
 
 export interface PlexusMetadata {
+  inferenceKeyName?: string;
   oauthProvider?: string;
   oauthAccount?: string;
   clientHeaders?: Record<string, unknown>;

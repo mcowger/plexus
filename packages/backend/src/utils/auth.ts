@@ -12,13 +12,15 @@ export function attachKeyAccessPolicy<T extends { metadata?: Record<string, any>
   request: FastifyRequest,
   unifiedRequest: T
 ): T {
-  const { keyConfig } = request as FastifyRequest & { keyConfig?: KeyConfig };
-  return attachConfiguredKeyPolicy(keyConfig, unifiedRequest);
+  const { keyConfig, keyName } = request as FastifyRequest & {
+    keyConfig?: KeyConfig;
+    keyName?: string;
+  };
+  return attachConfiguredKeyPolicy(keyConfig, unifiedRequest, keyName);
 }
 
 export function configuredKeyPolicy(keyConfig: KeyConfig | undefined) {
   // Canonical normalization: trim/strip empty entries.
-  // Dispatcher's getKeyAccessPolicy() trusts this is already clean.
   const allowedModels = keyConfig?.allowedModels?.map((entry) => entry.trim()).filter(Boolean);
   const allowedProviders = keyConfig?.allowedProviders
     ?.map((entry) => entry.trim())
@@ -45,14 +47,14 @@ export function configuredKeyPolicy(keyConfig: KeyConfig | undefined) {
 
 export function attachConfiguredKeyPolicy<
   T extends { metadata?: { plexus_metadata?: PlexusMetadata } },
->(keyConfig: KeyConfig | undefined, unifiedRequest: T): T {
+>(keyConfig: KeyConfig | undefined, unifiedRequest: T, keyName: string | undefined): T {
   const policy = configuredKeyPolicy(keyConfig);
   const defaultServiceTier =
     typeof keyConfig?.defaultServiceTier === 'string' && keyConfig.defaultServiceTier.trim()
       ? keyConfig.defaultServiceTier.trim()
       : undefined;
 
-  if (!policy && !defaultServiceTier) {
+  if (!keyName && !policy && !defaultServiceTier) {
     return unifiedRequest;
   }
 
@@ -62,6 +64,7 @@ export function attachConfiguredKeyPolicy<
       ...(unifiedRequest.metadata || {}),
       plexus_metadata: {
         ...(unifiedRequest.metadata?.plexus_metadata || {}),
+        inferenceKeyName: keyName,
         ...(defaultServiceTier ? { defaultServiceTier } : {}),
         ...(policy ? { plexus_key_policy: policy } : {}),
       },

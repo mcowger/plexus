@@ -3,9 +3,10 @@ get:
     - Inference — Models
   summary: List configured aliases (public)
   description: |
-    Returns all configured aliases by default. Send `Authorization: Bearer <secret>`
-    or `?key=Team%20A` to list only aliases allowed by a key's model and provider
-    rules. With both filters, both keys must allow the alias and a common provider.
+    Without a filter, only aliases with a target unrestricted by `allowedKeys`
+    are visible. Send `Authorization: Bearer <secret>` or `?key=Team%20A` to
+    list aliases available to a particular key. With both filters, both keys
+    must allow the alias and be allowed to use a common provider.
 
     If an alias has a `metadata`
     block, the response includes enriched OpenRouter-style fields. When

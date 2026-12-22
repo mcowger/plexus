@@ -993,7 +993,7 @@ Clients can provide credentials via:
 
 ### Filter the model list by API key
 
-`GET /v1/models` is public and lists all configured aliases by default. To see only the aliases a key allows, send its secret as a bearer token or pass its configured **name** in `?key=`:
+`GET /v1/models` is public. By default it hides aliases served only by providers with `allowedKeys` restrictions. To see the aliases available to a key, send its secret as a bearer token or pass its configured **name** in `?key=`:
 
 ```bash
 curl -H "Authorization: Bearer $PLEXUS_API_KEY" "$PLEXUS_URL/v1/models"

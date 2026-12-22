@@ -1,0 +1,1 @@
+ALTER TABLE `providers` ADD `allowed_keys` text;

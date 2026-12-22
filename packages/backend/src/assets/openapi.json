@@ -1419,7 +1419,7 @@
           "Inference — Models"
         ],
         "summary": "List configured aliases (public)",
-        "description": "Returns all configured aliases by default. Send `Authorization: Bearer <secret>`\nor `?key=Team%20A` to list only aliases allowed by a key's model and provider\nrules. With both filters, both keys must allow the alias and a common provider.\n\nIf an alias has a `metadata`\nblock, the response includes enriched OpenRouter-style fields. When\navailable, `pricing.tiers` lists context-length pricing bands; aliases can\nalso define these under `metadata.overrides.pricing.tiers`.\n\nUse `If-None-Match` with the response ETag to revalidate any list.\nOnly unfiltered lists support `Last-Modified` and `If-Modified-Since`.\n",
+        "description": "Without a filter, only aliases with a target unrestricted by `allowedKeys`\nare visible. Send `Authorization: Bearer <secret>` or `?key=Team%20A` to\nlist aliases available to a particular key. With both filters, both keys\nmust allow the alias and be allowed to use a common provider.\n\nIf an alias has a `metadata`\nblock, the response includes enriched OpenRouter-style fields. When\navailable, `pricing.tiers` lists context-length pricing bands; aliases can\nalso define these under `metadata.overrides.pricing.tiers`.\n\nUse `If-None-Match` with the response ETag to revalidate any list.\nOnly unfiltered lists support `Last-Modified` and `If-Modified-Since`.\n",
         "security": [
           {},
           {
@@ -16059,6 +16059,14 @@
             "type": "boolean",
             "default": true,
             "description": "When false, this provider is excluded from all routing decisions.\n"
+          },
+          "allowedKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Exact Plexus inference key names, not secrets. Omit to allow any key or set to [] to deny all keys. Each key's provider restrictions also apply, including for direct routing and raw passthrough. PATCH with null to clear.\n"
           },
           "raw_passthrough": {
             "type": "object",

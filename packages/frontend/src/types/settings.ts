@@ -40,6 +40,7 @@ export interface Provider {
   oauthProvider?: string;
   oauthAccount?: string;
   enabled: boolean;
+  allowedKeys?: string[];
   disableCooldown?: boolean;
   stallCooldown?: boolean;
   allow100PercentUtilization?: boolean;
