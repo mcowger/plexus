@@ -1021,6 +1021,20 @@
       "notes": "Create a key at https://platform.hopscotchlabs.ai/keys and send it as a Bearer token; Messages takes the same key as x-api-key. Model ids name the serving provider (provider/model), such as z-ai/glm-5.3 or cohere/embed-english-v3.0; a bare id such as glm-5.3 is rejected. Each model serves only the endpoint families listed in uniblock.endpoint_families on GET /v1/models, and most list only chat_completions. Set each model's type and API access to match those families (for example chat only); otherwise Plexus forwards a Messages or Responses request to an endpoint the model does not serve and Hopscotch returns 404. Fetch Models reads GET /v1/models on the same base, which needs the key. An image size with no published price for that model returns 400. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "aigrow",
+      "name": "AIGROW",
+      "description": "Independent reseller of prepaid API access to Claude, GPT, Gemini, Grok, Qwen and Kimi models: OpenAI Chat Completions, plus Responses for GPT and Anthropic Messages for Claude.",
+      "docsUrl": "https://aigrow.gg/ai-api/guide",
+      "suggestedProviderId": "aigrow",
+      "suggestedName": "AIGROW",
+      "apiBaseUrl": {
+        "chat": "https://aigrow.gg/v1",
+        "responses": "https://aigrow.gg/v1",
+        "messages": "https://aigrow.gg/v1"
+      },
+      "notes": "Create a key at https://aigrow.gg/dashboard/api (prepaid credit, no free tier) and send it as a Bearer token; Messages also takes it as x-api-key. Model ids have no vendor prefix, such as claude-sonnet-5.5 or gpt-6.3-astra. Every chat model answers on chat. Messages serves the Claude models only and Responses serves the GPT models only, so set each model's API access to match (chat and messages for Claude, chat and responses for GPT, chat for the rest); otherwise AIGROW answers 404 or 400. Fetch Models reads the public GET /v1/models on the same base; its list also includes an image model, which these chat endpoints don't serve. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
