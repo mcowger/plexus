@@ -1,4 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it, mock, spyOn, test } from 'bun:test';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  mock,
+  setSystemTime,
+  spyOn,
+  test,
+} from 'bun:test';
 
 import { mockLogger } from '../../../test/mocks';
 import { setConfigForTesting } from '../../config';
@@ -1246,6 +1256,137 @@ describe('Dispatcher Failover', () => {
     // Provider should NOT be on cooldown after 413
     const cooldowns = cm.getCooldowns();
     expect(cooldowns).toHaveLength(0);
+  });
+
+  describe('cooldown accounting for HTTP failover', () => {
+    const NOW = new Date('2026-01-01T00:00:00Z');
+    const INITIAL_COOLDOWN_MS = 120_000;
+
+    beforeEach(() => {
+      setSystemTime(NOW);
+      const config = makeConfig();
+      config.failover.retryableStatusCodes.push(403, 413);
+      config.cooldown = { initialMinutes: 2, maxMinutes: 300 };
+      setConfigForTesting(config);
+    });
+
+    afterEach(() => {
+      setSystemTime();
+    });
+
+    function failFirstTarget(status: number, retryAfter?: string, success?: () => Response) {
+      fetchMock.mockImplementation(async (url: unknown) => {
+        if (String(url).includes('p2.example.com')) {
+          return success?.() ?? successChatResponse('model-2');
+        }
+        const response = errorResponse(status, 'upstream refused');
+        if (retryAfter !== undefined) response.headers.set('retry-after', retryAfter);
+        return response;
+      });
+    }
+
+    function expectFirstTargetCooldown(consecutiveFailures: number, timeRemainingMs: number) {
+      const cooldowns = CooldownManager.getInstance().getCooldowns();
+      expect(cooldowns).toHaveLength(1);
+      expect(cooldowns[0]).toMatchObject({
+        provider: 'p1',
+        model: 'model-1',
+        consecutiveFailures,
+        timeRemainingMs,
+      });
+    }
+
+    test.each([
+      ['403 delta-seconds', 403, '46', 46_000],
+      ['403 HTTP-date', 403, 'Thu, 01 Jan 2026 00:00:46 GMT', 46_000],
+      ['403 without a header', 403, undefined, INITIAL_COOLDOWN_MS],
+      ['403 invalid header', 403, 'soon', INITIAL_COOLDOWN_MS],
+      ['403 number with trailing text', 403, '1 minute', INITIAL_COOLDOWN_MS],
+      ['403 negative seconds', 403, '-46', INITIAL_COOLDOWN_MS],
+      ['403 ISO date', 403, '2026-01-01T00:00:46Z', 46_000],
+      ['429 number with trailing text', 429, '1 minute', INITIAL_COOLDOWN_MS],
+      ['403 expired HTTP-date', 403, 'Wed, 31 Dec 2025 23:59:00 GMT', INITIAL_COOLDOWN_MS],
+      ['429 delta-seconds', 429, '46', 46_000],
+      ['503 delta-seconds', 503, '46', 46_000],
+      ['500 ignores the header', 500, '46', INITIAL_COOLDOWN_MS],
+    ])('counts one failure: %s', async (_name, status, retryAfter, expectedMs) => {
+      failFirstTarget(status, retryAfter);
+
+      const response = await new Dispatcher().dispatch(makeChatRequest());
+
+      expect((response as any).plexus?.finalAttemptProvider).toBe('p2');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expectFirstTargetCooldown(1, expectedMs);
+    });
+
+    test('counts one failure when no other target is available', async () => {
+      const config = makeConfig({ targetCount: 1 });
+      config.cooldown = { initialMinutes: 2, maxMinutes: 300 };
+      setConfigForTesting(config);
+      failFirstTarget(403, '46');
+
+      await expect(new Dispatcher().dispatch(makeChatRequest())).rejects.toThrow();
+
+      expectFirstTargetCooldown(1, 46_000);
+    });
+
+    test('a separate failed attempt advances backoff', async () => {
+      failFirstTarget(403);
+      const dispatcher = new Dispatcher();
+      await dispatcher.dispatch(makeChatRequest());
+      setSystemTime(new Date(NOW.getTime() + INITIAL_COOLDOWN_MS + 1));
+
+      await dispatcher.dispatch(makeChatRequest());
+
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expectFirstTargetCooldown(2, 2 * INITIAL_COOLDOWN_MS);
+    });
+
+    test('a retryable caller error fails over without a cooldown', async () => {
+      failFirstTarget(413, '46');
+
+      const response = await new Dispatcher().dispatch(makeChatRequest());
+
+      expect((response as any).plexus?.finalAttemptProvider).toBe('p2');
+      expect(CooldownManager.getInstance().getCooldowns()).toHaveLength(0);
+    });
+
+    test.each([
+      [
+        'embeddings',
+        () => Response.json({ object: 'list', data: [], model: 'model-2', usage: {} }),
+        (dispatcher: Dispatcher) =>
+          dispatcher.dispatchEmbeddings({
+            model: 'test-alias',
+            input: 'hello',
+            originalBody: { input: 'hello' },
+          } as any),
+      ],
+      [
+        'transcriptions',
+        () => Response.json({ text: 'hello' }),
+        (dispatcher: Dispatcher) =>
+          dispatcher.dispatchTranscription({
+            model: 'test-alias',
+            file: Buffer.from('audio'),
+            filename: 'audio.mp3',
+            mimeType: 'audio/mpeg',
+          } as any),
+      ],
+      [
+        'speech',
+        () => new Response('audio'),
+        (dispatcher: Dispatcher) =>
+          dispatcher.dispatchSpeech({ model: 'test-alias', input: 'hello', voice: 'alloy' } as any),
+      ],
+    ])('counts one failure for %s', async (_name, success, dispatch) => {
+      failFirstTarget(403, '46', success);
+
+      const response = await dispatch(new Dispatcher());
+
+      expect((response as any).plexus?.finalAttemptProvider).toBe('p2');
+      expectFirstTargetCooldown(1, 46_000);
+    });
   });
 
   test.each([

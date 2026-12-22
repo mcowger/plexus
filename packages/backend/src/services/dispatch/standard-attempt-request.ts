@@ -645,16 +645,6 @@ async function runStandardAttempt(
             isDescriptorRequest: (currentRequest as any)._isVisionDescriptorRequest,
             visionFallthroughModel: (currentRequest as any)._visionFallthroughModel,
           });
-          // Only mark as failed if the error actually triggered a cooldown (i.e., it's not a caller error like validation)
-          // Caller errors (400 validation errors, 413, 422) should not cause cooldown
-          if (e?.routingContext?.cooldownTriggered) {
-            CooldownManager.getInstance().markProviderFailure(
-              route.provider,
-              route.model,
-              undefined,
-              host.formatFailureReason(e, true)
-            );
-          }
           host.saveIntermediateError(currentRequest.requestId, targetApiType || 'chat', e);
           logger.warn(
             `Failover: retrying after HTTP ${response.status} from ${route.provider}/${route.model}`
