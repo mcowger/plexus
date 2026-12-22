@@ -991,7 +991,18 @@ Clients can provide credentials via:
 - `x-api-key: <secret>`
 - `?key=<secret>` query parameter
 
-The `/v1/models` endpoint is public (no auth required).
+### Filter the model list by API key
+
+`GET /v1/models` is public. By default it hides aliases served only by providers with `allowedKeys` restrictions. To see the aliases available to a key, send its secret as a bearer token or pass its configured **name** in `?key=`:
+
+```bash
+curl -H "Authorization: Bearer $PLEXUS_API_KEY" "$PLEXUS_URL/v1/models"
+curl "$PLEXUS_URL/v1/models?key=Team%20A"
+```
+
+The second example uses the key named `Team A`. On this endpoint, `?key=` filters the list without authenticating the caller. Never put the secret in the URL.
+
+Both filters respect model and provider allowlists and exclusions. If you supply both, an alias must satisfy both keys' rules. An invalid bearer token returns `401`. An unknown or unavailable key name returns `404`.
 
 ### Dynamic Attribution
 

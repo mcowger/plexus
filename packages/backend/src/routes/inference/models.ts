@@ -5,7 +5,7 @@ import type { Api, Model as PiAiModel } from '@earendil-works/pi-ai';
 import { FastifyInstance } from 'fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { getConfig } from '../../config';
+import { getConfig, isKeyDisabled } from '../../config';
 import type { ModelConfig, PlexusConfig, ProviderConfig } from '../../config';
 import {
   applyQuirkOverlay,
@@ -23,10 +23,10 @@ import { deriveShortName } from '../../services/models/short-name';
 import { PricingManager } from '../../services/observability/pricing-manager';
 import { getCatalogModel } from '../../services/pi-ai/catalog';
 import { providerAllowsKey } from '../../services/routing/key-access-policy';
-import { listAllows } from '../../services/routing/scope-match';
+import { listAllows, type ScopeLists } from '../../services/routing/scope-match';
 import {
-  attachPlexusApiKeyAuth,
-  createAuthHook,
+  configuredKeyPolicy,
+  isRequestIpAllowed,
   type PlexusApiKeyAuthResult,
   validatePlexusApiKey,
 } from '../../utils/auth';
@@ -161,53 +161,60 @@ function resolveAliasInlineTarget(
   return undefined;
 }
 
-/** Discovery follows alias references but ignores transient cooldown and capacity. */
+type DiscoveryPolicy = ScopeLists & { keyName?: string };
+
 export function discoverableModels(config: PlexusConfig, request: FastifyRequest) {
   const { keyName, keyConfig } = request as FastifyRequest & Partial<PlexusApiKeyAuthResult>;
-  const entries = Object.entries(config.models ?? {});
-  if (
-    !keyConfig?.allowedProviders?.length &&
-    !keyConfig?.excludedProviders?.length &&
-    !Object.values(config.providers ?? {}).some((provider) => provider.allowedKeys !== undefined)
-  ) {
-    if (!keyConfig?.allowedModels?.length && !keyConfig?.excludedModels?.length) return entries;
-    return entries.filter(([id]) =>
-      listAllows(keyConfig?.allowedModels, keyConfig?.excludedModels, id)
-    );
+  return visibleAliases(config, [{ keyName, ...configuredKeyPolicy(keyConfig) }]);
+}
+
+/** Discovery follows alias references but ignores transient cooldown and capacity. */
+function visibleAliases(config: PlexusConfig, policies: DiscoveryPolicy[]) {
+  const aliases = Object.entries(config.models ?? {});
+  const restrictProviders =
+    policies.some((p) => p.allowedProviders || p.excludedProviders) ||
+    Object.values(config.providers ?? {}).some((provider) => provider.allowedKeys !== undefined);
+  if (!policies.length) {
+    if (!restrictProviders) return aliases;
+    policies.push({});
+  }
+  const visited = new Set<ModelConfig>();
+  function hasAllowedTarget(model: ModelConfig): boolean {
+    if (visited.has(model)) return false;
+    visited.add(model);
+    for (const group of model.target_groups ?? []) {
+      for (const target of group.targets) {
+        if (target.enabled === false) continue;
+        if (target.alias) {
+          const nested =
+            config.models[target.alias] ??
+            Object.values(config.models).find((candidate) =>
+              candidate.additional_aliases?.includes(target.alias!)
+            );
+          if (nested && hasAllowedTarget(nested)) return true;
+          continue;
+        }
+        const provider = target.provider;
+        if (
+          provider &&
+          config.providers[provider] &&
+          config.providers[provider].enabled !== false &&
+          policies.every((p) =>
+            providerAllowsKey(provider, config.providers[provider]!, p.keyName, p)
+          )
+        )
+          return true;
+      }
+    }
+    return false;
   }
 
-  const reachable = new Map<ModelConfig, boolean>();
-  function hasTarget(model: ModelConfig): boolean {
-    const cached = reachable.get(model);
-    if (cached !== undefined) return cached;
-    reachable.set(model, false);
-    const allowed =
-      model.target_groups?.some((group) =>
-        group.targets.some((target) => {
-          if (target.enabled === false) return false;
-          if (target.alias) {
-            const ref = target.alias;
-            const nested =
-              config.models[ref] ??
-              entries.find(([, alias]) => alias.additional_aliases?.includes(ref))?.[1];
-            return !!nested && hasTarget(nested);
-          }
-          if (!target.provider) return false;
-          const provider = config.providers[target.provider];
-          return (
-            !!provider &&
-            provider.enabled !== false &&
-            providerAllowsKey(target.provider, provider, keyName, keyConfig)
-          );
-        })
-      ) ?? false;
-    reachable.set(model, allowed);
-    return allowed;
-  }
-  return entries.filter(
-    ([id, model]) =>
-      listAllows(keyConfig?.allowedModels, keyConfig?.excludedModels, id) && hasTarget(model)
-  );
+  return aliases.filter(([id, model]) => {
+    if (!policies.every((p) => listAllows(p.allowedModels, p.excludedModels, id))) return false;
+    if (!restrictProviders) return true;
+    visited.clear();
+    return hasAllowedTarget(model);
+  });
 }
 
 export async function registerModelsRoute(fastify: FastifyInstance) {
@@ -222,20 +229,39 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
    * Note: Direct provider/model syntax (e.g., "stima/gemini-2.5-flash") is NOT
    * included in this list, as it's intended for debugging only.
    */
-  fastify.get('/v1/models', { onRequest: createAuthHook().onRequest }, async (request, reply) => {
+  fastify.get('/v1/models', async (request, reply) => {
     const config = getConfig();
-    const token = request.headers.authorization?.replace(/^Bearer /i, '');
-    const auth = token && validatePlexusApiKey(token, request);
-    if (auth) attachPlexusApiKeyAuth(request, auth);
-    const visible = discoverableModels(config, request);
+    const policies: DiscoveryPolicy[] = [];
+    const authorization = request.headers.authorization;
+    const apiKey = request.headers['x-api-key'] ?? request.headers['x-goog-api-key'];
+    const query = request.query as { key?: unknown; ui?: string };
+    const keyName = query.key;
     reply.header('Vary', 'Authorization, X-Api-Key, X-Goog-Api-Key');
+    if (authorization !== undefined || apiKey !== undefined) {
+      const token =
+        authorization !== undefined
+          ? /^Bearer\s+(\S+)$/i.exec(authorization)?.[1]
+          : typeof apiKey === 'string' && apiKey;
+      const auth = token && validatePlexusApiKey(token, request);
+      if (!auth) return reply.code(401).send({ error: 'Invalid bearer token' });
+      policies.push({ keyName: auth.keyName, ...configuredKeyPolicy(auth.keyConfig) });
+    }
+    if (keyName !== undefined) {
+      if (typeof keyName !== 'string' || !keyName)
+        return reply.code(400).send({ error: 'Expected one key name' });
+      const key = config.keys && Object.hasOwn(config.keys, keyName) && config.keys[keyName];
+      if (
+        !key ||
+        isKeyDisabled(key) ||
+        !isRequestIpAllowed(request, key.allowedIps, config.trustedProxies)
+      ) {
+        return reply.code(404).send({ error: 'Key not found' });
+      }
+      policies.push({ keyName, ...configuredKeyPolicy(key) });
+    }
+    const visible = visibleAliases(config, policies);
     const metadataManager = ModelMetadataManager.getInstance();
-    // Presence of the `ui` query key (e.g. /v1/models?ui) selects the
-    // standalone HTML viewer instead of the normal JSON payload.
-    const wantsUi =
-      request.query !== null &&
-      typeof request.query === 'object' &&
-      'ui' in (request.query as Record<string, unknown>);
+    const wantsUi = 'ui' in query;
 
     const created = MODEL_CREATED_AT;
     const hasVisionFallthrough = !!config.vision_fallthrough;
@@ -450,7 +476,9 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
     // and avoids complex state invalidation logic for ETags.
     const hash = crypto.createHash('sha256').update(payloadString).digest('hex');
 
-    if (hash !== v1ModelsLastHash || !v1ModelsLastModified) {
+    // The shared modification date describes only the public catalog, not key-specific views.
+    const filtered = authorization !== undefined || apiKey !== undefined || keyName !== undefined;
+    if (!filtered && (hash !== v1ModelsLastHash || !v1ModelsLastModified)) {
       v1ModelsLastHash = hash;
       v1ModelsLastModified = new Date().toUTCString();
     }
@@ -458,7 +486,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
     // browsers heuristically serving a stale list when only Last-Modified is sent.
     reply.header('Cache-Control', 'no-cache');
     reply.header('ETag', `"${hash}"`);
-    reply.header('Last-Modified', v1ModelsLastModified);
+    if (!filtered) reply.header('Last-Modified', v1ModelsLastModified);
 
     const ifNoneMatch = request.headers['if-none-match'];
     const ifModifiedSince = request.headers['if-modified-since'];
@@ -470,8 +498,8 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
       cleanIfNoneMatch === hash || ifNoneMatch === `"${hash}"` || ifNoneMatch === hash;
 
     const lastModifiedMatches = !!(
+      !filtered &&
       ifModifiedSince &&
-      !token &&
       v1ModelsLastModified &&
       (ifModifiedSince === v1ModelsLastModified ||
         Date.parse(ifModifiedSince) >= Date.parse(v1ModelsLastModified))

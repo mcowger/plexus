@@ -19,9 +19,7 @@ export function attachKeyAccessPolicy<T extends { metadata?: Record<string, any>
   return attachConfiguredKeyPolicy(keyConfig, unifiedRequest, keyName);
 }
 
-export function attachConfiguredKeyPolicy<
-  T extends { metadata?: { plexus_metadata?: PlexusMetadata } },
->(keyConfig: KeyConfig | undefined, unifiedRequest: T, keyName: string | undefined): T {
+export function configuredKeyPolicy(keyConfig: KeyConfig | undefined) {
   // Canonical normalization: trim/strip empty entries.
   const allowedModels = keyConfig?.allowedModels?.map((entry) => entry.trim()).filter(Boolean);
   const allowedProviders = keyConfig?.allowedProviders
@@ -32,18 +30,31 @@ export function attachConfiguredKeyPolicy<
     ?.map((entry) => entry.trim())
     .filter(Boolean);
 
+  if (
+    !allowedModels?.length &&
+    !allowedProviders?.length &&
+    !excludedModels?.length &&
+    !excludedProviders?.length
+  )
+    return undefined;
+  return {
+    ...(allowedModels?.length ? { allowedModels } : {}),
+    ...(allowedProviders?.length ? { allowedProviders } : {}),
+    ...(excludedModels?.length ? { excludedModels } : {}),
+    ...(excludedProviders?.length ? { excludedProviders } : {}),
+  };
+}
+
+export function attachConfiguredKeyPolicy<
+  T extends { metadata?: { plexus_metadata?: PlexusMetadata } },
+>(keyConfig: KeyConfig | undefined, unifiedRequest: T, keyName: string | undefined): T {
+  const policy = configuredKeyPolicy(keyConfig);
   const defaultServiceTier =
     typeof keyConfig?.defaultServiceTier === 'string' && keyConfig.defaultServiceTier.trim()
       ? keyConfig.defaultServiceTier.trim()
       : undefined;
 
-  const hasAccessLists =
-    (allowedModels && allowedModels.length > 0) ||
-    (allowedProviders && allowedProviders.length > 0) ||
-    (excludedModels && excludedModels.length > 0) ||
-    (excludedProviders && excludedProviders.length > 0);
-
-  if (!keyName && !hasAccessLists && !defaultServiceTier) {
+  if (!keyName && !policy && !defaultServiceTier) {
     return unifiedRequest;
   }
 
@@ -55,16 +66,7 @@ export function attachConfiguredKeyPolicy<
         ...(unifiedRequest.metadata?.plexus_metadata || {}),
         inferenceKeyName: keyName,
         ...(defaultServiceTier ? { defaultServiceTier } : {}),
-        ...(hasAccessLists
-          ? {
-              plexus_key_policy: {
-                ...(allowedModels && allowedModels.length > 0 ? { allowedModels } : {}),
-                ...(allowedProviders && allowedProviders.length > 0 ? { allowedProviders } : {}),
-                ...(excludedModels && excludedModels.length > 0 ? { excludedModels } : {}),
-                ...(excludedProviders && excludedProviders.length > 0 ? { excludedProviders } : {}),
-              },
-            }
-          : {}),
+        ...(policy ? { plexus_key_policy: policy } : {}),
       },
     },
   };

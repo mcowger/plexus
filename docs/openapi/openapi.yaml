@@ -59,11 +59,15 @@ info:
     | `Authorization` header (no prefix) | `Authorization: sk-my-key` (server prepends `Bearer`) |
     | `x-api-key` header | `x-api-key: sk-my-key` |
     | `x-goog-api-key` header | `x-goog-api-key: sk-my-key` |
-    | `?key=` query parameter | `GET /v1/models?key=sk-my-key` |
+    | `?key=` query parameter (authenticated inference routes) | `?key=sk-my-key` |
 
 
     Keys are matched against the `secret` field of entries in the `keys`
     configuration table.
+
+    `GET /v1/models` is public. A bearer token filters the list by the key's
+    permissions. On this endpoint only, `?key=Team%20A` filters by key **name**,
+    not by secret.
 
 
     ### Management (`AdminKey`)
@@ -668,7 +672,8 @@ components:
       scheme: bearer
       description: |
         Plexus API key. The server also accepts the same value in
-        `x-api-key`, `x-goog-api-key`, or the `?key=` query string.
+        `x-api-key`, `x-goog-api-key`, or the `?key=` query string on authenticated
+        inference routes. On `GET /v1/models`, send secrets only as bearer tokens.
         Suffix the key with `:label` (e.g. `sk-abc:copilot`) to attach a
         dynamic attribution label.
     AdminKey:
