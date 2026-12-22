@@ -750,6 +750,13 @@
       "when": 1797800936450,
       "tag": "0106_add_sticky_within_group",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797915531971,
+      "tag": "0107_add_provider_allowed_keys",
+      "breakpoints": true
     }
   ]
 }
