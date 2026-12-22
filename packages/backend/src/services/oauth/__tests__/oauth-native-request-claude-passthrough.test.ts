@@ -29,7 +29,7 @@ function genuineBody() {
       },
       { type: 'text', text: "You are Claude Code, Anthropic's official CLI for Claude." },
       { type: 'text', text: 'My custom output style instructions.' },
-    ],
+    ] satisfies [unknown, unknown, unknown],
     metadata: {
       user_id: JSON.stringify({ device_id: DEVICE_ID, account_uuid: '', session_id: SESSION_ID }),
     },
@@ -70,15 +70,29 @@ describe('isGenuineClaudeCodeRequest', () => {
     expect(isGenuineClaudeCodeRequest(request)).toBe(true);
   });
 
-  test('rejects sdk-* entrypoints (user-agent and billing header)', () => {
+  test('headless sdk-cli requires the Agent SDK identity', () => {
     const request = genuineRequest();
-    request.userAgent = 'claude-cli/2.1.336 (external, sdk-cli)';
+    request.userAgent = 'claude-cli/2.1.354 (external, sdk-cli)';
+    const body = genuineBody();
+    request.originalBody = body;
+    const { system } = body;
+    system[0].text = 'x-anthropic-billing-header: cc_version=2.1.354.58f; cc_entrypoint=sdk-cli;';
     expect(isGenuineClaudeCodeRequest(request)).toBe(false);
+    system[1].text = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+    expect(isGenuineClaudeCodeRequest(request)).toBe(true);
+  });
 
-    const sdkBody = genuineRequest();
-    (sdkBody.originalBody as any).system[0].text =
-      'x-anthropic-billing-header: cc_version=2.1.336.58f; cc_entrypoint=sdk-cli;';
-    expect(isGenuineClaudeCodeRequest(sdkBody)).toBe(false);
+  test('rejects unknown SDK entrypoints even when the identity line is missing', () => {
+    const request = genuineRequest();
+    request.userAgent = 'claude-cli/2.1.354 (external, sdk-other)';
+    const body = genuineBody();
+    request.originalBody = body;
+    const { system } = body;
+    system[0].text = 'x-anthropic-billing-header: cc_version=2.1.354.58f; cc_entrypoint=sdk-other;';
+    system[1].text = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+    expect(isGenuineClaudeCodeRequest(request)).toBe(false);
+    request.originalBody = { ...body, system: [system[0], { type: 'text' }] };
+    expect(isGenuineClaudeCodeRequest(request)).toBe(false);
   });
 
   test('rejects mismatched entrypoint / identity combinations', () => {
