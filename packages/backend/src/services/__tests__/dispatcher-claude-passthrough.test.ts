@@ -201,7 +201,8 @@ describe('Dispatcher genuine Claude Code passthrough', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(body.system[0].text).toContain('cch=');
+    expect(body.system[0].text).not.toContain('cch=');
+    expect(body.system[0].text).not.toContain('cc_version=2.1.278.452');
   });
 
   test('non-genuine client on the same route still gets masked', async () => {
@@ -217,8 +218,8 @@ describe('Dispatcher genuine Claude Code passthrough', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    // Masking ran: CCH hash signed, client version replaced.
-    expect(body.system[0].text).toContain('cch=');
+    // Masking ran: billing header rebuilt, client version replaced.
+    expect(body.system[0].text).not.toContain('cch=');
     expect(body.system[0].text).not.toContain('cc_version=2.1.278.452');
     expect(JSON.parse(body.metadata.user_id).device_id).not.toBe(DEVICE_ID);
   });

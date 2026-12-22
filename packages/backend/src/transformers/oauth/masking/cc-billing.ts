@@ -6,11 +6,10 @@
  *
  * Builds the `x-anthropic-billing-header` system-prompt text block real
  * Claude Code sends as `system[0]`:
- *   "x-anthropic-billing-header: cc_version=<ver>.<hash>; cc_entrypoint=cli; cch=00000;"
+ *   "x-anthropic-billing-header: cc_version=<ver>.<hash>; cc_entrypoint=cli;"
  *
- * The `cch=00000` placeholder is intentional here — `sign-billing.ts`
- * replaces it with a real signature in a later pipeline stage, once the
- * full request body (including this block) is finalized.
+ * Current Claude Code no longer sends a `cch=` field (confirmed against
+ * `claude-cli/2.1.355`).
  */
 
 import { createHash } from 'node:crypto';
@@ -32,11 +31,10 @@ function computeBuildHash(firstUserText: string): string {
 }
 
 /**
- * Extracts the first user message's text content, for build-hash
- * computation. Operates on the parsed body (unlike the vendored version,
- * which scanned raw JSON strings to avoid a parse — we already have the
- * parsed object everywhere else in this pipeline, so there's no
- * string-scanning benefit here).
+ * Extracts the first user message's prompt text, for build-hash computation.
+ * When the content is an array of blocks (real Claude Code puts
+ * `<system-reminder>` blocks before the user's prompt), the LAST text block
+ * is the prompt and is what the captured cc_version suffix hashes.
  */
 function extractFirstUserText(body: any): string {
   const messages = Array.isArray(body?.messages) ? body.messages : [];
@@ -46,8 +44,9 @@ function extractFirstUserText(body: any): string {
   const content = firstUser.content;
   if (typeof content === 'string') return content;
   if (Array.isArray(content)) {
-    const firstText = content.find((c: any) => c?.type === 'text');
-    return typeof firstText?.text === 'string' ? firstText.text : '';
+    const textBlocks = content.filter((c: any) => c?.type === 'text' && typeof c.text === 'string');
+    const lastText = textBlocks[textBlocks.length - 1];
+    return typeof lastText?.text === 'string' ? lastText.text : '';
   }
   return '';
 }
@@ -62,7 +61,7 @@ export function buildBillingHeaderText(body: any): string {
   const firstUserText = extractFirstUserText(body);
   const buildHash = computeBuildHash(firstUserText);
   const version = ClaudeCodeVersionService.getInstance().getVersion();
-  return `${BILLING_HEADER_PREFIX} cc_version=${version}.${buildHash}; cc_entrypoint=cli; cch=00000;`;
+  return `${BILLING_HEADER_PREFIX} cc_version=${version}.${buildHash}; cc_entrypoint=cli;`;
 }
 
 export { BILLING_HEADER_PREFIX };

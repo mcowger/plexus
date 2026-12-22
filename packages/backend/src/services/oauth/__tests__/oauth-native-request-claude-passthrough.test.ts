@@ -258,8 +258,8 @@ describe('prepareOAuthNativeRequest — claude passthrough', () => {
       { callerBetas: 'claude-code-20250219' }
     );
 
-    // Masking ran: stale gateway version + CCH hash, client system prompt gone.
-    expect(prepared.body.system[0].text).toContain('cch=');
+    // Masking ran: gateway version + current billing header, client system prompt gone.
+    expect(prepared.body.system[0].text).not.toContain('cch=');
     expect(prepared.body.system[0].text).not.toContain('cc_version=2.1.278.452');
     expect(prepared.body).not.toBe(genuineBody());
   });

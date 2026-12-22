@@ -172,33 +172,6 @@ function outboundBody(callIndex: number): any {
   return JSON.parse(call[1].body as string);
 }
 
-/** The signed CCH field inside the Claude Code billing header block. */
-const CCH_PATTERN = /cch=([0-9a-f]{5});/;
-
-/**
- * Recomputes the Claude-Code billing signature (CCH) over a transmitted body,
- * replaying `transformers/oauth/masking/sign-billing.ts` exactly:
- * `sha256(JSON.stringify(body-with-the-cch=00000-placeholder)).slice(0, 5)`.
- *
- * The recompute is possible because that algorithm is a pure function of the
- * transmitted body — no salt, no clock, no secret. Restoring the placeholder
- * (same length as the signature it replaced) reconstructs the exact bytes that
- * were hashed: `signBillingHeader` rebuilds the body by spreading, which
- * preserves key order, and `JSON.parse`/`JSON.stringify` round-trip that order
- * too, so `JSON.stringify(unsigned)` here is byte-identical to what was signed.
- */
-function recomputeCch(transmittedBody: any): string {
-  const [firstBlock, ...restSystem] = transmittedBody.system as any[];
-  const unsigned = {
-    ...transmittedBody,
-    system: [
-      { ...firstBlock, text: String(firstBlock.text).replace(CCH_PATTERN, 'cch=00000;') },
-      ...restSystem,
-    ],
-  };
-  return createHash('sha256').update(JSON.stringify(unsigned)).digest('hex').slice(0, 5);
-}
-
 /**
  * A plain (no masking, no OAuth) Anthropic-Messages provider. `api_base_url`
  * uses the record/map form so getProviderTypes() resolves the 'messages' API
@@ -505,7 +478,7 @@ describe('Dispatcher Anthropic tool-id normalization', () => {
     expect(originalBodyAfter.messages[2].content[0].tool_use_id).toBe(POISONED_ID);
   });
 
-  test('Claude-masking route: tool ids are sanitized BEFORE masking/CCH signing wraps the body', async () => {
+  test('Claude-masking route: tool ids are sanitized BEFORE masking wraps the body', async () => {
     setConfigForTesting(maskedAnthropicConfig());
     fetchMock.mockImplementation(async () => messagesSuccessResponse('claude-test'));
 
@@ -525,29 +498,15 @@ describe('Dispatcher Anthropic tool-id normalization', () => {
     expect(headers['anthropic-beta']).toBeTruthy();
 
     const body = outboundBody(0);
-    // Masking markers: identity system block rebuilt + billing header signed.
+    // Masking markers: identity system block rebuilt + current billing header.
     expect(Array.isArray(body.system)).toBe(true);
     expect(body.system[0].text).toContain('x-anthropic-billing-header');
+    expect(body.system[0].text).not.toContain('cch=');
 
-    // ...and the tool ids inside that SIGNED body are the sanitized ones.
+    // The tool ids inside the masked body are the sanitized ones.
     const { toolUseIds, toolResultIds } = collectAnthropicToolIds(body);
     expect(toolUseIds).toEqual([SANITIZED_ID, VALID_ID]);
     expect(toolResultIds).toEqual([SANITIZED_ID, VALID_ID]);
-
-    // Ordering proof, not just co-presence: recompute the CCH over the body as
-    // transmitted (sanitized ids and all) and require it to match the signature
-    // actually emitted. Had normalization run AFTER signing, the emitted
-    // signature would cover the POISONED body and this would not match — the
-    // exact silent-corruption mode this adapter's placement exists to avoid.
-    const emittedCch = CCH_PATTERN.exec(body.system[0].text)?.[1];
-    expect(emittedCch).toBeDefined();
-    expect(emittedCch).not.toBe('00000');
-    expect(recomputeCch(body)).toBe<unknown>(emittedCch);
-
-    // The recompute is genuinely id-sensitive: putting the poisoned ids back
-    // changes the hash, so the match above cannot be an accident.
-    const poisonedBody = JSON.parse(JSON.stringify(body).replaceAll(SANITIZED_ID, POISONED_ID));
-    expect(recomputeCch(poisonedBody)).not.toBe(emittedCch);
 
     expect(normalizeWarns()).toHaveLength(1);
   });

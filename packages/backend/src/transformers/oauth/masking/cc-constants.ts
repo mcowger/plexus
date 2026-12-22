@@ -35,12 +35,12 @@
  * npm registry's `latest` dist-tag on startup and every 60 minutes —
  * `cc-headers.ts` and `cc-billing.ts` read it per request.
  *
- * SOURCE: latest real `@anthropic-ai/claude-code` release.
- * TO UPDATE (fallback only): check the npm registry (`npm view
- * @anthropic-ai/claude-code version`) or install the real `claude` CLI
- * and run `claude --version`.
+ * SOURCE: latest real `@anthropic-ai/claude-code` release, refreshed against
+ * `claude-cli/2.1.355 (external, cli)` via `scripts/capture-claude-code.ts`
+ * (2026-12-22).
+ * TO UPDATE (fallback only): run the `update-claude-masking` skill.
  */
-export const CC_VERSION = '2.1.280';
+export const CC_VERSION = '2.1.355';
 
 /**
  * Billing fingerprint salt + character-index selection, used to compute the
@@ -49,13 +49,12 @@ export const CC_VERSION = '2.1.280';
  * SOURCE: vendor/eliza's BILLING_HASH_SALT / BILLING_HASH_INDICES, whose
  * comment claims these match real Claude Code's `utils/fingerprint.ts`
  * computeFingerprint() algorithm (SHA256 over specific character indices of
- * the first user message, salted, truncated to 3 hex chars). Never
- * independently verified byte-for-byte against real CC — if Anthropic
- * starts rejecting this suffix specifically, the salt/indices are the first
- * thing to re-derive from a genuine Claude Code CLI network capture.
- * TO UPDATE: capture a real Claude Code request, extract the cc_version
- * suffix, and work backward from the known algorithm shape (see
- * cc-billing.ts's `computeFingerprint`).
+ * the first user message, salted, truncated to 3 hex chars). Validated
+ * against a genuine `claude-cli/2.1.355 (external, cli)` capture: the
+ * cc_version suffix replay matches the last user text block (see
+ * `scripts/capture-claude-code.ts`).
+ * TO UPDATE: run the `update-claude-masking` skill; if no candidate matches,
+ * the algorithm changed and the salt/indices need manual re-derivation.
  */
 export const BILLING_HASH_SALT = '59cf53e54c78';
 export const BILLING_HASH_INDICES: readonly number[] = [4, 7, 20];
@@ -69,30 +68,25 @@ export const BILLING_HASH_INDICES: readonly number[] = [4, 7, 20];
  * pi-ai-executor.ts, which overrides pi-ai's header via `options.headers`
  * (the last-merged / overriding source in pi-ai's `mergeHeaders()`).
  *
- * SOURCE: vendor/eliza's REQUIRED_BETAS, refreshed against a genuine
- * `claude-cli/2.1.278 (external, cli)` capture (staging traces 7387fe89 /
- * c22b69c4), which added `thinking-token-count-2026-05-13`,
- * `mid-conversation-system-2026-04-07`, and `advisor-tool-2026-03-01`.
- * `advanced-tool-use-2025-11-20` / `fast-mode-2026-02-01` are kept: the
- * capture doesn't send them, but one capture can't prove retirement and
- * dropping advertised flags risks currently-working masked traffic.
- * TO UPDATE: inspect a genuine Claude Code CLI request's `anthropic-beta`
- * header (comma-separated feature flags); Anthropic also documents current
- * beta flags at https://docs.claude.com/en/api/beta-headers as they're
- * introduced/retired.
+ * SOURCE: refreshed against a genuine `claude-cli/2.1.355 (external, cli)`
+ * capture via `scripts/capture-claude-code.ts` (2026-12-22). Anthropic also
+ * documents current beta flags at https://docs.claude.com/en/api/beta-headers.
+ * TO UPDATE: run the `update-claude-masking` skill.
  */
 export const REQUIRED_BETAS: readonly string[] = [
-  'oauth-2025-04-20',
   'claude-code-20250219',
+  'oauth-2025-04-20',
   'interleaved-thinking-2025-05-14',
+  'context-management-2025-06-27',
+  'per-turn-control-2026-07-01',
+  'mid-conversation-tool-changes-2026-07-01',
   'thinking-token-count-2026-05-13',
   'advanced-tool-use-2025-11-20',
-  'context-management-2025-06-27',
-  'prompt-caching-scope-2026-01-05',
-  'mid-conversation-system-2026-04-07',
-  'advisor-tool-2026-03-01',
   'effort-2025-11-24',
-  'fast-mode-2026-02-01',
+  'dangerous-tool-use-2026-09-03',
+  'thinking-display-updates-2026-08-18',
+  'afk-mode-2026-01-31',
+  'extended-cache-ttl-2025-04-11',
 ];
 
 /**
