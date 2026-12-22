@@ -798,15 +798,6 @@ export class MediaDispatcher {
             host.appendFailureAttempt(retryHistory, route, e, 'embeddings', canRetry);
             if (canRetry) {
               await host.recordAttemptMetric(route, request.requestId, false);
-              // Only mark as failed if cooldown was actually triggered (not a caller error)
-              if (e?.routingContext?.cooldownTriggered) {
-                CooldownManager.getInstance().markProviderFailure(
-                  route.provider,
-                  route.model,
-                  undefined,
-                  host.formatFailureReason(e, true)
-                );
-              }
               host.saveIntermediateError(request.requestId, 'embeddings', e);
               logger.warn(
                 `Failover: retrying embeddings after HTTP ${response.status} from ${route.provider}/${route.model}`
@@ -1042,15 +1033,6 @@ export class MediaDispatcher {
             host.appendFailureAttempt(retryHistory, route, e, 'transcriptions', canRetry);
             if (canRetry) {
               await host.recordAttemptMetric(route, request.requestId, false);
-              // Only mark as failed if cooldown was actually triggered (not a caller error)
-              if (e?.routingContext?.cooldownTriggered) {
-                CooldownManager.getInstance().markProviderFailure(
-                  route.provider,
-                  route.model,
-                  undefined,
-                  host.formatFailureReason(e, true)
-                );
-              }
               host.saveIntermediateError(request.requestId, 'transcriptions', e);
               logger.warn(
                 `Failover: retrying transcription after HTTP ${response.status} from ${route.provider}/${route.model}`
@@ -1292,15 +1274,6 @@ export class MediaDispatcher {
             host.appendFailureAttempt(retryHistory, route, e, 'speech', canRetry);
             if (canRetry) {
               await host.recordAttemptMetric(route, request.requestId, false);
-              // Only mark as failed if cooldown was actually triggered (not a caller error)
-              if (e?.routingContext?.cooldownTriggered) {
-                CooldownManager.getInstance().markProviderFailure(
-                  route.provider,
-                  route.model,
-                  undefined,
-                  host.formatFailureReason(e, true)
-                );
-              }
               host.saveIntermediateError(request.requestId, 'speech', e);
               logger.warn(
                 `Failover: retrying speech after HTTP ${response.status} from ${route.provider}/${route.model}`

@@ -803,8 +803,10 @@ export class Dispatcher {
     if (!isCallerError) {
       let cooldownDuration: number | undefined;
 
-      // For 429/503 errors, check Retry-After header first, then try to parse provider-specific cooldown duration
-      if (response.status === 429 || response.status === 503) {
+      // Check the Retry-After header first; for 429/503, fall back to parsing a provider-specific
+      // cooldown duration from the error body
+      const isThrottleStatus = response.status === 429 || response.status === 503;
+      if (isThrottleStatus || response.status === 403) {
         const retryAfterHeader = response.headers.get('retry-after');
         if (retryAfterHeader) {
           const seconds = parseFloat(retryAfterHeader);
@@ -818,7 +820,7 @@ export class Dispatcher {
           }
         }
 
-        if (!cooldownDuration) {
+        if (!cooldownDuration && isThrottleStatus) {
           // Get provider type for parser lookup
           cooldownDuration = parseCooldownDurationForProvider(
             resolveCooldownProviderType(route),
@@ -829,7 +831,8 @@ export class Dispatcher {
       }
 
       // Mark provider+model as failed with optional duration
-      // For non-429 errors, cooldownDuration will be undefined and default (10 minutes) will be used
+      // Without an upstream duration, the default exponential backoff is used.
+      // This is the only place an HTTP failure is counted; failover paths must not mark it again.
       cooldownManager.markProviderFailure(
         route.provider,
         route.model,
