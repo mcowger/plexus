@@ -38,6 +38,7 @@ import { sanitizeHeaders } from '../../utils/sanitize-headers';
 import { wireEarlyDisconnectDetection, wireUpstreamTimeout } from '../../utils/timeout';
 import { collectMultipartUpload } from './_multipart';
 import { saveQuotaBlockedUsage, saveQuotaExceededUsage } from './_quota-error';
+import { discoverableModels } from './models';
 
 type JobParams = { Params: { id: string } };
 
@@ -374,9 +375,9 @@ export async function registerVideosRoute(
   });
 
   /** GET /v1/videos/models: video-typed aliases from config, with catalog capabilities when known. */
-  fastify.get('/v1/videos/models', async () => {
+  fastify.get('/v1/videos/models', async (request) => {
     const config = getConfig();
-    const data = Object.entries(config.models ?? {})
+    const data = discoverableModels(config, request)
       .filter(([, model]) => model.type === 'video')
       .map(([id, model]) => {
         const metadata = resolveModelMetadata(id, model, config.providers)?.metadata;

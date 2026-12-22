@@ -84,6 +84,8 @@ export function ProviderAdvancedEditor({
   const [isExtraBodyOpen, setIsExtraBodyOpen] = useState(false);
   const [isStallOpen, setIsStallOpen] = useState(false);
   const [isCompactionOpen, setIsCompactionOpen] = useState(false);
+  const [keyNames, setKeyNames] = useState<{ name: string; disabled: boolean }[] | null>(null);
+  const [keysError, setKeysError] = useState(false);
 
   // pi-ai provider dropdown
   const [piProviders, setPiProviders] = useState<string[]>([]);
@@ -98,6 +100,24 @@ export function ProviderAdvancedEditor({
         /* non-fatal — custom quirks remain available */
       });
   }, []);
+
+  useEffect(() => {
+    if (!isOpen || editingProvider.allowedKeys === undefined) return;
+    let cancelled = false;
+    setKeysError(false);
+    setKeyNames(null);
+    api
+      .getInferenceKeyNames()
+      .then((keys) => {
+        if (!cancelled) setKeyNames(keys);
+      })
+      .catch(() => {
+        if (!cancelled) setKeysError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, editingProvider.allowedKeys === undefined]);
 
   // Resolve `- auto -` to the concrete pi-ai provider matching the current
   // endpoint URLs / OAuth provider (same lookup as new-provider auto-detect).
@@ -141,6 +161,84 @@ export function ProviderAdvancedEditor({
       </button>
       {isOpen && (
         <div className="border-border-glass mt-1 ml-5 flex flex-col gap-3 border-l pl-3">
+          <div className="flex flex-col gap-2">
+            <label
+              className="font-body text-text-secondary text-[13px] font-medium"
+              htmlFor="provider-key-access"
+            >
+              Inference key access
+            </label>
+            <select
+              id="provider-key-access"
+              className="border-border-glass bg-bg-subtle text-text rounded-md border px-3 py-2 text-sm"
+              value={editingProvider.allowedKeys === undefined ? 'all' : 'selected'}
+              onChange={(event) =>
+                setEditingProvider((prev) => ({
+                  ...prev,
+                  allowedKeys: event.target.value === 'all' ? undefined : [],
+                }))
+              }
+            >
+              <option value="all">All inference keys (unrestricted)</option>
+              <option value="selected">Selected inference keys</option>
+            </select>
+            <p className="text-text-muted text-xs">
+              {editingProvider.allowedKeys === undefined
+                ? 'Any inference key can use this provider, subject to its own restrictions.'
+                : 'Only selected key names can use this provider. Selecting none denies all inference keys.'}
+            </p>
+            {editingProvider.allowedKeys !== undefined && (
+              <div className="flex flex-col gap-1">
+                {keysError && (
+                  <p className="text-status-error text-xs">
+                    Could not load inference keys. Saved names are preserved.
+                  </p>
+                )}
+                {!keyNames && !keysError && (
+                  <p className="text-text-muted text-xs">Loading inference keys...</p>
+                )}
+                {keyNames && keyNames.length === 0 && editingProvider.allowedKeys.length === 0 && (
+                  <p className="text-text-muted text-xs">No inference keys configured.</p>
+                )}
+                <div className="max-h-48 overflow-y-auto">
+                  {[
+                    ...(keyNames ?? []),
+                    ...editingProvider.allowedKeys
+                      .filter((name) => !keyNames?.some((key) => key.name === name))
+                      .map((name) => ({ name, disabled: false })),
+                  ].map((key) => {
+                    const missing =
+                      keyNames !== null && !keyNames.some((item) => item.name === key.name);
+                    return (
+                      <label
+                        key={key.name}
+                        className="text-text-secondary flex cursor-pointer items-center gap-2 py-1 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={editingProvider.allowedKeys!.includes(key.name)}
+                          onChange={(event) =>
+                            setEditingProvider((prev) => ({
+                              ...prev,
+                              allowedKeys: event.target.checked
+                                ? [...(prev.allowedKeys ?? []), key.name]
+                                : (prev.allowedKeys ?? []).filter((name) => name !== key.name),
+                            }))
+                          }
+                        />
+                        <span className="break-all">{key.name}</span>
+                        {missing && <span className="text-text-muted text-xs">(missing)</span>}
+                        {key.disabled && (
+                          <span className="text-text-muted text-xs">(disabled or expired)</span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Model Autosync */}
           <div className="flex flex-col">
             <div className="hover:bg-bg-hover flex flex-wrap items-center gap-3 py-1">

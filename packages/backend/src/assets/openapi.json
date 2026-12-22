@@ -1419,7 +1419,7 @@
           "Inference — Models"
         ],
         "summary": "List configured aliases (public)",
-        "description": "Returns all configured model aliases. If an alias has a `metadata`\nblock, the response includes enriched OpenRouter-style fields. When\navailable, `pricing.tiers` lists context-length pricing bands; aliases can\nalso define these under `metadata.overrides.pricing.tiers`.\n\nThis endpoint computes a SHA-256 hash of the fully serialized JSON\nresponse to provide `ETag` and `Last-Modified` headers. Computing the\nhash on the fly is explicitly accepted as benchmarks show it is\nextremely fast (<0.01ms). It supports `If-None-Match` and\n`If-Modified-Since` headers to return a 304 Not Modified status.\n",
+        "description": "Returns aliases available to the supplied inference key. Without a valid\nkey, aliases that require provider access through `allowedKeys` are hidden.\nShared aliases remain visible if any target permits access. If an alias has a `metadata`\nblock, the response includes enriched OpenRouter-style fields. When\navailable, `pricing.tiers` lists context-length pricing bands; aliases can\nalso define these under `metadata.overrides.pricing.tiers`.\n\nThis endpoint computes a SHA-256 hash of the fully serialized JSON\nresponse to provide `ETag` and `Last-Modified` headers. Computing the\nhash on the fly is explicitly accepted as benchmarks show it is\nextremely fast (<0.01ms). It supports `If-None-Match` and\n`If-Modified-Since` headers to return a 304 Not Modified status.\n",
         "security": [],
         "responses": {
           "200": {
@@ -16036,6 +16036,14 @@
             "type": "boolean",
             "default": true,
             "description": "When false, this provider is excluded from all routing decisions.\n"
+          },
+          "allowedKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Exact Plexus inference key names, not secrets. Omit to allow any key or set to [] to deny all keys. Each key's provider restrictions also apply, including for direct routing and raw passthrough. PATCH with null to clear.\n"
           },
           "raw_passthrough": {
             "type": "object",

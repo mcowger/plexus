@@ -22,6 +22,30 @@ describe('pi-ai quirk source persistence', () => {
     await closeDatabase();
   });
 
+  it('round-trips provider key restrictions including an empty list and clearing', async () => {
+    const provider = ProviderConfigSchema.parse({
+      api_base_url: 'https://example.test/v1',
+      api_key: 'provider-secret',
+      allowedKeys: ['active-key', 'deleted-key'],
+    });
+    await repo.saveProvider('restricted', provider);
+    expect((await repo.getProvider('restricted'))?.allowedKeys).toEqual([
+      'active-key',
+      'deleted-key',
+    ]);
+    expect((await repo.getAllProviders()).restricted?.allowedKeys).toEqual([
+      'active-key',
+      'deleted-key',
+    ]);
+
+    await repo.saveProvider('restricted', { ...provider, allowedKeys: [] });
+    expect((await repo.getProvider('restricted'))?.allowedKeys).toEqual([]);
+
+    const { allowedKeys: _, ...unrestricted } = provider;
+    await repo.saveProvider('restricted', unrestricted);
+    expect((await repo.getProvider('restricted'))?.allowedKeys).toBeUndefined();
+  });
+
   it('round-trips pi_ai_provider on a provider and pi_ai_model_id on each model', async () => {
     const provider: ProviderConfig = {
       api_base_url: 'https://api.anthropic.com/v1',

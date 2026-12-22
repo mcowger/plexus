@@ -96,6 +96,48 @@ describe('provider auto-compat persistence', () => {
   });
 });
 
+describe('provider inference key restrictions', () => {
+  beforeEach(() => {
+    localStorage.setItem('plexus_admin_key', 'test-admin-key');
+    setLocation('http://localhost/ui/providers');
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    jest.restoreAllMocks();
+  });
+
+  it('roundtrips key names and distinguishes deny-all from unrestricted', async () => {
+    const fetchMock = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            named: { allowedKeys: ['active', 'deleted'] },
+            denied: { allowedKeys: [] },
+            unrestricted: {},
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValue(new Response(null, { status: 200 }));
+
+    const providers = await api.getProviders();
+    expect(providers.map((provider) => provider.allowedKeys)).toEqual([
+      ['active', 'deleted'],
+      [],
+      undefined,
+    ]);
+    for (const provider of providers) await api.saveProvider(provider, provider.id);
+    const bodies = fetchMock.mock.calls
+      .slice(1)
+      .map((call) => JSON.parse((call[1] as RequestInit).body as string));
+    expect(bodies.map((body) => body.allowedKeys)).toEqual([['active', 'deleted'], [], null]);
+    await api.saveProvider(providers[2]);
+    const createBody = JSON.parse((fetchMock.mock.calls[4][1] as RequestInit).body as string);
+    expect(createBody).not.toHaveProperty('allowedKeys');
+  });
+});
+
 describe('provider optional field clearing on save', () => {
   beforeEach(() => {
     localStorage.setItem('plexus_admin_key', 'test-admin-key');

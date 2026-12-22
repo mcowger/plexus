@@ -210,6 +210,17 @@ export const restart = async (): Promise<{ success: boolean; message: string }> 
   return res.json();
 };
 
+export const getInferenceKeyNames = async (): Promise<{ name: string; disabled: boolean }[]> => {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/keys`);
+  if (!res.ok) throw new Error('Failed to fetch keys');
+  const keys = (await res.json()) as Record<string, { disabledAt?: number; expiresAt?: number }>;
+  return Object.entries(keys).map(([name, key]) => ({
+    name,
+    disabled:
+      key.disabledAt !== undefined || (key.expiresAt !== undefined && key.expiresAt <= Date.now()),
+  }));
+};
+
 export const getKeys = async (): Promise<KeyConfig[]> => {
   try {
     const res = await fetchWithAuth(`${API_BASE}/v0/management/keys`);
@@ -346,6 +357,7 @@ export const deleteProvider = async (
 };
 
 interface RawBackendProvider {
+  allowedKeys?: string[] | null;
   display_name?: string;
   type?: string | string[];
   api_base_url?: string | Record<string, string>;
@@ -419,6 +431,7 @@ export const getProviders = async (): Promise<Provider[]> => {
         oauthProvider: val.oauth_provider,
         oauthAccount: val.oauth_account,
         enabled: val.enabled !== false,
+        allowedKeys: val.allowedKeys ?? undefined,
         useClaudeMasking: val.useClaudeMasking === true,
         messagesBearerAuth: val.messages_bearer_auth === true,
         geminiThinkingEnabled: val.gemini_thinking_enabled === true,
@@ -510,6 +523,7 @@ export const saveProvider = async (provider: Provider, oldId?: string): Promise<
     api_key: provider.apiKey,
     oauth_provider: oauthProvider ?? clearValue,
     enabled: provider.enabled,
+    allowedKeys: provider.allowedKeys ?? clearValue,
     useClaudeMasking: provider.useClaudeMasking,
     messages_bearer_auth: provider.messagesBearerAuth === true,
     geminiThinkingEnabled: provider.geminiThinkingEnabled,

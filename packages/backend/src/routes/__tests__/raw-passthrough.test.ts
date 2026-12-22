@@ -4,7 +4,7 @@ import http from 'node:http';
 import { EventStreamCodec } from '@smithy/core/event-streams';
 import Fastify, { type FastifyInstance } from 'fastify';
 
-import { setConfigForTesting } from '../../config';
+import { getConfig, setConfigForTesting } from '../../config';
 import { StallInspector } from '../../services/inspectors/stall-inspector';
 import { DebugManager } from '../../services/observability/debug-manager';
 import type { UsageStorageService } from '../../services/observability/usage-storage';
@@ -191,6 +191,17 @@ describe('raw passthrough routes', () => {
       payload: '{}',
     });
 
+    expect(response.statusCode).toBe(403);
+    expect(captured.url).toBeUndefined();
+  });
+
+  test('raw permission cannot bypass exact provider key names', async () => {
+    getConfig().providers.openrouter!.allowedKeys = ['Allowed', 'plexus-secret'];
+    const response = await fastify.inject({
+      method: 'GET',
+      url: '/raw/openrouter/v1/models',
+      headers: { authorization: 'Bearer plexus-secret' },
+    });
     expect(response.statusCode).toBe(403);
     expect(captured.url).toBeUndefined();
   });

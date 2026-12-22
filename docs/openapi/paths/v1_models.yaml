@@ -3,7 +3,9 @@ get:
     - Inference — Models
   summary: List configured aliases (public)
   description: |
-    Returns all configured model aliases. If an alias has a `metadata`
+    Returns aliases available to the supplied inference key. Without a valid
+    key, aliases that require provider access through `allowedKeys` are hidden.
+    Shared aliases remain visible if any target permits access. If an alias has a `metadata`
     block, the response includes enriched OpenRouter-style fields. When
     available, `pricing.tiers` lists context-length pricing bands; aliases can
     also define these under `metadata.overrides.pricing.tiers`.

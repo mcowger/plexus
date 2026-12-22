@@ -27,6 +27,7 @@ import {
   isMultipartValueEntry,
   readMultipartFileBuffer,
 } from './_multipart';
+import { discoverableModels } from './models';
 
 /**
  * Normalised view of a multipart image-edit upload, shared by both ingress
@@ -259,9 +260,9 @@ export async function registerImagesRoute(
   fastify.post('/v1/images/generations', imageGenerationHandler);
 
   /** GET /v1/images/models: image-typed aliases from config, with catalog capabilities when known. */
-  fastify.get('/v1/images/models', async () => {
+  fastify.get('/v1/images/models', async (request) => {
     const config = getConfig();
-    const data = Object.entries(config.models ?? {})
+    const data = discoverableModels(config, request)
       .filter(([, model]) => model.type === 'image')
       .map(([id, model]) => {
         const metadata = resolveModelMetadata(id, model, config.providers)?.metadata;

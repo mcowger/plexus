@@ -6,7 +6,7 @@ import { FastifyInstance } from 'fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { getConfig } from '../../config';
-import type { ModelConfig, ProviderConfig } from '../../config';
+import type { ModelConfig, PlexusConfig, ProviderConfig } from '../../config';
 import {
   applyQuirkOverlay,
   resolveInlineQuirks,
@@ -22,6 +22,14 @@ import {
 import { deriveShortName } from '../../services/models/short-name';
 import { PricingManager } from '../../services/observability/pricing-manager';
 import { getCatalogModel } from '../../services/pi-ai/catalog';
+import { providerAllowsKey } from '../../services/routing/key-access-policy';
+import { listAllows } from '../../services/routing/scope-match';
+import {
+  attachPlexusApiKeyAuth,
+  createAuthHook,
+  type PlexusApiKeyAuthResult,
+  validatePlexusApiKey,
+} from '../../utils/auth';
 import { renderModelsUiPage } from './models-ui';
 
 let v1ModelsLastHash: string | null = null;
@@ -153,6 +161,55 @@ function resolveAliasInlineTarget(
   return undefined;
 }
 
+/** Discovery follows alias references but ignores transient cooldown and capacity. */
+export function discoverableModels(config: PlexusConfig, request: FastifyRequest) {
+  const { keyName, keyConfig } = request as FastifyRequest & Partial<PlexusApiKeyAuthResult>;
+  const entries = Object.entries(config.models ?? {});
+  if (
+    !keyConfig?.allowedProviders?.length &&
+    !keyConfig?.excludedProviders?.length &&
+    !Object.values(config.providers ?? {}).some((provider) => provider.allowedKeys !== undefined)
+  ) {
+    if (!keyConfig?.allowedModels?.length && !keyConfig?.excludedModels?.length) return entries;
+    return entries.filter(([id]) =>
+      listAllows(keyConfig?.allowedModels, keyConfig?.excludedModels, id)
+    );
+  }
+
+  const reachable = new Map<ModelConfig, boolean>();
+  function hasTarget(model: ModelConfig): boolean {
+    const cached = reachable.get(model);
+    if (cached !== undefined) return cached;
+    reachable.set(model, false);
+    const allowed =
+      model.target_groups?.some((group) =>
+        group.targets.some((target) => {
+          if (target.enabled === false) return false;
+          if (target.alias) {
+            const ref = target.alias;
+            const nested =
+              config.models[ref] ??
+              entries.find(([, alias]) => alias.additional_aliases?.includes(ref))?.[1];
+            return !!nested && hasTarget(nested);
+          }
+          if (!target.provider) return false;
+          const provider = config.providers[target.provider];
+          return (
+            !!provider &&
+            provider.enabled !== false &&
+            providerAllowsKey(target.provider, provider, keyName, keyConfig)
+          );
+        })
+      ) ?? false;
+    reachable.set(model, allowed);
+    return allowed;
+  }
+  return entries.filter(
+    ([id, model]) =>
+      listAllows(keyConfig?.allowedModels, keyConfig?.excludedModels, id) && hasTarget(model)
+  );
+}
+
 export async function registerModelsRoute(fastify: FastifyInstance) {
   /**
    * GET /v1/models
@@ -165,8 +222,13 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
    * Note: Direct provider/model syntax (e.g., "stima/gemini-2.5-flash") is NOT
    * included in this list, as it's intended for debugging only.
    */
-  fastify.get('/v1/models', async (request, reply) => {
+  fastify.get('/v1/models', { onRequest: createAuthHook().onRequest }, async (request, reply) => {
     const config = getConfig();
+    const token = request.headers.authorization?.replace(/^Bearer /i, '');
+    const auth = token && validatePlexusApiKey(token, request);
+    if (auth) attachPlexusApiKeyAuth(request, auth);
+    const visible = discoverableModels(config, request);
+    reply.header('Vary', 'Authorization, X-Api-Key, X-Goog-Api-Key');
     const metadataManager = ModelMetadataManager.getInstance();
     // Presence of the `ui` query key (e.g. /v1/models?ui) selects the
     // standalone HTML viewer instead of the normal JSON payload.
@@ -182,8 +244,8 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
       config.models,
       config.providers ?? {}
     );
-    const codexEfforts = await Promise.all(Object.keys(config.models).map(resolveCodexEfforts));
-    const models = Object.entries(config.models).map(([aliasId, modelConfig], index) => {
+    const codexEfforts = await Promise.all(visible.map(([id]) => resolveCodexEfforts(id)));
+    const models = visible.map(([aliasId, modelConfig], index) => {
       const automaticIdentity = resolveAutomaticModelIdentity(
         aliasId,
         modelConfig,
@@ -409,6 +471,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
 
     const lastModifiedMatches = !!(
       ifModifiedSince &&
+      !token &&
       v1ModelsLastModified &&
       (ifModifiedSince === v1ModelsLastModified ||
         Date.parse(ifModifiedSince) >= Date.parse(v1ModelsLastModified))
@@ -585,11 +648,11 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
  * These routes are registered in the authenticated inference scope.
  */
 export async function registerMuseCodeModelsRoute(fastify: FastifyInstance) {
-  const handler = async (_request: FastifyRequest, reply: FastifyReply) => {
+  const handler = async (request: FastifyRequest, reply: FastifyReply) => {
     const config = getConfig();
     const metadataManager = ModelMetadataManager.getInstance();
 
-    const data = Object.entries(config.models).flatMap(([id, modelConfig]) => {
+    const data = discoverableModels(config, request).flatMap(([id, modelConfig]) => {
       const metadata = resolveModelMetadata(
         id,
         modelConfig,

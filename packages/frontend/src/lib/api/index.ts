@@ -54,6 +54,7 @@ export const api = {
 
   // Keys
   getKeys: settingsApi.getKeys,
+  getInferenceKeyNames: settingsApi.getInferenceKeyNames,
   saveKey: settingsApi.saveKey,
   disableKey: settingsApi.disableKey,
   deleteKey: settingsApi.deleteKey,

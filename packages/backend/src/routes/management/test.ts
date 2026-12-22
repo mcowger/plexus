@@ -65,11 +65,15 @@ export async function registerTestRoutes(
         .code(429)
         .send({ error: buildQuotaExceededError([quota.blockedGlobal]).message });
     const unified = attachQuotaContext(
-      attachConfiguredKeyPolicy<UnifiedChatRequest>(key, {
-        model: slug,
-        incomingApiType: apiType,
-        messages: [],
-      }),
+      attachConfiguredKeyPolicy<UnifiedChatRequest>(
+        key,
+        {
+          model: slug,
+          incomingApiType: apiType,
+          messages: [],
+        },
+        keyName
+      ),
       quota
     );
     try {

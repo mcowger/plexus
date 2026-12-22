@@ -5,6 +5,7 @@ import {
   ModelProviderConfig,
   ModelTarget,
   type ModelTargetGroup,
+  type PlexusConfig,
   ProviderConfig,
 } from '../../config';
 import {
@@ -20,6 +21,7 @@ import { logger } from '../../utils/logger';
 import { ConcurrencyTracker } from '../runtime/concurrency-tracker';
 import { CooldownManager } from '../runtime/cooldown-manager';
 import { BackgroundExplorer } from './background-explorer';
+import type { RouteAccess } from './key-access-policy';
 import { EnrichedModelTarget } from './selectors/base';
 import { SelectorFactory } from './selectors/factory';
 import { type ServiceTierSplit, splitServiceTierSuffix } from './service-tier-suffix';
@@ -71,24 +73,12 @@ function findAlias(config: ReturnType<typeof getConfig>, modelName: string) {
 }
 
 async function filterGroupTargets(
-  groupTargets: ModelTarget[],
+  enabledTargets: (ModelTarget & { provider: string; model: string })[],
   config: ReturnType<typeof getConfig>,
   alias: ModelConfig,
   incomingApiType?: string,
   logModelName?: string
 ): Promise<EnrichedModelTarget[]> {
-  if (groupTargets.length === 0) return [];
-
-  // 1. Filter out disabled targets and disabled providers
-  const enabledTargets = groupTargets.filter(
-    (target): target is ModelTarget & { provider: string; model: string } => {
-      if (target.enabled === false) return false;
-      if (!target.provider || !target.model) return false;
-      const providerConfig = config.providers[target.provider];
-      return !!providerConfig && providerConfig.enabled !== false;
-    }
-  );
-
   if (enabledTargets.length === 0) return [];
 
   // 2. Cooldown filter
@@ -525,9 +515,21 @@ async function buildGroupCandidates(
   canonicalModel: string,
   sessionKey: string | null | undefined,
   visited: Set<string>,
-  preview: boolean
+  preview: boolean,
+  access?: RouteAccess
 ): Promise<RouteResult[]> {
-  const concreteTargets = group.targets.filter((t) => !t.alias);
+  const concreteTargets = group.targets.filter(
+    (target): target is ModelTarget & { provider: string; model: string } => {
+      if (target.alias || !target.provider || !target.model || target.enabled === false)
+        return false;
+      const provider = config.providers[target.provider];
+      return (
+        !!provider &&
+        provider.enabled !== false &&
+        (!access || access.allows(target.provider, provider))
+      );
+    }
+  );
 
   const enriched = await filterGroupTargets(
     concreteTargets,
@@ -575,7 +577,8 @@ async function buildGroupCandidates(
       incomingApiType,
       sessionKey,
       visited,
-      preview
+      preview,
+      access
     );
     // Rewrite metadata to the outer alias so downstream logic (extraBody,
     // advanced behaviors, context limits, vision fallthrough, compaction,
@@ -590,7 +593,12 @@ async function buildGroupCandidates(
     }
   }
 
-  if (!preview) BackgroundExplorer.getInstance()?.maybeTrigger(group, alias.type);
+  if (!preview && concreteTargets.length > 0) {
+    BackgroundExplorer.getInstance()?.maybeTrigger(
+      { ...group, targets: concreteTargets },
+      alias.type
+    );
+  }
 
   return merged;
 }
@@ -617,7 +625,8 @@ export class Router {
     incomingApiType?: string,
     sessionKey?: string | null,
     visited: Set<string> = new Set(),
-    preview = false
+    preview = false,
+    access?: RouteAccess
   ): Promise<RouteResult[]> {
     const config = getConfig();
 
@@ -639,7 +648,8 @@ export class Router {
             canonicalModel,
             sessionKey,
             withVisited(visited, canonicalModel),
-            preview
+            preview,
+            access
           );
           return dedupeCandidates(results);
         }
@@ -684,7 +694,8 @@ export class Router {
         canonicalModel,
         sessionKey,
         nextVisited,
-        preview
+        preview,
+        access
       );
       // Promote the first eligible match before flattening loses the group boundary.
       if (stickyPick && !foundSticky) {
@@ -718,7 +729,8 @@ export class Router {
   static async resolve(
     modelName: string,
     incomingApiType?: string,
-    preview = false
+    preview = false,
+    access?: RouteAccess
   ): Promise<RouteResult> {
     const config = getConfig();
 
@@ -747,7 +759,8 @@ export class Router {
               canonicalModel,
               null,
               withVisited(new Set(), canonicalModel),
-              preview
+              preview,
+              access
             );
 
             const [target] = dedupeCandidates(candidates);
@@ -776,7 +789,7 @@ export class Router {
         // Fall through to resolveDirect (which will likely 404 as an unknown provider/model).
       }
 
-      return Router.resolveDirect(modelName, config);
+      return Router.resolveDirect(modelName, config, access);
     }
 
     const { alias, canonicalModel } = findAlias(config, modelName);
@@ -801,12 +814,11 @@ export class Router {
           canonicalModel,
           null,
           visited,
-          preview
+          preview,
+          access
         );
 
         if (candidates.length === 0) continue;
-
-        if (!preview) BackgroundExplorer.getInstance()?.maybeTrigger(group, alias.type);
 
         const deduped = dedupeCandidates(candidates);
         const target = deduped[0]!;
@@ -829,7 +841,8 @@ export class Router {
 
   private static resolveDirect(
     modelName: string,
-    config: ReturnType<typeof getConfig>
+    config: PlexusConfig,
+    access?: RouteAccess
   ): RouteResult {
     const withoutPrefix = modelName.substring(7);
     const firstSlashIndex = withoutPrefix.indexOf('/');
@@ -859,6 +872,8 @@ export class Router {
       error.routingContext = { statusCode: 404 };
       throw error;
     }
+
+    if (access && !access.allows(providerId, providerConfig)) access.assertAuthorized();
 
     if (providerConfig.maxConcurrency != null) {
       const count = ConcurrencyTracker.getInstance().getProviderCount(providerId);

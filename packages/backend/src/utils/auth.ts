@@ -12,15 +12,17 @@ export function attachKeyAccessPolicy<T extends { metadata?: Record<string, any>
   request: FastifyRequest,
   unifiedRequest: T
 ): T {
-  const { keyConfig } = request as FastifyRequest & { keyConfig?: KeyConfig };
-  return attachConfiguredKeyPolicy(keyConfig, unifiedRequest);
+  const { keyConfig, keyName } = request as FastifyRequest & {
+    keyConfig?: KeyConfig;
+    keyName?: string;
+  };
+  return attachConfiguredKeyPolicy(keyConfig, unifiedRequest, keyName);
 }
 
 export function attachConfiguredKeyPolicy<
   T extends { metadata?: { plexus_metadata?: PlexusMetadata } },
->(keyConfig: KeyConfig | undefined, unifiedRequest: T): T {
+>(keyConfig: KeyConfig | undefined, unifiedRequest: T, keyName: string | undefined): T {
   // Canonical normalization: trim/strip empty entries.
-  // Dispatcher's getKeyAccessPolicy() trusts this is already clean.
   const allowedModels = keyConfig?.allowedModels?.map((entry) => entry.trim()).filter(Boolean);
   const allowedProviders = keyConfig?.allowedProviders
     ?.map((entry) => entry.trim())
@@ -41,7 +43,7 @@ export function attachConfiguredKeyPolicy<
     (excludedModels && excludedModels.length > 0) ||
     (excludedProviders && excludedProviders.length > 0);
 
-  if (!hasAccessLists && !defaultServiceTier) {
+  if (!keyName && !hasAccessLists && !defaultServiceTier) {
     return unifiedRequest;
   }
 
@@ -51,6 +53,7 @@ export function attachConfiguredKeyPolicy<
       ...(unifiedRequest.metadata || {}),
       plexus_metadata: {
         ...(unifiedRequest.metadata?.plexus_metadata || {}),
+        inferenceKeyName: keyName,
         ...(defaultServiceTier ? { defaultServiceTier } : {}),
         ...(hasAccessLists
           ? {
@@ -78,7 +81,7 @@ export function isRequestIpAllowed(
 
 export interface PlexusApiKeyAuthResult {
   keyName: string;
-  keyConfig: unknown;
+  keyConfig: KeyConfig;
   attribution: string | null;
 }
 
@@ -110,17 +113,12 @@ export function validatePlexusApiKey(
 
   const { secretPart, attributionPart } = splitApiKeyAttribution(key);
 
-  logger.silly(`Looking for secret: ${secretPart.substring(0, 15)}`);
-  logger.silly(`Available keys config: ${JSON.stringify(config.keys)}`);
-
   const entry = Object.entries(config.keys).find(
     ([_, k]) => (k as { secret: string }).secret === secretPart
   );
 
   if (!entry) {
     logger.silly(`Auth FAILED - no matching key`);
-    logger.error(`Auth FAILED - no matching key for secret: ${secretPart}`);
-    logger.error(`Available keys config: ${JSON.stringify(config.keys)}`);
     return null;
   }
 

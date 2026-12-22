@@ -23,6 +23,7 @@ type ProviderRow = {
   displayName: string | null;
   apiBaseUrl: unknown;
   apiKey: string | null;
+  allowedKeys: unknown;
   oauthProviderType: string | null;
   oauthCredentialId: number | null;
   enabled: unknown;
@@ -229,6 +230,7 @@ export class ProviderRepository {
       displayName: config.display_name ?? null,
       apiBaseUrl: toJson(config.api_base_url),
       apiKey: encryptField(config.api_key ?? null),
+      allowedKeys: config.allowedKeys !== undefined ? toJson(config.allowedKeys) : null,
       oauthProviderType: config.oauth_provider ?? null,
       oauthCredentialId,
       enabled: fromBool(config.enabled !== false),
@@ -583,6 +585,7 @@ export class ProviderRepository {
       api_base_url: apiBaseUrl ?? '',
       ...(row.displayName ? { display_name: row.displayName } : {}),
       ...(decryptedApiKey ? { api_key: decryptedApiKey } : {}),
+      ...(row.allowedKeys != null ? { allowedKeys: parseJson<string[]>(row.allowedKeys) } : {}),
       ...(row.oauthProviderType ? { oauth_provider: row.oauthProviderType } : {}),
       ...(oauthAccountId ? { oauth_account: oauthAccountId } : {}),
       enabled: toBool(row.enabled),

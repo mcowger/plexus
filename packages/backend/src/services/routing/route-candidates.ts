@@ -2,7 +2,7 @@ import type { UnifiedChatRequest } from '../../types/unified';
 import type { RetryAttemptRecord } from '../dispatch/dispatcher-types';
 import { QuotaEnforcer } from '../quota/quota-enforcer';
 import { buildQuotaExceededError } from '../quota/quota-middleware';
-import { applyKeyAccessPolicy } from './key-access-policy';
+import { type PolicyRequest, RouteAccess } from './key-access-policy';
 import { Router, type RouteResult } from './router';
 
 export type AppendSkippedAttempt = (
@@ -11,6 +11,28 @@ export type AppendSkippedAttempt = (
   reason: string,
   apiType?: string
 ) => void;
+
+export async function resolveAuthorizedCandidates(
+  request: PolicyRequest,
+  apiType?: string,
+  sessionKey?: string | null,
+  preview = false,
+  baseModel?: string
+): Promise<RouteResult[]> {
+  const model = baseModel ?? request.model;
+  const access = new RouteAccess(request, apiType || 'chat', baseModel);
+  const candidates = await Router.resolveCandidates(
+    model,
+    apiType,
+    sessionKey,
+    undefined,
+    preview,
+    access
+  );
+  access.assertAuthorized();
+  if (candidates.length) return candidates;
+  return [await Router.resolve(model, apiType, preview, access)];
+}
 
 /** Resolves usable targets for a request, including access and quota filtering. */
 export async function resolveRouteCandidates(
@@ -25,30 +47,14 @@ export async function resolveRouteCandidates(
   const { model: routedModel, serviceTier } = Router.splitServiceTier(request.model);
   if (serviceTier) request.serviceTier = serviceTier;
 
-  let candidates = await Router.resolveCandidates(
-    routedModel,
+  const candidates = await resolveAuthorizedCandidates(
+    request,
     request.incomingApiType,
     sessionKey,
-    undefined,
-    preview
+    preview,
+    serviceTier ? routedModel : undefined
   );
-
-  // Fallback for direct/provider/model syntax and legacy single-route behavior.
-  if (candidates.length === 0) {
-    candidates = [await Router.resolve(routedModel, request.incomingApiType, preview)];
-  }
-
-  if (candidates.length === 0) {
-    throw new Error(`No route candidates found for model '${request.model}'`);
-  }
-
   const apiType = request.incomingApiType || 'chat';
-  candidates = applyKeyAccessPolicy(
-    { ...request, baseModel: serviceTier ? routedModel : undefined },
-    candidates,
-    apiType
-  );
-
   const quotaContext = request.metadata?.plexus_metadata?.plexus_quota_context ?? null;
   if (!quotaContext) return candidates;
 
