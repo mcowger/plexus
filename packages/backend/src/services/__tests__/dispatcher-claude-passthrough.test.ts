@@ -65,7 +65,7 @@ function genuineBody() {
       },
       { type: 'text', text: "You are Claude Code, Anthropic's official CLI for Claude." },
       { type: 'text', text: 'My custom output style instructions.' },
-    ],
+    ] satisfies [unknown, unknown, unknown],
     metadata: {
       user_id: JSON.stringify({ device_id: DEVICE_ID, account_uuid: '', session_id: SESSION_ID }),
     },
@@ -148,6 +148,41 @@ describe('Dispatcher genuine Claude Code passthrough', () => {
     // No synthetic reminder injected into the conversation.
     expect(body.messages).toHaveLength(1);
     expect(JSON.stringify(body.messages)).not.toContain('system-reminder');
+  });
+
+  test('sdk-cli preserves the Agent SDK prompt, tools, history and session', async () => {
+    setConfigForTesting(maskedAnthropicConfig());
+    fetchMock.mockImplementation(async () => upstreamOk());
+    const request = genuineRequest();
+    const ua = 'claude-cli/2.1.354 (external, sdk-cli, agent-sdk/0.3.326)';
+    request.userAgent = ua;
+    const body = genuineBody();
+    body.system[0].text =
+      'x-anthropic-billing-header: cc_version=2.1.354.58f; cc_entrypoint=sdk-cli;';
+    body.system[1].text = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+    const original = {
+      ...body,
+      tools: [{ name: 'ToolSearch', input_schema: { type: 'object' } }],
+      messages: [
+        ...body.messages,
+        {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_1', name: 'ToolSearch', input: {} }],
+        },
+        { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }] },
+      ],
+    };
+    request.originalBody = structuredClone(original);
+
+    await new Dispatcher().dispatch(request);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({
+      'user-agent': ua,
+      'x-claude-code-session-id': SESSION_ID,
+    });
+    expect(JSON.parse(init.body as string)).toEqual({ ...original, model: 'claude-test' });
   });
 
   test('genuine fingerprint on a transformer-rebuilt body still gets masked', async () => {

@@ -43,10 +43,12 @@
 /** Real CC tool name -> its required top-level input parameters (order-independent). */
 export const CC_TOOL_REFERENCE: Readonly<Record<string, readonly string[]>> = {
   Agent: ['description', 'prompt'],
+  AskUserQuestion: ['questions'],
   Bash: ['command'],
   CronCreate: ['cron', 'prompt'],
   CronDelete: ['id'],
   CronList: [],
+  DeferredToolPlaceholder: [],
   DesignSync: ['method'],
   Edit: ['file_path', 'old_string', 'new_string'],
   EnterWorktree: [],
@@ -64,6 +66,7 @@ export const CC_TOOL_REFERENCE: Readonly<Record<string, readonly string[]>> = {
   SendMessage: ['to', 'message'],
   Skill: ['skill'],
   TaskStop: [],
+  ToolSearch: ['query'],
   WaitForMcpServers: [],
   WebFetch: ['url', 'prompt'],
   WebSearch: ['query'],

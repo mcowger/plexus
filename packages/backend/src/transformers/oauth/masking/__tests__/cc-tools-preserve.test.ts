@@ -43,7 +43,6 @@ describe('stripDescriptionsAndInjectSyntheticTools — tool descriptions', () =>
   it('still prepends the synthetic Claude Code tools', () => {
     const out = stripDescriptionsAndInjectSyntheticTools({ tools: customTools() });
     expect(out.tools.some((t: any) => t.name === 'Agent')).toBe(true);
-    expect(out.tools.some((t: any) => t.name === 'NotebookEdit')).toBe(true);
   });
 
   it('server-side tools stay byte-identical (no description key added)', () => {

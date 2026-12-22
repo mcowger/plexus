@@ -146,15 +146,17 @@ const CLAUDE_AGENT_SDK_IDENTITY_LINE =
   "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
 
 /**
- * Entrypoint labels accepted as genuine Claude Code clients, each mapped to
- * the identity line it must carry. `cli` is the stock client; `Paseo` is
- * Paseo's Claude Agent SDK launch (set through `CLAUDE_CODE_ENTRYPOINT`).
- * Anything else (notably the `sdk-*` labels that Anthropic meters at a higher
- * rate) is masked and relabelled `cli`.
+ * Preserve sdk-cli so providers apply their SDK billing and eligibility rules.
+ * Headless Claude Code uses a different identity with --append-system-prompt.
+ * Unlisted entrypoints still take the masking path.
  */
-const IDENTITY_LINE_BY_ENTRYPOINT: Readonly<Record<string, string>> = {
-  cli: CLAUDE_CODE_IDENTITY_LINE,
-  Paseo: CLAUDE_AGENT_SDK_IDENTITY_LINE,
+const IDENTITY_LINES_BY_ENTRYPOINT: Readonly<Record<string, readonly string[]>> = {
+  cli: [CLAUDE_CODE_IDENTITY_LINE],
+  Paseo: [CLAUDE_AGENT_SDK_IDENTITY_LINE],
+  'sdk-cli': [
+    CLAUDE_AGENT_SDK_IDENTITY_LINE,
+    "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+  ],
 };
 
 /**
@@ -246,7 +248,10 @@ export function isGenuineClaudeCodeRequest(request: UnifiedChatRequest): boolean
   // UA entrypoint, billing entrypoint and identity line must all agree.
   const billingEntrypoint = BILLING_ENTRYPOINT_PATTERN.exec(billingText)?.[1];
   if (!billingEntrypoint || billingEntrypoint !== userAgentEntrypoint) return false;
-  if (system[1]?.text !== IDENTITY_LINE_BY_ENTRYPOINT[billingEntrypoint]) return false;
+  const identity = system[1]?.text;
+  const allowed = IDENTITY_LINES_BY_ENTRYPOINT[billingEntrypoint];
+  if (typeof identity !== 'string' || !Array.isArray(allowed) || !allowed.includes(identity))
+    return false;
 
   const userId = parseClaudeCodeUserId(body.metadata?.user_id);
   if (!userId) return false;

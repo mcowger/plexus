@@ -50,7 +50,7 @@ describe('masked response tool names', () => {
     const { body, reverseResponseFrame } = prepare(KILO_TOOLS);
     const wireNames = body.tools
       .map((tool: any) => tool.name)
-      .filter((name: string) => name !== 'Agent' && name !== 'NotebookEdit');
+      .filter((name: string) => name !== 'Agent');
 
     expect(wireNames).toHaveLength(KILO_TOOLS.length);
     expect(
