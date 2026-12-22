@@ -1,5 +1,5 @@
 import { findUnresolvedPresetVars, isOAuthPlaceholderUrl } from '@plexus/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { formatMeterValue } from '../components/quota/MeterValue';
@@ -137,7 +137,12 @@ export function useProviderForm() {
   // up here automatically with no frontend change.
   const [oauthProviders, setOauthProviders] = useState<OAuthProviderInfo[]>([]);
   const [oauthProvidersStatus, setOauthProvidersStatus] = useState<OAuthProvidersStatus>('loading');
-  const OAUTH_PROVIDERS = oauthProviders.map((p) => ({ value: p.id, label: p.name }));
+  // Memoized: the credential check effect depends on it, so a new array on every
+  // render would restart that check without end.
+  const OAUTH_PROVIDERS = useMemo(
+    () => oauthProviders.map((p) => ({ value: p.id, label: p.name })),
+    [oauthProviders]
+  );
   const [customCheckerIds, setCustomCheckerIds] = useState<string[]>([]);
   const [quotas, setQuotas] = useState<QuotaCheckerInfo[]>([]);
   const [quotasLoading, setQuotasLoading] = useState(true);
