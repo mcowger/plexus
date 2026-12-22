@@ -82,8 +82,7 @@ export function applyClaudeCodeMasking(payloadStr: string): ClaudeCodeMaskingRes
 
   let payload = applyToolRenames(parsedPayload, toolRenamePairs);
   payload = stripDescriptionsAndInjectSyntheticTools(payload, toolRenamePairs);
-  // A computed rename above may target one of the reserved synthetic tool
-  // names (Agent/NotebookEdit), producing a duplicate Anthropic rejects with
+  // A computed rename above may target Agent, producing a duplicate rejected with
   // `400 tools: Tool names must be unique.`. This is a defensive backstop;
   // in practice the tool-fingerprint shapes are designed to avoid it (see
   // cc-collision-shape.ts).

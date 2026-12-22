@@ -6,17 +6,7 @@
  * That request was rejected by Anthropic with
  * `400 tools: Tool names must be unique.` (duplicate Glob/Grep from the
  * vendored synthetic-tool injector colliding with pi-ai's own tool
- * renames), and later — after that fix — with an overage/non-CC billing
- * rejection (`You're out of extra usage.`) caused by two further gaps:
- * the CCH signature was never computed (always the literal `cch=00000`
- * placeholder), and the caller's real system prompt rode through to
- * Anthropic unmodified instead of being replaced/relocated like a genuine
- * Claude Code session's would be.
- *
- * This test locks in all three fixes against a fixture built from the real
- * trace's tool-name distribution (see fixtures.ts) so a future change to
- * any pipeline stage that reintroduces one of these regressions fails here
- * first.
+ * renames).
  */
 
 import { describe, expect, it, test } from 'bun:test';
@@ -35,13 +25,12 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
     expect(uniqueNames.size).toBe(names.length);
   });
 
-  it('injects the synthetic Claude Code tools (Agent, NotebookEdit) with no collision', () => {
+  it('adds Agent without advertising an unavailable NotebookEdit tool', () => {
     const { payload } = applyClaudeCodeMasking(JSON.stringify(buildPiAiOutputFixture()));
     const names: string[] = payload.tools.map((t: any) => t.name);
 
-    // Agent/NotebookEdit have no client-side collision and survive.
     expect(names).toContain('Agent');
-    expect(names).toContain('NotebookEdit');
+    expect(names).not.toContain('NotebookEdit');
 
     // Glob/Grep/TodoRead are no longer injected as synthetic stubs — real
     // Claude Code stopped sending these (confirmed against a genuine
@@ -54,8 +43,7 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
     expect(names).toContain('mcp__client__Glob');
     expect(names).toContain('mcp__client__Grep');
 
-    // 161 fixture tools + 2 synthetic (Agent, NotebookEdit) - 0 collisions = 163.
-    expect(payload.tools).toHaveLength(buildFixtureTools().length + 2);
+    expect(payload.tools).toHaveLength(buildFixtureTools().length + 1);
   });
 
   it('namespaces every non-CC caller tool under a single mcp__client__ server', () => {
@@ -165,6 +153,28 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
     expect(content).toContain(input.system[1].text);
     expect(content).toContain('synthetic/workspace');
     expect(content).toContain('Synthetic agent rules');
+  });
+
+  it('preserves current built-in tools, selection and history when masking', () => {
+    const tools = [
+      { name: 'AskUserQuestion', input_schema: { required: ['questions'] } },
+      { name: 'ToolSearch', input_schema: { required: ['query'] } },
+      { name: 'DeferredToolPlaceholder', input_schema: {} },
+      { name: 'NotebookEdit', input_schema: { required: ['notebook_path', 'new_source'] } },
+    ];
+    const tool_choice = { type: 'tool', name: 'ToolSearch' };
+    const messages = [
+      {
+        role: 'assistant',
+        content: [
+          { type: 'tool_use', name: 'ToolSearch', id: 'toolu_1', input: { query: 'Read' } },
+        ],
+      },
+    ];
+    const { payload } = applyClaudeCodeMasking(JSON.stringify({ tools, messages, tool_choice }));
+    expect(payload.tools.filter((tool: { name: string }) => tool.name !== 'Agent')).toEqual(tools);
+    expect(payload.tool_choice).toEqual(tool_choice);
+    expect(payload.messages).toEqual(messages);
   });
 
   it('signs the CCH — never sends the unsigned 00000 placeholder', () => {

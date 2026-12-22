@@ -130,13 +130,4 @@ export const CC_SYNTHETIC_TOOLS: readonly {
       required: ['prompt'],
     },
   },
-  {
-    name: 'NotebookEdit',
-    description: 'Edit notebook cells',
-    input_schema: {
-      type: 'object',
-      properties: { notebook_path: { type: 'string' }, cell_index: { type: 'integer' } },
-      required: ['notebook_path'],
-    },
-  },
 ];

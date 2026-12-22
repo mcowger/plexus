@@ -182,7 +182,7 @@ describe('Dispatcher genuine Claude Code passthrough', () => {
       'user-agent': ua,
       'x-claude-code-session-id': SESSION_ID,
     });
-    expect(JSON.parse(init.body as string)).toMatchObject({ ...original, model: 'claude-test' });
+    expect(JSON.parse(init.body as string)).toEqual({ ...original, model: 'claude-test' });
   });
 
   test('genuine fingerprint on a transformer-rebuilt body still gets masked', async () => {

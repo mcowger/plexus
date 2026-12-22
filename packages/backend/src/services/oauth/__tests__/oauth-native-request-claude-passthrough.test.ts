@@ -82,6 +82,19 @@ describe('isGenuineClaudeCodeRequest', () => {
     expect(isGenuineClaudeCodeRequest(request)).toBe(true);
   });
 
+  test('accepts the appended prompt identity only for sdk-cli', () => {
+    const request = genuineRequest();
+    const body = genuineBody();
+    request.originalBody = body;
+    body.system[1].text =
+      "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.";
+    expect(isGenuineClaudeCodeRequest(request)).toBe(false);
+    request.userAgent = 'claude-cli/2.1.354 (external, sdk-cli)';
+    body.system[0].text =
+      'x-anthropic-billing-header: cc_version=2.1.354.58f; cc_entrypoint=sdk-cli;';
+    expect(isGenuineClaudeCodeRequest(request)).toBe(true);
+  });
+
   test('rejects unknown SDK entrypoints even when the identity line is missing', () => {
     const request = genuineRequest();
     request.userAgent = 'claude-cli/2.1.354 (external, sdk-other)';
