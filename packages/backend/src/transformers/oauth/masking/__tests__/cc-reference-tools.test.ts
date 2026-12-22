@@ -17,7 +17,7 @@ describe('matchesReferenceShape', () => {
 
   it('matches a reference tool with no required params when given an empty array', () => {
     expect(matchesReferenceShape('ListAgents', [])).toBe(true);
-    expect(matchesReferenceShape('Workflow', [])).toBe(true);
+    expect(matchesReferenceShape('DeferredToolPlaceholder', [])).toBe(true);
   });
 
   it('does not match when the caller has an extra required param', () => {
@@ -48,9 +48,8 @@ describe('matchesReferenceShape', () => {
     // Current Claude Code omits JSON Schema's optional `required` key for
     // tools whose parameters are all optional.
     expect(matchesReferenceShape('ListAgents', undefined)).toBe(true);
-    expect(matchesReferenceShape('EnterWorktree', undefined)).toBe(true);
     expect(matchesReferenceShape('ScheduleWakeup', undefined)).toBe(true);
-    expect(matchesReferenceShape('Workflow', undefined)).toBe(true);
+    expect(matchesReferenceShape('DeferredToolPlaceholder', undefined)).toBe(true);
     expect(matchesReferenceShape('Bash', undefined)).toBe(false);
   });
 

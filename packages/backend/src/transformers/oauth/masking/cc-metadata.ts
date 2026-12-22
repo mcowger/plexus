@@ -5,15 +5,13 @@
  * de-vendoring rationale).
  *
  * Real Claude Code sends a `metadata.user_id` field whose value is itself a
- * JSON string encoding a per-installation `device_id` and a per-process
- * `session_id`:
- *   {"metadata":{"user_id":"{\"device_id\":\"<64 hex chars>\",\"session_id\":\"<uuid>\"}"}}
+ * JSON string encoding a per-installation `device_id`, account, per-process
+ * `session_id`, and entrypoint:
+ *   {"metadata":{"user_id":"{\"device_id\":\"<64 hex>\",\"account_uuid\":\"\",\"session_id\":\"<uuid>\",\"cc_entrypoint\":\"cli\"}"}}
  *
- * SOURCE: confirmed against a genuine v2-masked request in debug trace
- * 17404760-e986-49b3-8a20-f1a4a469a0ac's `transformedRequest.metadata`
- * field (produced by the vendored pipeline before this de-vendoring).
- * TO UPDATE: capture a real Claude Code CLI request's `metadata` field if
- * Anthropic ever changes this shape.
+ * SOURCE: confirmed against a genuine `claude-cli/2.1.355 (external, cli)`
+ * capture via `scripts/capture-claude-code.ts` (2026-12-22).
+ * TO UPDATE: run the `update-claude-masking` skill.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -27,13 +25,18 @@ const DEVICE_ID = randomBytes(32).toString('hex');
 
 /**
  * Injects (or overwrites) `body.metadata.user_id` with the Claude Code
- * device_id/session_id shape.
+ * device_id/account_uuid/session_id/cc_entrypoint shape.
  *
  * @param body - Parsed JSON request body
  * @returns New body object with `metadata.user_id` set
  */
 export function injectClaudeCodeMetadata(body: any): any {
-  const metaValue = JSON.stringify({ device_id: DEVICE_ID, session_id: INSTANCE_SESSION_ID });
+  const metaValue = JSON.stringify({
+    device_id: DEVICE_ID,
+    account_uuid: '',
+    session_id: INSTANCE_SESSION_ID,
+    cc_entrypoint: 'cli',
+  });
   return {
     ...body,
     metadata: { ...body.metadata, user_id: metaValue },

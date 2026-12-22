@@ -7,9 +7,9 @@
  * found to be mostly dead weight for this use case: half its layers
  * (`stripSystemConfig`, assistant-prefill strip, thinking-block strip) are
  * either eliza-specific no-ops for any other client or speculative behavior
- * never confirmed necessary for our traffic; the CCH-signing gap it left
- * (see sign-billing.ts) and the tool-rename dictionary gap it left (see
- * registry.ts) were the actual production bugs this pipeline exists to fix.
+ * never confirmed necessary for our traffic; the tool-rename dictionary gap
+ * it left (see registry.ts) was one of the actual production bugs this
+ * pipeline exists to fix.
  * v1 (`transformers/oauth/oauth-claude.ts`) already proves the eliza
  * dependency was never load-bearing for Claude Code fingerprinting in
  * general — it has zero vendor/eliza imports. The remaining genuinely
@@ -37,9 +37,8 @@
  *      Claude Code system-prompt shape; relocate the caller's real system
  *      content into the first user message.
  *   6. `injectClaudeCodeMetadata()` — set `metadata.user_id` to the
- *      device_id/session_id shape real Claude Code sends.
- *   7. `signBillingHeader()` — sign the CCH placeholder over the finalized
- *      body. Must run last so the signature covers everything above.
+ *      device_id/account_uuid/session_id/cc_entrypoint shape real Claude Code
+ *      sends.
  */
 
 import { injectClaudeCodeIdentity } from './cc-identity';
@@ -48,7 +47,6 @@ import { stripDescriptionsAndInjectSyntheticTools } from './cc-tools';
 import { dedupeSyntheticToolCollisions } from './dedupe';
 import { buildToolRenamePairs } from './registry';
 import { applyToolRenames } from './rename-apply';
-import { signBillingHeader } from './sign-billing';
 import type { RenamePair } from './types';
 
 export interface ClaudeCodeMaskingResult {
@@ -65,9 +63,8 @@ export interface ClaudeCodeMaskingResult {
  * @param payloadStr - JSON-stringified request body, as produced by pi-ai's
  *   `buildParams()` (already has pi-ai's own CC identity block + tool
  *   renames for pi-ai's fixed 17-tool list applied — this pipeline extends
- *   that to the caller's full tool surface and fixes the two gaps pi-ai
- *   doesn't cover: the caller's raw system prompt passing through, and the
- *   unsigned CCH placeholder)
+ *   that to the caller's full tool surface and fixes the gap pi-ai doesn't
+ *   cover: the caller's raw system prompt passing through)
  */
 export function applyClaudeCodeMasking(payloadStr: string): ClaudeCodeMaskingResult {
   const parsedPayload = JSON.parse(payloadStr);
@@ -89,7 +86,6 @@ export function applyClaudeCodeMasking(payloadStr: string): ClaudeCodeMaskingRes
   payload = dedupeSyntheticToolCollisions(payload);
   payload = injectClaudeCodeIdentity(payload);
   payload = injectClaudeCodeMetadata(payload);
-  payload = signBillingHeader(payload);
 
   return { payload, toolRenamePairs };
 }

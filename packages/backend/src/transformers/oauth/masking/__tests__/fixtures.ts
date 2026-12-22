@@ -1,8 +1,7 @@
 /**
  * Anonymized fixture generator reproducing the tool/system-prompt shape of
  * production debug trace 17404760-e986-49b3-8a20-f1a4a469a0ac (the request
- * that surfaced the CCH-signing and system-prompt-passthrough gaps fixed in
- * cc-identity.ts / sign-billing.ts).
+ * that surfaced the system-prompt-passthrough gap fixed in cc-identity.ts).
  *
  * The real trace's system prompt contains the reporting user's actual
  * absolute file paths and private repo instructions — this generator
@@ -193,7 +192,7 @@ This file is a placeholder for regression-test purposes.
  * `applyClaudeCodeMasking()` — i.e. AFTER pi-ai's own `buildParams()` has
  * already run (CC identity block prepended, its own 9 tool renames
  * applied) but BEFORE our pipeline's tool renames / synthetic injection /
- * identity replacement / CCH signing.
+ * identity replacement.
  */
 export function buildPiAiOutputFixture(): any {
   return {

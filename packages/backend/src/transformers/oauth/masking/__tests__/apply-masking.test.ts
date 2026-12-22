@@ -133,7 +133,7 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
     );
     // Static CC prompt, not the caller's system prompt.
     expect(payload.system[2].text).toMatch(
-      /^You are an interactive agent that helps users with software engineering tasks\./
+      /^\nYou are an agent working with the user toward their goals/
     );
     expect(payload.system[2].text).not.toContain('synthetic/workspace');
     expect(payload.system[2].text).not.toContain('AGENTS.md');
@@ -160,7 +160,7 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
       { name: 'AskUserQuestion', input_schema: { required: ['questions'] } },
       { name: 'ToolSearch', input_schema: { required: ['query'] } },
       { name: 'DeferredToolPlaceholder', input_schema: {} },
-      { name: 'NotebookEdit', input_schema: { required: ['notebook_path', 'new_source'] } },
+      { name: 'ListAgents', input_schema: {} },
     ];
     const tool_choice = { type: 'tool', name: 'ToolSearch' };
     const messages = [
@@ -177,12 +177,14 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
     expect(payload.messages).toEqual(messages);
   });
 
-  it('signs the CCH — never sends the unsigned 00000 placeholder', () => {
+  it('emits the current billing header shape without a CCH field', () => {
     const { payload } = applyClaudeCodeMasking(JSON.stringify(buildPiAiOutputFixture()));
 
     const billingText = payload.system[0].text as string;
-    expect(billingText).not.toContain('cch=00000');
-    expect(billingText).toMatch(/cch=[0-9a-f]{5};/);
+    expect(billingText).toMatch(
+      /^x-anthropic-billing-header: cc_version=\d+\.\d+\.\d+\.[0-9a-f]{3}; cc_entrypoint=cli;$/
+    );
+    expect(billingText).not.toContain('cch=');
   });
 
   it('produces a deterministic signature for identical input (no accidental randomness)', () => {
@@ -206,6 +208,8 @@ describe('applyClaudeCodeMasking (regression: debug trace 17404760-e986-49b3-8a2
     const { payload } = applyClaudeCodeMasking(JSON.stringify(buildPiAiOutputFixture()));
     const userId = JSON.parse(payload.metadata.user_id);
     expect(userId.session_id).toBe(getStainlessHeaders()['x-claude-code-session-id']);
+    expect(userId.account_uuid).toBe('');
+    expect(userId.cc_entrypoint).toBe('cli');
   });
 
   describe('tool description preservation (end-to-end wiring)', () => {
