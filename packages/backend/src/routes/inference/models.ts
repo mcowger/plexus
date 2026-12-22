@@ -5,8 +5,8 @@ import type { Api, Model as PiAiModel } from '@earendil-works/pi-ai';
 import { FastifyInstance } from 'fastify';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { getConfig } from '../../config';
-import type { ModelConfig, ProviderConfig } from '../../config';
+import { getConfig, isKeyDisabled } from '../../config';
+import type { ModelConfig, PlexusConfig, ProviderConfig } from '../../config';
 import {
   applyQuirkOverlay,
   resolveInlineQuirks,
@@ -22,6 +22,8 @@ import {
 import { deriveShortName } from '../../services/models/short-name';
 import { PricingManager } from '../../services/observability/pricing-manager';
 import { getCatalogModel } from '../../services/pi-ai/catalog';
+import { listAllows, type ScopeLists } from '../../services/routing/scope-match';
+import { configuredKeyPolicy, isRequestIpAllowed, validatePlexusApiKey } from '../../utils/auth';
 import { renderModelsUiPage } from './models-ui';
 
 let v1ModelsLastHash: string | null = null;
@@ -153,6 +155,48 @@ function resolveAliasInlineTarget(
   return undefined;
 }
 
+function visibleAliases(config: PlexusConfig, policies: ScopeLists[]) {
+  const aliases = Object.keys(config.models);
+  if (!policies.length) return aliases;
+
+  const restrictProviders = policies.some((p) => p.allowedProviders || p.excludedProviders);
+  const visited = new Set<ModelConfig>();
+  function hasAllowedTarget(model: ModelConfig): boolean {
+    if (visited.has(model)) return false;
+    visited.add(model);
+    for (const group of model.target_groups ?? []) {
+      for (const target of group.targets) {
+        if (target.enabled === false) continue;
+        if (target.alias) {
+          const nested =
+            config.models[target.alias] ??
+            Object.values(config.models).find((candidate) =>
+              candidate.additional_aliases?.includes(target.alias!)
+            );
+          if (nested && hasAllowedTarget(nested)) return true;
+          continue;
+        }
+        const provider = target.provider;
+        if (
+          provider &&
+          config.providers[provider] &&
+          config.providers[provider].enabled !== false &&
+          policies.every((p) => listAllows(p.allowedProviders, p.excludedProviders, provider))
+        )
+          return true;
+      }
+    }
+    return false;
+  }
+
+  return aliases.filter((id) => {
+    if (!policies.every((p) => listAllows(p.allowedModels, p.excludedModels, id))) return false;
+    if (!restrictProviders) return true;
+    visited.clear();
+    return hasAllowedTarget(config.models[id]!);
+  });
+}
+
 export async function registerModelsRoute(fastify: FastifyInstance) {
   /**
    * GET /v1/models
@@ -167,13 +211,35 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
    */
   fastify.get('/v1/models', async (request, reply) => {
     const config = getConfig();
+    const policies: ScopeLists[] = [];
+    const authorization = request.headers.authorization;
+    const query = request.query as { key?: unknown; ui?: string };
+    const keyName = query.key;
+    reply.header('Vary', 'Authorization');
+    if (authorization !== undefined) {
+      const token = /^Bearer\s+(\S+)$/i.exec(authorization)?.[1];
+      const auth = token && validatePlexusApiKey(token, request);
+      if (!auth) return reply.code(401).send({ error: 'Invalid bearer token' });
+      const policy = configuredKeyPolicy(auth.keyConfig);
+      if (policy) policies.push(policy);
+    }
+    if (keyName !== undefined) {
+      if (typeof keyName !== 'string' || !keyName)
+        return reply.code(400).send({ error: 'Expected one key name' });
+      const key = config.keys && Object.hasOwn(config.keys, keyName) && config.keys[keyName];
+      if (
+        !key ||
+        isKeyDisabled(key) ||
+        !isRequestIpAllowed(request, key.allowedIps, config.trustedProxies)
+      ) {
+        return reply.code(404).send({ error: 'Key not found' });
+      }
+      const policy = configuredKeyPolicy(key);
+      if (policy) policies.push(policy);
+    }
+    const aliases = visibleAliases(config, policies);
     const metadataManager = ModelMetadataManager.getInstance();
-    // Presence of the `ui` query key (e.g. /v1/models?ui) selects the
-    // standalone HTML viewer instead of the normal JSON payload.
-    const wantsUi =
-      request.query !== null &&
-      typeof request.query === 'object' &&
-      'ui' in (request.query as Record<string, unknown>);
+    const wantsUi = 'ui' in query;
 
     const created = MODEL_CREATED_AT;
     const hasVisionFallthrough = !!config.vision_fallthrough;
@@ -182,8 +248,9 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
       config.models,
       config.providers ?? {}
     );
-    const codexEfforts = await Promise.all(Object.keys(config.models).map(resolveCodexEfforts));
-    const models = Object.entries(config.models).map(([aliasId, modelConfig], index) => {
+    const codexEfforts = await Promise.all(aliases.map(resolveCodexEfforts));
+    const models = aliases.map((aliasId, index) => {
+      const modelConfig = config.models[aliasId]!;
       const automaticIdentity = resolveAutomaticModelIdentity(
         aliasId,
         modelConfig,
@@ -388,7 +455,9 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
     // and avoids complex state invalidation logic for ETags.
     const hash = crypto.createHash('sha256').update(payloadString).digest('hex');
 
-    if (hash !== v1ModelsLastHash || !v1ModelsLastModified) {
+    // The shared modification date describes only the public catalog, not key-specific views.
+    const filtered = authorization !== undefined || keyName !== undefined;
+    if (!filtered && (hash !== v1ModelsLastHash || !v1ModelsLastModified)) {
       v1ModelsLastHash = hash;
       v1ModelsLastModified = new Date().toUTCString();
     }
@@ -396,7 +465,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
     // browsers heuristically serving a stale list when only Last-Modified is sent.
     reply.header('Cache-Control', 'no-cache');
     reply.header('ETag', `"${hash}"`);
-    reply.header('Last-Modified', v1ModelsLastModified);
+    if (!filtered) reply.header('Last-Modified', v1ModelsLastModified);
 
     const ifNoneMatch = request.headers['if-none-match'];
     const ifModifiedSince = request.headers['if-modified-since'];
@@ -408,6 +477,7 @@ export async function registerModelsRoute(fastify: FastifyInstance) {
       cleanIfNoneMatch === hash || ifNoneMatch === `"${hash}"` || ifNoneMatch === hash;
 
     const lastModifiedMatches = !!(
+      !filtered &&
       ifModifiedSince &&
       v1ModelsLastModified &&
       (ifModifiedSince === v1ModelsLastModified ||

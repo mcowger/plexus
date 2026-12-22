@@ -16,9 +16,7 @@ export function attachKeyAccessPolicy<T extends { metadata?: Record<string, any>
   return attachConfiguredKeyPolicy(keyConfig, unifiedRequest);
 }
 
-export function attachConfiguredKeyPolicy<
-  T extends { metadata?: { plexus_metadata?: PlexusMetadata } },
->(keyConfig: KeyConfig | undefined, unifiedRequest: T): T {
+export function configuredKeyPolicy(keyConfig: KeyConfig | undefined) {
   // Canonical normalization: trim/strip empty entries.
   // Dispatcher's getKeyAccessPolicy() trusts this is already clean.
   const allowedModels = keyConfig?.allowedModels?.map((entry) => entry.trim()).filter(Boolean);
@@ -30,18 +28,31 @@ export function attachConfiguredKeyPolicy<
     ?.map((entry) => entry.trim())
     .filter(Boolean);
 
+  if (
+    !allowedModels?.length &&
+    !allowedProviders?.length &&
+    !excludedModels?.length &&
+    !excludedProviders?.length
+  )
+    return undefined;
+  return {
+    ...(allowedModels?.length ? { allowedModels } : {}),
+    ...(allowedProviders?.length ? { allowedProviders } : {}),
+    ...(excludedModels?.length ? { excludedModels } : {}),
+    ...(excludedProviders?.length ? { excludedProviders } : {}),
+  };
+}
+
+export function attachConfiguredKeyPolicy<
+  T extends { metadata?: { plexus_metadata?: PlexusMetadata } },
+>(keyConfig: KeyConfig | undefined, unifiedRequest: T): T {
+  const policy = configuredKeyPolicy(keyConfig);
   const defaultServiceTier =
     typeof keyConfig?.defaultServiceTier === 'string' && keyConfig.defaultServiceTier.trim()
       ? keyConfig.defaultServiceTier.trim()
       : undefined;
 
-  const hasAccessLists =
-    (allowedModels && allowedModels.length > 0) ||
-    (allowedProviders && allowedProviders.length > 0) ||
-    (excludedModels && excludedModels.length > 0) ||
-    (excludedProviders && excludedProviders.length > 0);
-
-  if (!hasAccessLists && !defaultServiceTier) {
+  if (!policy && !defaultServiceTier) {
     return unifiedRequest;
   }
 
@@ -52,16 +63,7 @@ export function attachConfiguredKeyPolicy<
       plexus_metadata: {
         ...(unifiedRequest.metadata?.plexus_metadata || {}),
         ...(defaultServiceTier ? { defaultServiceTier } : {}),
-        ...(hasAccessLists
-          ? {
-              plexus_key_policy: {
-                ...(allowedModels && allowedModels.length > 0 ? { allowedModels } : {}),
-                ...(allowedProviders && allowedProviders.length > 0 ? { allowedProviders } : {}),
-                ...(excludedModels && excludedModels.length > 0 ? { excludedModels } : {}),
-                ...(excludedProviders && excludedProviders.length > 0 ? { excludedProviders } : {}),
-              },
-            }
-          : {}),
+        ...(policy ? { plexus_key_policy: policy } : {}),
       },
     },
   };
@@ -78,7 +80,7 @@ export function isRequestIpAllowed(
 
 export interface PlexusApiKeyAuthResult {
   keyName: string;
-  keyConfig: unknown;
+  keyConfig: KeyConfig;
   attribution: string | null;
 }
 
@@ -110,17 +112,12 @@ export function validatePlexusApiKey(
 
   const { secretPart, attributionPart } = splitApiKeyAttribution(key);
 
-  logger.silly(`Looking for secret: ${secretPart.substring(0, 15)}`);
-  logger.silly(`Available keys config: ${JSON.stringify(config.keys)}`);
-
   const entry = Object.entries(config.keys).find(
     ([_, k]) => (k as { secret: string }).secret === secretPart
   );
 
   if (!entry) {
     logger.silly(`Auth FAILED - no matching key`);
-    logger.error(`Auth FAILED - no matching key for secret: ${secretPart}`);
-    logger.error(`Available keys config: ${JSON.stringify(config.keys)}`);
     return null;
   }
 

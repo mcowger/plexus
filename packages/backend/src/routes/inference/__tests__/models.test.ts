@@ -21,6 +21,50 @@ afterEach(() => {
 // ─── Basic alias listing (backward-compat) ──────────────
 
 describe('GET /v1/models', () => {
+  it('filters by bearer secret and key name without widening either scope', async () => {
+    const app = Fastify();
+    await registerModelsRoute(app);
+    setConfigForTesting({
+      keys: {
+        client: {
+          secret: 'sk-client',
+          allowedModels: [' fast ', 'nested', 'blocked'],
+          excludedModels: ['blocked'],
+        },
+        'Team A': { secret: 'sk-team', allowedProviders: ['a'], excludedModels: ['fast'] },
+        disabled: { secret: 'sk-disabled', disabledAt: 1 },
+      },
+      providers: { a: {}, b: {} },
+      models: {
+        fast: { target_groups: [{ targets: [{ provider: 'a', model: 'one' }] }] },
+        nested: { target_groups: [{ targets: [{ alias: 'fast' }] }] },
+        blocked: { target_groups: [{ targets: [{ provider: 'a', model: 'two' }] }] },
+        other: { target_groups: [{ targets: [{ provider: 'b', model: 'three' }] }] },
+      },
+    } as unknown as PlexusConfig);
+
+    const headers = { authorization: 'Bearer sk-client:editor' };
+    const url = '/v1/models?key=Team%20A';
+    const ids = (response: { json(): { data: { id: string }[] } }) =>
+      response.json().data.map((model) => model.id);
+    const catalog = await app.inject('/v1/models');
+    const client = await app.inject({
+      url: '/v1/models',
+      headers: { ...headers, 'if-modified-since': String(catalog.headers['last-modified']) },
+    });
+    expect(ids(client)).toEqual(['fast', 'nested']);
+    expect(ids(await app.inject(url))).toEqual(['nested', 'blocked']);
+    expect(ids(await app.inject({ url, headers }))).toEqual(['nested']);
+    expect(
+      (await app.inject({ url, headers: { authorization: 'Bearer unknown' } })).statusCode
+    ).toBe(401);
+    for (const name of ['sk-client', 'disabled', 'constructor']) {
+      expect((await app.inject(`/v1/models?key=${name}`)).statusCode).toBe(404);
+    }
+    expect((await app.inject('/v1/models?key=client&key=disabled')).statusCode).toBe(400);
+    await app.close();
+  });
+
   it('should return only primary aliases (not additional_aliases)', async () => {
     const fastify = Fastify();
     await registerModelsRoute(fastify);

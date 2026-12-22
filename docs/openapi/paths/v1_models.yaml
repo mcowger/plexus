@@ -3,17 +3,28 @@ get:
     - Inference — Models
   summary: List configured aliases (public)
   description: |
-    Returns all configured model aliases. If an alias has a `metadata`
+    Returns all configured aliases by default. Send `Authorization: Bearer <secret>`
+    or `?key=Team%20A` to list only aliases allowed by a key's model and provider
+    rules. With both filters, both keys must allow the alias and a common provider.
+
+    If an alias has a `metadata`
     block, the response includes enriched OpenRouter-style fields. When
     available, `pricing.tiers` lists context-length pricing bands; aliases can
     also define these under `metadata.overrides.pricing.tiers`.
 
-    This endpoint computes a SHA-256 hash of the fully serialized JSON
-    response to provide `ETag` and `Last-Modified` headers. Computing the
-    hash on the fly is explicitly accepted as benchmarks show it is
-    extremely fast (<0.01ms). It supports `If-None-Match` and
-    `If-Modified-Since` headers to return a 304 Not Modified status.
-  security: []
+    Use `If-None-Match` with the response ETag to revalidate any list.
+    Only unfiltered lists support `Last-Modified` and `If-Modified-Since`.
+  security:
+    - {}
+    - PlexusApiKey: []
+  parameters:
+    - in: query
+      name: key
+      description: Exact configured key name, never the secret. This filter does not authenticate the caller.
+      schema:
+        type: string
+        minLength: 1
+      example: Team A
   responses:
     '200':
       description: Alias list.
@@ -74,5 +85,9 @@ get:
     '304':
       description: Not Modified. The client's cached version is still current based on ETag or Last-Modified.
     '400':
-      description: Bad request.
+      description: Empty or repeated key name.
+    '401':
+      description: Invalid bearer token.
+    '404':
+      description: Unknown or unavailable key name.
   operationId: getV1Models
