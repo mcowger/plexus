@@ -585,6 +585,69 @@ describe('Dispatcher empty-completion failover (T5)', () => {
     expect(response.finishReason).toBe('content_filter');
   });
 
+  const partialMessage = {
+    type: 'message',
+    role: 'assistant',
+    content: [{ type: 'output_text', text: 'Partial output', annotations: [] }],
+  };
+  const reasoningDone = {
+    type: 'response.output_item.done',
+    output_index: 0,
+    item: { type: 'reasoning', id: 'rs_1', summary: [] },
+  };
+  test.each([
+    {
+      name: 'text deltas only',
+      events: [
+        { type: 'response.output_text.delta', output_index: 0, delta: 'Partial ' },
+        { type: 'response.output_text.delta', output_index: 0, delta: 'output' },
+      ],
+      output: [],
+    },
+    {
+      name: 'text deltas after a finished reasoning item',
+      events: [
+        reasoningDone,
+        { type: 'response.output_text.delta', output_index: 1, delta: 'Partial output' },
+      ],
+      output: [],
+    },
+    {
+      name: 'text deltas and a finished message item',
+      events: [
+        { type: 'response.output_text.delta', output_index: 0, delta: 'Partial output' },
+        { type: 'response.output_item.done', output_index: 0, item: partialMessage },
+      ],
+      output: [],
+    },
+    {
+      name: 'text deltas and a final event that carries the output',
+      events: [{ type: 'response.output_text.delta', output_index: 0, delta: 'Partial output' }],
+      output: [partialMessage],
+    },
+  ])('an incomplete SSE reply keeps its partial text: $name', async ({ events, output }) => {
+    setConfigForTesting(makeResponsesConfig({ targetCount: 2 }));
+    const incomplete = await incompleteResponsesResponse('max_output_tokens').json();
+    const body = [
+      ...events,
+      { type: 'response.incomplete', response: { ...(incomplete as object), output } },
+    ]
+      .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join('');
+    fetchMock.mockImplementation(
+      async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+    );
+
+    const response = await new Dispatcher().dispatch({
+      ...makeChatRequest(),
+      model: 'responses-alias',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(response.content).toBe('Partial output');
+    expect(response.finishReason).toBe('length');
+  });
+
   test('an image_generation_call-only Responses API completion is NEVER retried as an empty completion, even with a next target available', async () => {
     setConfigForTesting(makeResponsesConfig({ targetCount: 2 }));
     fetchMock

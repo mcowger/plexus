@@ -527,6 +527,9 @@ export class Dispatcher {
       if (isEventStream) {
         let completedResponse: any;
         const completedOutputItems = new Map<number, any>();
+        // Text of messages that have not reached `output_item.done`: a reply
+        // that is cut off can end before the item is sent whole.
+        const partialText = new Map<number, string>();
         const parser = createParser({
           onEvent: (event) => {
             try {
@@ -537,10 +540,27 @@ export class Dispatcher {
                     ? payload.output_index
                     : completedOutputItems.size;
                 completedOutputItems.set(index, payload.item);
+                partialText.delete(index);
+              }
+              if (
+                payload.type === 'response.output_text.delta' &&
+                typeof payload.delta === 'string'
+              ) {
+                const index = typeof payload.output_index === 'number' ? payload.output_index : 0;
+                partialText.set(index, (partialText.get(index) ?? '') + payload.delta);
               }
               const isFinal =
                 payload.type === 'response.completed' || payload.type === 'response.incomplete';
               if (isFinal && payload.response) {
+                for (const [index, text] of partialText) {
+                  if (completedOutputItems.has(index)) continue;
+                  completedOutputItems.set(index, {
+                    type: 'message',
+                    role: 'assistant',
+                    status: 'incomplete',
+                    content: [{ type: 'output_text', text, annotations: [] }],
+                  });
+                }
                 const streamedOutput = [...completedOutputItems.entries()]
                   .sort(([left], [right]) => left - right)
                   .map(([, item]) => item);
