@@ -72,7 +72,7 @@ export interface ResponsesFunctionCallItem extends ResponsesInputItem {
   call_id: string;
   name: string;
   arguments: string;
-  status?: 'in_progress' | 'completed' | 'failed';
+  status?: 'in_progress' | 'completed' | 'incomplete' | 'failed';
   // Codex CLI namespaced-tool extension: present when the tool was declared
   // under a `type: "namespace"` tool grouping and must be flattened/split
   // back to `${namespace}__${name}` for providers that only understand flat
@@ -94,7 +94,7 @@ export interface ResponsesCustomToolCallItem extends ResponsesInputItem {
   call_id: string;
   name: string;
   input: string;
-  status?: 'in_progress' | 'completed' | 'failed';
+  status?: 'in_progress' | 'completed' | 'incomplete' | 'failed';
 }
 
 export interface ResponsesCustomToolCallOutputItem extends ResponsesInputItem {
@@ -110,7 +110,7 @@ export interface ResponsesReasoningItem extends ResponsesInputItem {
   summary: ResponsesSummaryTextPart[];
   reasoning_content?: ResponsesContentPart[];
   encrypted_content?: string;
-  status?: 'in_progress' | 'completed';
+  status?: 'in_progress' | 'completed' | 'incomplete';
 }
 
 export interface Annotation {

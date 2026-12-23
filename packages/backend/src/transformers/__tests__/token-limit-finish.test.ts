@@ -3,6 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import { AnthropicTransformer } from '../anthropic';
 import { OpenAITransformer } from '../openai';
 import { ResponsesTransformer } from '../responses';
+import { formatResponsesResponse } from '../responses/response-formatter';
+import { formatResponsesStream } from '../responses/stream-formatter';
+import { createResponsesToolState } from '../responses/tool-mapper';
 
 const chatReply = (finish_reason: string, message: object = { content: 'Trunc' }) => ({
   id: 'c1',
@@ -111,6 +114,65 @@ describe('a reply cut off at the output token limit, streamed', () => {
       content: [{ text: 'Trunc' }],
     });
     expect(events.some((e) => e.type === 'response.completed')).toBe(false);
+  });
+});
+
+describe('only the item being written at the token limit is incomplete for Responses clients', () => {
+  const call = (index: number, name: string, args: string) => ({
+    index,
+    id: `call_${name}`,
+    type: 'function',
+    function: { name, arguments: args },
+  });
+  const reasoning = { reasoning_content: 'Thinking' };
+  const text = { content: 'Calling tools' };
+  const first = call(0, 'f', '{"a":1}');
+  const cut = call(1, 'g', '{"b":');
+  const patch = call(0, 'apply_patch', '{"input":"*** Beg');
+  const state = createResponsesToolState();
+  state.customToolNames.add('apply_patch');
+
+  const cases = [
+    {
+      reply: 'reasoning only',
+      deltas: [reasoning],
+      statuses: { reasoning: 'incomplete' },
+    },
+    {
+      reply: 'text after reasoning',
+      deltas: [reasoning, text],
+      statuses: { reasoning: 'completed', message: 'incomplete' },
+    },
+    {
+      reply: 'the second of two tool calls',
+      deltas: [reasoning, text, { tool_calls: [first] }, { tool_calls: [cut] }],
+      statuses: { reasoning: 'completed', message: 'completed', f: 'completed', g: 'incomplete' },
+    },
+    {
+      reply: 'a custom tool call',
+      deltas: [text, { tool_calls: [patch] }],
+      statuses: { message: 'completed', apply_patch: 'incomplete' },
+    },
+  ];
+  const statusesOf = (output: any[]) =>
+    Object.fromEntries(output.map((item) => [item.name ?? item.type, item.status]));
+
+  test.each(cases)('without streaming: $reply', async ({ deltas, statuses }) => {
+    const message = Object.assign({}, ...deltas, {
+      tool_calls: deltas.flatMap((delta: any) => delta.tool_calls ?? []),
+    });
+    const unified = await chat.transformResponse(chatReply('length', message));
+    const out = await formatResponsesResponse(unified, state);
+    expect(statusesOf(out.output)).toMatchObject(statuses);
+  });
+
+  test.each(cases)('streamed: $reply', async ({ deltas, statuses }) => {
+    const client = { formatStream: (s: ReadableStream) => formatResponsesStream(s, state) };
+    const chunks = [...deltas.map((delta) => chatChunk(delta)), chatChunk({}, 'length')];
+    const events = await translate(chat, client, chunks);
+    const done = events.filter((e) => e.type === 'response.output_item.done').map((e) => e.item);
+    expect(statusesOf(done)).toEqual(statuses);
+    expect(statusesOf(events.at(-1).response.output)).toEqual(statuses);
   });
 });
 

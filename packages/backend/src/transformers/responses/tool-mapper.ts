@@ -296,7 +296,8 @@ export function buildToolOutputItem(
     id: string;
     function: { name: string; arguments: string };
   },
-  state?: ResponsesToolState
+  state?: ResponsesToolState,
+  status: 'completed' | 'incomplete' = 'completed'
 ): ResponsesOutputItem {
   const resolved = resolveOutputToolCall(toolCall.function.name, state);
 
@@ -304,7 +305,7 @@ export function buildToolOutputItem(
     return {
       type: 'custom_tool_call',
       id: generateItemId('fc'),
-      status: 'completed',
+      status,
       call_id: toolCall.id,
       name: resolved.name,
       input: customToolInput(toolCall.function.arguments),
@@ -314,7 +315,7 @@ export function buildToolOutputItem(
   return {
     type: 'function_call',
     id: generateItemId('fc'),
-    status: 'completed',
+    status,
     call_id: toolCall.id,
     name: resolved.name,
     ...(resolved.namespace ? { namespace: resolved.namespace } : {}),

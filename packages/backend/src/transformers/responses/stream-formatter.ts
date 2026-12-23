@@ -37,6 +37,8 @@ export function formatResponsesStream(
   let truncated = false;
   let sequenceNumber = 0;
   let nextOutputIndex = 0;
+  // Output index of the item that most recently received output.
+  let lastActiveOutputIndex: number | null = null;
   const usedOutputIndices = new Set<number>();
   const outputItemsByIndex = new Map<number, any>();
   const toolOutputIndexMap = new Map<number, number>();
@@ -252,6 +254,7 @@ export function formatResponsesStream(
         item: doneItem,
       });
       outputItemsByIndex.set(outputIndex, doneItem);
+      lastActiveOutputIndex = outputIndex;
     }
   };
 
@@ -278,6 +281,7 @@ export function formatResponsesStream(
         item: clientToolCall,
       });
       outputItemsByIndex.set(outputIndex, clientToolCall);
+      lastActiveOutputIndex = outputIndex;
     }
   };
 
@@ -286,15 +290,20 @@ export function formatResponsesStream(
   // the pre-existing 'completed' stamp; only the response.incomplete path
   // passes 'incomplete' (matching the real Responses API, where items cut
   // off mid-generation surface as status 'incomplete').
+  // `lastItemStatus` overrides it for the item that last received output.
   const finalizeOutputItems = (
     controller: ReadableStreamDefaultController,
-    itemStatus: 'completed' | 'incomplete' = 'completed'
+    itemStatus: 'completed' | 'incomplete' = 'completed',
+    lastItemStatus: 'completed' | 'incomplete' = itemStatus
   ): any[] => {
+    const statusFor = (outputIndex: number | null) =>
+      outputIndex === lastActiveOutputIndex ? lastItemStatus : itemStatus;
+
     if (reasoningItemSent && reasoningOutputIndex !== null) {
       const reasoningItem = {
         id: reasoningItemId,
         type: 'reasoning',
-        status: itemStatus,
+        status: statusFor(reasoningOutputIndex),
         content: reasoningText
           ? [
               {
@@ -354,7 +363,7 @@ export function formatResponsesStream(
       const messageItem = {
         id: messageItemId,
         type: 'message',
-        status: itemStatus,
+        status: statusFor(messageOutputIndex),
         role: 'assistant',
         content: [
           {
@@ -405,7 +414,7 @@ export function formatResponsesStream(
         toolItem = {
           id: itemId,
           type: 'custom_tool_call',
-          status: itemStatus,
+          status: statusFor(outputIndex),
           call_id: callId,
           name: resolved.name,
           input: customToolInput(args),
@@ -414,7 +423,7 @@ export function formatResponsesStream(
         toolItem = {
           id: itemId,
           type: 'function_call',
-          status: itemStatus,
+          status: statusFor(outputIndex),
           call_id: callId,
           name: resolved.name,
           ...(resolved.namespace ? { namespace: resolved.namespace } : {}),
@@ -435,10 +444,11 @@ export function formatResponsesStream(
   };
 
   // A reply cut off at the output token limit ends with response.incomplete,
-  // as in the Responses API.
+  // as in the Responses API. The provider does not say which item was cut off,
+  // so only the last one that received output is marked incomplete.
   const sendFinalResponse = (controller: ReadableStreamDefaultController) => {
     const status = truncated ? 'incomplete' : 'completed';
-    const outputItems = finalizeOutputItems(controller, status);
+    const outputItems = finalizeOutputItems(controller, 'completed', status);
     sendEvent(controller, {
       type: `response.${status}`,
       response: {
@@ -573,6 +583,7 @@ export function formatResponsesStream(
 
           if (reasoningDelta && reasoningDelta.length > 0) {
             ensureReasoningItem(controller);
+            lastActiveOutputIndex = reasoningOutputIndex;
             reasoningText += reasoningDelta;
             sendEvent(controller, {
               type: 'response.reasoning_text.delta',
@@ -585,6 +596,7 @@ export function formatResponsesStream(
 
           if (reasoningSummaryDelta && reasoningSummaryDelta.length > 0) {
             ensureReasoningItem(controller);
+            lastActiveOutputIndex = reasoningOutputIndex;
             if (!reasoningSummaryPartAdded) {
               sendEvent(controller, {
                 type: 'response.reasoning_summary_part.added',
@@ -614,6 +626,7 @@ export function formatResponsesStream(
             typedImageCalls.length === 0
           ) {
             ensureMessageItem(controller);
+            lastActiveOutputIndex = messageOutputIndex;
             messageText += delta.content;
             sendEvent(controller, {
               type: 'response.output_text.delta',
@@ -629,6 +642,7 @@ export function formatResponsesStream(
             for (const toolCall of delta.tool_calls) {
               const toolIndex = toolCall.index ?? 0;
               ensureToolItem(controller, toolIndex, toolCall);
+              lastActiveOutputIndex = toolOutputIndexMap.get(toolIndex) ?? null;
               if (typeof toolCall.function?.arguments === 'string') {
                 const outputIndex = toolOutputIndexMap.get(toolIndex) ?? toolIndex + 1;
                 const itemId = toolItemIdMap.get(toolIndex);
