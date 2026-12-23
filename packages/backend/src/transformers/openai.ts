@@ -7,6 +7,7 @@ import { GEMINI_MALFORMED_FUNCTION_CALL_CODE } from '../utils/gemini-malformed-f
 import { normalizeOpenAIChatUsage } from '../utils/usage-normalizer';
 import { composeContentWithImageMarkdown } from './image-rendering';
 import { splitContentBlocks } from './mistral';
+import { isTokenLimitFinish } from './utils';
 
 /**
  * Normalizes a Chat Completions `response_format` into the unified shape
@@ -49,6 +50,16 @@ function withoutToolCallMarkers(message: UnifiedMessage): UnifiedMessage {
     ...message,
     tool_calls: message.tool_calls.map(({ cache_control: _marker, ...call }) => call),
   };
+}
+
+/**
+ * Unified stream chunks can carry an Anthropic or Gemini spelling. Values with
+ * no Chat Completions equivalent are passed on unchanged.
+ */
+function toChatFinishReason(finishReason: string | null | undefined) {
+  if (isTokenLimitFinish(finishReason)) return 'length';
+  if (finishReason === 'stop_sequence') return 'stop';
+  return finishReason;
 }
 
 /**
@@ -315,7 +326,11 @@ export class OpenAITransformer implements Transformer {
         {
           index: 0,
           message,
-          finish_reason: response.tool_calls ? 'tool_calls' : 'stop',
+          finish_reason: isTokenLimitFinish(response.finishReason)
+            ? 'length'
+            : response.tool_calls
+              ? 'tool_calls'
+              : 'stop',
         },
       ],
       usage: response.usage
@@ -631,7 +646,7 @@ export class OpenAITransformer implements Transformer {
             const choice: any = {
               index: 0,
               delta: unifiedChunk.delta,
-              finish_reason: unifiedChunk.finish_reason,
+              finish_reason: toChatFinishReason(unifiedChunk.finish_reason),
             };
 
             const chunk: any = {

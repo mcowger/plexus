@@ -4,6 +4,7 @@ import {
   ResponsesSummaryTextPart,
 } from '../../types/responses';
 import { UnifiedChatResponse } from '../../types/unified';
+import { isTokenLimitFinish } from '../utils';
 import { buildToolOutputItem, ResponsesToolState } from './tool-mapper';
 import { buildResponsesUsagePayload, generateItemId, generateResponseId } from './utils';
 
@@ -71,7 +72,7 @@ export function convertChatResponseToOutputItems(
   items.push({
     type: 'message',
     id: generateItemId('msg'),
-    status: 'completed',
+    status: isTokenLimitFinish(response.finishReason) ? 'incomplete' : 'completed',
     role: 'assistant',
     content: [
       {
@@ -93,13 +94,15 @@ export async function formatResponsesResponse(
   state?: ResponsesToolState
 ): Promise<any> {
   const outputItems = convertChatResponseToOutputItems(response, state);
+  const truncated = isTokenLimitFinish(response.finishReason);
 
   return {
     id: generateResponseId(),
     object: 'response',
     created_at: response.created || Math.floor(Date.now() / 1000),
-    completed_at: Math.floor(Date.now() / 1000),
-    status: 'completed',
+    completed_at: truncated ? null : Math.floor(Date.now() / 1000),
+    status: truncated ? 'incomplete' : 'completed',
+    ...(truncated ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
     model: response.model,
     output: outputItems,
     usage: buildResponsesUsagePayload(response.usage),

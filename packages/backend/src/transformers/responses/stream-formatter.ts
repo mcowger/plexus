@@ -1,6 +1,7 @@
 import { encode } from 'eventsource-encoder';
 
 import { UnifiedClientToolCall } from '../../types/unified';
+import { isTokenLimitFinish } from '../utils';
 import { customToolInput, resolveOutputToolCall, ResponsesToolState } from './tool-mapper';
 import { buildResponsesUsagePayload, generateItemId, generateResponseId } from './utils';
 
@@ -33,6 +34,7 @@ export function formatResponsesStream(
   let reasoningSummaryIndex = 0;
   let reasoningSummaryPartAdded = false;
   let lastUsage: any = null;
+  let truncated = false;
   let sequenceNumber = 0;
   let nextOutputIndex = 0;
   const usedOutputIndices = new Set<number>();
@@ -432,6 +434,26 @@ export function formatResponsesStream(
       .map(([, item]) => item);
   };
 
+  // A reply cut off at the output token limit ends with response.incomplete,
+  // as in the Responses API.
+  const sendFinalResponse = (controller: ReadableStreamDefaultController) => {
+    const status = truncated ? 'incomplete' : 'completed';
+    const outputItems = finalizeOutputItems(controller, status);
+    sendEvent(controller, {
+      type: `response.${status}`,
+      response: {
+        id: responseId || undefined,
+        object: 'response',
+        created_at: responseCreatedAt || Math.floor(Date.now() / 1000),
+        status,
+        model: responseModel,
+        output: outputItems,
+        ...(truncated ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
+        usage: buildResponsesUsagePayload(lastUsage),
+      },
+    });
+  };
+
   return new ReadableStream({
     async start(controller) {
       try {
@@ -444,19 +466,7 @@ export function formatResponsesStream(
                 created: responseCreatedAt,
               });
             }
-            const outputItems = finalizeOutputItems(controller);
-            sendEvent(controller, {
-              type: 'response.completed',
-              response: {
-                id: responseId || undefined,
-                object: 'response',
-                created_at: responseCreatedAt || Math.floor(Date.now() / 1000),
-                status: 'completed',
-                model: responseModel,
-                output: outputItems,
-                usage: buildResponsesUsagePayload(lastUsage),
-              },
-            });
+            sendFinalResponse(controller);
             break;
           }
 
@@ -523,6 +533,9 @@ export function formatResponsesStream(
 
           if (unifiedChunk.usage) {
             lastUsage = unifiedChunk.usage;
+          }
+          if (isTokenLimitFinish(unifiedChunk.finish_reason)) {
+            truncated = true;
           }
 
           const delta = unifiedChunk.delta || {};
@@ -643,20 +656,7 @@ export function formatResponsesStream(
           }
 
           if (unifiedChunk.finish_reason && !unifiedChunk.delta) {
-            const outputItems = finalizeOutputItems(controller);
-
-            sendEvent(controller, {
-              type: 'response.completed',
-              response: {
-                id: responseId || undefined,
-                object: 'response',
-                created_at: responseCreatedAt || Math.floor(Date.now() / 1000),
-                status: 'completed',
-                model: responseModel,
-                output: outputItems,
-                usage: buildResponsesUsagePayload(lastUsage),
-              },
-            });
+            sendFinalResponse(controller);
             break;
           }
         }
