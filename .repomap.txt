@@ -2088,7 +2088,7 @@ packages/backend/src/transformers/gemini/part-mapper.ts:56 [function] convertUni
 packages/backend/src/transformers/gemini/request-builder.ts:21 [interface] GenerateContentRequest
 packages/backend/src/transformers/gemini/request-builder.ts:57 [function] buildGeminiRequest
 packages/backend/src/transformers/gemini/request-parser.ts:17 [function] parseGeminiRequest
-packages/backend/src/transformers/gemini/response-formatter.ts:15 [function] formatGeminiResponse
+packages/backend/src/transformers/gemini/response-formatter.ts:16 [function] formatGeminiResponse
 packages/backend/src/transformers/gemini/response-transformer.ts:16 [function] transformGeminiResponse
 packages/backend/src/transformers/gemini/stream-formatter.ts:14 [function] getToolCallKeys
 packages/backend/src/transformers/gemini/stream-formatter.ts:32 [function] resolveToolCallArguments
@@ -2251,11 +2251,12 @@ packages/backend/src/transformers/responses/request-parser.ts:228 [function] par
 packages/backend/src/transformers/responses/request-parser.ts:42 [function] mapInputRole
 packages/backend/src/transformers/responses/request-parser.ts:60 [function] convertContentParts
 packages/backend/src/transformers/responses/request-parser.ts:94 [function] normalizeMessageContent
-packages/backend/src/transformers/responses/response-formatter.ts:105 [function] formatResponsesResponse
-packages/backend/src/transformers/responses/response-formatter.ts:14 [function] convertChatResponseToOutputItems
-packages/backend/src/transformers/responses/response-transformer.ts:17 [function] transformResponsesResponse
+packages/backend/src/transformers/responses/response-formatter.ts:111 [function] formatResponsesResponse
+packages/backend/src/transformers/responses/response-formatter.ts:12 [function] incompleteReason
+packages/backend/src/transformers/responses/response-formatter.ts:20 [function] convertChatResponseToOutputItems
+packages/backend/src/transformers/responses/response-transformer.ts:21 [function] transformResponsesResponse
 packages/backend/src/transformers/responses/stream-formatter.ts:11 [function] formatResponsesStream
-packages/backend/src/transformers/responses/stream-transformer.ts:13 [function] transformResponsesStream
+packages/backend/src/transformers/responses/stream-transformer.ts:18 [function] transformResponsesStream
 packages/backend/src/transformers/responses/tool-mapper.ts:107 [function] customToolArgumentsForModel
 packages/backend/src/transformers/responses/tool-mapper.ts:11 [function] createResponsesToolState
 packages/backend/src/transformers/responses/tool-mapper.ts:120 [function] customToolInput
@@ -2271,6 +2272,7 @@ packages/backend/src/transformers/responses/tool-mapper.ts:64 [interface] Resolv
 packages/backend/src/transformers/responses/tool-mapper.ts:78 [function] resolveOutputToolCall
 packages/backend/src/transformers/responses/utils.ts:10 [function] generateResponseId
 packages/backend/src/transformers/responses/utils.ts:115 [function] clientToolCallKey
+packages/backend/src/transformers/responses/utils.ts:128 [function] incompleteFinishReason
 packages/backend/src/transformers/responses/utils.ts:17 [function] generateItemId
 packages/backend/src/transformers/responses/utils.ts:28 [function] toUnifiedImageGenerationCall
 packages/backend/src/transformers/responses/utils.ts:54 [function] buildResponsesUsagePayload
@@ -2291,7 +2293,8 @@ packages/backend/src/transformers/transcriptions.ts:71 [method] TranscriptionsTr
 packages/backend/src/transformers/utils.ts:22 [function] projectReasoningForResponses
 packages/backend/src/transformers/utils.ts:4 [function] flattenInstructionText
 packages/backend/src/transformers/utils.ts:54 [function] isTokenLimitFinish
-packages/backend/src/transformers/utils.ts:62 [function] countTokens
+packages/backend/src/transformers/utils.ts:62 [function] isFilteredFinish
+packages/backend/src/transformers/utils.ts:70 [function] countTokens
 packages/backend/src/transformers/videos/ingress/format.ts:103 [function] formatVideoDeleted
 packages/backend/src/transformers/videos/ingress/format.ts:13 [function] toUnixSeconds
 packages/backend/src/transformers/videos/ingress/format.ts:18 [function] jobError
