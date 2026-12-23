@@ -42,6 +42,13 @@ describe('ModelConfigSchema inject_cache_control parsing', () => {
     });
   });
 
+  it('leaves masked_system off unless it is set', () => {
+    expect(parseBehavior({ type: 'inject_cache_control' }).masked_system).toBeUndefined();
+    expect(parseBehavior({ type: 'inject_cache_control', masked_system: true }).masked_system).toBe(
+      true
+    );
+  });
+
   it('keeps explicit options', () => {
     expect(
       parseBehavior({

@@ -17096,6 +17096,11 @@
                   "default": true,
                   "description": "`inject_cache_control` only. Mark the last system text block.\n"
                 },
+                "masked_system": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "`inject_cache_control` only, for Anthropic OAuth and Claude-masking routes. Keep system blocks separate, with their breakpoints, when the system prompt is moved into the first user message. Turning it on or off rewrites the cache of active conversations once.\n"
+                },
                 "message_breakpoints": {
                   "type": "integer",
                   "minimum": 0,

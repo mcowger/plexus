@@ -197,6 +197,24 @@ export function ModelBehaviorsEditor({ editingAlias, setEditingAlias, providerId
                     <option value="4">4 (current + previous 3)</option>
                   </select>
                 </div>
+                <div className="col-span-2 flex items-center justify-between gap-3 py-1">
+                  <div>
+                    <span className="font-body text-text-secondary text-[11px] font-medium">
+                      Cache the system prompt on Claude subscription routes
+                    </span>
+                    <p className="font-body text-text-muted mt-0.5 text-[11px]">
+                      Anthropic OAuth and Claude-masking routes only. New conversations can then
+                      reuse a cached system prompt. Changing this rewrites the cache of active
+                      conversations once.
+                    </p>
+                  </div>
+                  <Switch
+                    aria-label="Cache the system prompt on Claude subscription routes"
+                    checked={cacheControlBehavior?.masked_system === true}
+                    onChange={(val) => updateCacheControl({ masked_system: val || undefined })}
+                    size="sm"
+                  />
+                </div>
               </div>
             )}
 

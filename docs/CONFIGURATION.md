@@ -846,6 +846,7 @@ models:
         message_breakpoints: 2 # 0 = static prefix only, max 4
         # tools: true
         # system: true
+        # masked_system: true # OAuth and Claude-masking routes, see below
 ```
 
 Notes:
@@ -856,6 +857,7 @@ Notes:
 - A chat client can place its own by sending `cache_control` on a message, a content part, or a tool call. One set on a message lands on the last cacheable block of that message. Plexus then adds none of its own, and if there are more than four it keeps the last four.
 - Prompts below the model's minimum cacheable size (512-4096 tokens depending on family) silently don't cache. Nothing breaks, you just get no reads.
 - `ttl: 1h` also extends the alias's sticky-session window to an hour, so follow-up turns keep landing on the same target.
+- On Anthropic OAuth and Claude-masking routes the system prompt travels in the first user message, joined into one block without a breakpoint. With `masked_system: true` each system block stays separate there and keeps its breakpoint, so a later conversation with the same tools and system prompt can read it from its first turn. It also applies to native Messages clients on that alias. Turning it on or off changes the start of every conversation, so active ones write their cache once more.
 - Tool definitions render before the system prompt, so a client that reorders its tool list every turn defeats the cache wherever the breakpoints sit. Plexus does not reorder tools.
 
 ### Targets
