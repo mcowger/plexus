@@ -1,3 +1,6 @@
+import { promisify } from 'node:util';
+import { gunzip, zstdDecompress } from 'node:zlib';
+
 import { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { getConfig, type KeyConfig, type ProviderConfig } from '../../config';
@@ -7,19 +10,23 @@ import { UsageStorageService } from '../../services/observability/usage-storage'
 import { QuotaEnforcer } from '../../services/quota/quota-enforcer';
 import { recordQuotaUsage } from '../../services/quota/quota-middleware';
 import { providerAllowsKey } from '../../services/routing/key-access-policy';
+import { listAllowsAny } from '../../services/routing/scope-match';
 import { UsageRecord } from '../../types/usage';
 import { configuredKeyPolicy } from '../../utils/auth';
 import { CLIENT_REQUEST_ID_HEADER, getClientRequestId } from '../../utils/client-request-id';
 import { getClientIp } from '../../utils/ip';
 import { logger } from '../../utils/logger';
+import { applyProviderReportedCost } from '../../utils/provider-cost';
 import { wireEarlyDisconnectDetection, wireUpstreamTimeout } from '../../utils/timeout';
 
 const SPOTLIGHT_URL = `${STENCIL_ORIGIN}/v1/spotlight`;
 const SPOTLIGHT_BODY_LIMIT = 32 * 1024 * 1024;
-/** Alias used for quota scoping before the upstream has named the model. */
+/** Assumed for access and quota scoping when a ranking names no model. */
 const SPOTLIGHT_DEFAULT_MODEL = 'whiskers-latest';
 const FORWARDED_ENCODINGS: Record<string, true> = { identity: true, gzip: true, zstd: true };
 const RELAYED_HEADERS = ['content-type', 'x-request-id', 'retry-after', 'stencil-billed-to'];
+
+const DECOMPRESSORS = { gzip: promisify(gunzip), zstd: promisify(zstdDecompress) };
 
 interface SpotlightResponseBody {
   model?: string;
@@ -59,6 +66,20 @@ function selectProvider(request: FastifyRequest, reply: FastifyReply): Spotlight
     fail(reply, 404, 'provider_not_found', 'No enabled Stencil provider is configured');
   }
   return null;
+}
+
+/**
+ * The model a ranking names, which key model lists and model-scoped quotas are
+ * checked against. Reads a decoded copy; the original bytes are what is forwarded.
+ */
+async function readRequestedModel(body: Buffer, encoding: string | undefined): Promise<string> {
+  const coding = encoding?.toLowerCase();
+  const decoded =
+    coding === 'gzip' || coding === 'zstd'
+      ? await DECOMPRESSORS[coding](body, { maxOutputLength: SPOTLIGHT_BODY_LIMIT })
+      : body;
+  const model = JSON.parse(decoded.toString('utf8'))?.model;
+  return typeof model === 'string' && model ? model : SPOTLIGHT_DEFAULT_MODEL;
 }
 
 async function fetchSpotlight(
@@ -189,13 +210,27 @@ export async function registerSpotlightRoute(
         const { providerId, provider } = target;
         const keyName = (request as AuthedRequest).keyName;
 
+        const rawBody = request.body as Buffer | undefined;
+        let model: string;
+        try {
+          if (!rawBody) throw new Error('empty body');
+          model = await readRequestedModel(rawBody, request.headers['content-encoding']);
+        } catch (error) {
+          return (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE'
+            ? fail(reply, 413, 'payload_too_large', 'Decompressed body exceeds the limit')
+            : fail(reply, 400, 'invalid_request', 'Body must be a JSON object');
+        }
+        const policy = configuredKeyPolicy((request as AuthedRequest).keyConfig);
+        if (!listAllowsAny(policy?.allowedModels, policy?.excludedModels, [model])) {
+          return fail(reply, 403, 'access_denied', `Key is not allowed to access model '${model}'`);
+        }
+
         if (quotaEnforcer && keyName) {
           const context = await quotaEnforcer.loadQuotaContext(keyName);
           const blocking =
             context?.blockedGlobal ??
-            QuotaEnforcer.filterCandidates(context, [
-              { provider: providerId, model: SPOTLIGHT_DEFAULT_MODEL },
-            ]).blocked[0]?.quota;
+            QuotaEnforcer.filterCandidates(context, [{ provider: providerId, model }]).blocked[0]
+              ?.quota;
           if (blocking) {
             return fail(
               reply,
@@ -217,6 +252,12 @@ export async function registerSpotlightRoute(
           incomingApiType: 'spotlight',
           outgoingApiType: 'spotlight',
           provider: providerId,
+          incomingModelAlias: model,
+          selectedModelName: model,
+          canonicalModelName: model,
+          // Quota recompute only counts rows that name their final attempt.
+          finalAttemptProvider: providerId,
+          finalAttemptModel: model,
           attemptCount: 1,
           isStreamed: false,
           isPassthrough: true,
@@ -240,7 +281,7 @@ export async function registerSpotlightRoute(
                 'content-type': request.headers['content-type']!,
                 ...(encoding !== undefined ? { 'content-encoding': encoding } : {}),
               },
-              body: request.body as Buffer,
+              body: rawBody,
             }
           );
 
@@ -249,12 +290,14 @@ export async function registerSpotlightRoute(
             usageRecord.responseStatus = 'success';
             try {
               const parsed: SpotlightResponseBody = JSON.parse(body.toString('utf8'));
-              usageRecord.incomingModelAlias = parsed.model;
-              usageRecord.selectedModelName = parsed.model;
-              usageRecord.canonicalModelName = parsed.model;
+              usageRecord.selectedModelName = parsed.model ?? model;
               usageRecord.tokensInput = parsed.usage?.input_tokens ?? null;
             } catch (error) {
               logger.warn(`Spotlight response for ${requestId} is not JSON`, error);
+            }
+            const cost = response.headers.get('stencil-cost-usd');
+            if (cost !== null) {
+              applyProviderReportedCost(usageRecord, { request_cost_usd: Number(cost) });
             }
           } else {
             usageRecord.responseStatus = 'error';
@@ -270,8 +313,8 @@ export async function registerSpotlightRoute(
             await recordQuotaUsage(
               keyName,
               providerId,
-              usageRecord.selectedModelName ?? SPOTLIGHT_DEFAULT_MODEL,
-              { tokensInput: usageRecord.tokensInput },
+              model,
+              { tokensInput: usageRecord.tokensInput, costTotal: usageRecord.costTotal },
               quotaEnforcer
             );
           }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { gzipSync, zstdCompressSync } from 'node:zlib';
 
 import Fastify, { FastifyInstance } from 'fastify';
 
@@ -18,6 +19,7 @@ function configure(providers: Record<string, unknown> = { pass: stencil }) {
     keys: {
       open: { secret: 'sk-open' },
       restricted: { secret: 'sk-restricted', excludedProviders: ['pass'] },
+      noWhiskers: { secret: 'sk-no-whiskers', excludedModels: ['whiskers-latest'] },
     },
     quotas: [],
   } as any);
@@ -75,15 +77,20 @@ describe('/v1/spotlight', () => {
     expect(usage.saveRequest).not.toHaveBeenCalled();
   });
 
-  it('forwards compressed bytes verbatim and records usage', async () => {
+  it('forwards compressed bytes verbatim and records usage and cost', async () => {
     upstream(
       Response.json(
         { answers: [], model: 'whiskers-1.0.0', usage: { input_tokens: 42 } },
-        { headers: { 'stencil-billed-to': 'team', 'x-request-id': 'up-1' } }
+        {
+          headers: {
+            'stencil-billed-to': 'team',
+            'stencil-cost-usd': '0.00012',
+            'x-request-id': 'up-1',
+          },
+        }
       )
     );
-    // Not valid gzip or JSON: any parsing or decompression would fail or alter it.
-    const bytes = Buffer.from([0x1f, 0x8b, 0x00, 0xff, 0xfe]);
+    const bytes = gzipSync(JSON.stringify({ model: 'whiskers-latest', items: ['a'] }));
 
     const response = await post({ 'content-encoding': 'gzip', 'x-session-id': 's1' }, bytes);
 
@@ -99,9 +106,28 @@ describe('/v1/spotlight', () => {
     expect(usage.saveRequest.mock.calls[0]![0]).toMatchObject({
       provider: 'pass',
       selectedModelName: 'whiskers-1.0.0',
+      finalAttemptProvider: 'pass',
+      finalAttemptModel: 'whiskers-latest',
       tokensInput: 42,
+      costTotal: 0.00012,
       responseStatus: 'success',
     });
+  });
+
+  it('applies key model lists to the model inside a compressed body', async () => {
+    const response = await post(
+      { authorization: 'Bearer sk-no-whiskers', 'content-encoding': 'zstd' },
+      zstdCompressSync(JSON.stringify({ model: 'whiskers-latest' }))
+    );
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error).toBe('access_denied');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects a body whose model cannot be read', async () => {
+    const response = await post({ 'content-encoding': 'gzip' }, Buffer.from([0x1f, 0x8b, 0x00]));
+    expect(response.statusCode).toBe(400);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('rejects other encodings without calling upstream', async () => {

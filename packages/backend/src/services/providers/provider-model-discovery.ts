@@ -644,14 +644,15 @@ export async function discoverProviderModels(provider: ProviderConfig): Promise<
  * `accessVia`), so image models must never reach it: a bare `gpt-image-2` row
  * would be dispatched to `/codex/responses` as a chat model, earn a cooldown on
  * the upstream rejection, and claim the id an admin needs for the correctly
- * typed image target. Only text-capable models survive the filter.
+ * typed image target. Decision judges would likewise become chat targets. Only
+ * text-capable models survive the filter.
  */
 export async function discoverProviderModelIds(provider: ProviderConfig): Promise<string[]> {
   const models = await discoverProviderModels(provider);
   return Array.from(
     new Set(
       models
-        .filter((model) => model.type !== 'image')
+        .filter((model) => model.type !== 'image' && model.type !== 'decisions')
         .map((model) => model.id)
         .filter((id): id is string => typeof id === 'string')
     )

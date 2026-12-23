@@ -9,7 +9,7 @@ import { registerOAuthRoutes } from '../../../routes/management/oauth';
 import { OAuthAuthManager } from '../../oauth/oauth-auth-manager';
 import type { OAuthLoginSessionManager } from '../../oauth/oauth-login-session';
 import { STENCIL_JUDGE_MODELS } from '../../oauth/stencil';
-import { discoverProviderModels } from '../provider-model-discovery';
+import { discoverProviderModelIds, discoverProviderModels } from '../provider-model-discovery';
 
 const row = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -93,6 +93,12 @@ describe('Stencil model discovery', () => {
 
     rows = [row('openai/gpt')];
     expect((await discoverProviderModels(provider)).map((m) => m.id)).toEqual(['openai/gpt']);
+  });
+
+  it('keeps judges out of the bare-id list autosync consumes', async () => {
+    rows = [row('openai/gpt', { poolTier: 'premium' })];
+
+    expect(await discoverProviderModelIds(provider)).toEqual(['openai/gpt']);
   });
 
   it('serves the live list from the management Fetch Models route', async () => {
