@@ -565,6 +565,26 @@ describe('Dispatcher empty-completion failover (T5)', () => {
     }
   );
 
+  test('an incomplete Responses reply sent as SSE to a non-streaming client is NEVER retried', async () => {
+    setConfigForTesting(makeResponsesConfig({ targetCount: 2 }));
+    const incomplete = await incompleteResponsesResponse('content_filter').json();
+    const event = { type: 'response.incomplete', response: incomplete };
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`, {
+          headers: { 'Content-Type': 'text/event-stream' },
+        })
+    );
+
+    const response = await new Dispatcher().dispatch({
+      ...makeChatRequest(),
+      model: 'responses-alias',
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(response.finishReason).toBe('content_filter');
+  });
+
   test('an image_generation_call-only Responses API completion is NEVER retried as an empty completion, even with a next target available', async () => {
     setConfigForTesting(makeResponsesConfig({ targetCount: 2 }));
     fetchMock

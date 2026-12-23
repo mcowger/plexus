@@ -538,7 +538,9 @@ export class Dispatcher {
                     : completedOutputItems.size;
                 completedOutputItems.set(index, payload.item);
               }
-              if (payload.type === 'response.completed' && payload.response) {
+              const isFinal =
+                payload.type === 'response.completed' || payload.type === 'response.incomplete';
+              if (isFinal && payload.response) {
                 const streamedOutput = [...completedOutputItems.entries()]
                   .sort(([left], [right]) => left - right)
                   .map(([, item]) => item);
