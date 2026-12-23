@@ -33,11 +33,14 @@ import {
 import { getApiBaseType } from '../../utils/api-format';
 import { fetchWithSession } from '../../utils/fetch-sessions';
 import { logger } from '../../utils/logger';
+import { OAuthAuthManager } from '../oauth/oauth-auth-manager';
 import { isOAuthRoute } from '../oauth/oauth-dispatcher';
 import { prepareCodexImagesDispatch } from '../oauth/oauth-native-request';
+import { STENCIL_ORIGIN, STENCIL_PROVIDER_ID, stencilHeaders } from '../oauth/stencil';
 import { DebugManager } from '../observability/debug-manager';
 import {
   resolveImageProviderBaseUrl,
+  resolveProviderBaseUrl,
   selectTargetApiType,
 } from '../providers/provider-api-selection';
 import { AccessDeniedError } from '../routing/key-access-policy';
@@ -197,7 +200,7 @@ function buildDecisionsUpstreamPayload(
 }
 
 /** Stop this attempt's wait without cancelling credential work shared by other requests. */
-function waitForImageSetup<T>(setup: Promise<T>, signal: AbortSignal): Promise<T> {
+function waitForOAuthSetup<T>(setup: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       signal.removeEventListener('abort', onAbort);
@@ -207,6 +210,55 @@ function waitForImageSetup<T>(setup: Promise<T>, signal: AbortSignal): Promise<T
     if (signal.aborted) onAbort();
     setup.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
   });
+}
+
+/**
+ * Resolves the upstream base URL + auth for one decisions dispatch. Stencil is
+ * the only OAuth decisions backend: its `api_base_url` is the `oauth://`
+ * placeholder, so origin and Bearer token come from the OAuth side instead.
+ */
+async function resolveDecisionsDispatchTarget(
+  route: RouteResult,
+  targetApiType: string,
+  signal: AbortSignal,
+  forceRefresh = false
+): Promise<{ baseUrl: string; headers: Record<string, string> }> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  let baseUrl: string;
+
+  if (isOAuthRoute(route, targetApiType)) {
+    const oauthProvider = route.config.oauth_provider || route.provider;
+    if (oauthProvider !== STENCIL_PROVIDER_ID) {
+      throw decisionsRoutingError(
+        `OAuth provider ${oauthProvider} cannot serve decisions requests`
+      );
+    }
+    const account = route.config.oauth_account?.trim();
+    const auth = OAuthAuthManager.getInstance();
+    const token = await waitForOAuthSetup(
+      forceRefresh
+        ? auth.getApiKey(STENCIL_PROVIDER_ID, account, { forceRefresh, signal })
+        : auth.getApiKey(STENCIL_PROVIDER_ID, account),
+      signal
+    );
+    // STENCIL_ORIGIN is unversioned and SYSTEMONE_ENDPOINT carries no /v1.
+    baseUrl = `${STENCIL_ORIGIN}/v1`;
+    Object.assign(headers, stencilHeaders(token));
+  } else {
+    baseUrl = resolveProviderBaseUrl(route, targetApiType);
+    if (route.config.api_key) {
+      headers['Authorization'] = `Bearer ${route.config.api_key}`;
+    }
+  }
+
+  if (route.config.headers) {
+    Object.assign(headers, route.config.headers);
+  }
+
+  return { baseUrl, headers };
 }
 
 /**
@@ -236,7 +288,7 @@ async function resolveImageDispatchTarget(
         `OAuth provider ${oauthProvider} cannot serve image target ${targetApiType}`
       );
     }
-    const prepared = await waitForImageSetup(
+    const prepared = await waitForOAuthSetup(
       prepareCodexImagesDispatch({
         modelId: route.model,
         oauthAccountId: route.config.oauth_account?.trim(),
@@ -1818,23 +1870,16 @@ export class MediaDispatcher {
         }
         const targetApiType = selectedApiType;
         const endpoint = decisionsEndpointForTarget(targetApiType);
-        const baseUrl = host.resolveBaseUrl(route, targetApiType);
+        let { baseUrl, headers } = await resolveDecisionsDispatchTarget(
+          route,
+          targetApiType,
+          attemptTimeout.signal
+        );
         const url = `${baseUrl}${endpoint}`;
 
         attemptTimeout.signal.throwIfAborted();
         const payload = buildDecisionsUpstreamPayload(request, route);
         attemptTimeout.signal.throwIfAborted();
-
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        };
-        if (route.config.api_key) {
-          headers['Authorization'] = `Bearer ${route.config.api_key}`;
-        }
-        if (route.config.headers) {
-          Object.assign(headers, route.config.headers);
-        }
 
         logger.info(
           `Dispatching decisions ${request.model} to ${route.provider}:${route.model} via ${targetApiType}`
@@ -1845,12 +1890,26 @@ export class MediaDispatcher {
           DebugManager.getInstance().addTransformedRequest(request.requestId, payload);
         }
 
-        const response = await fetchWithSession(url, {
-          method: 'POST',
-          signal: attemptTimeout.signal,
-          headers,
-          body: JSON.stringify(payload),
-        });
+        const attemptSignal = attemptTimeout.signal;
+        const send = () =>
+          fetchWithSession(url, {
+            method: 'POST',
+            signal: attemptSignal,
+            headers,
+            body: JSON.stringify(payload),
+          });
+        let response = await send();
+        if (response.status === 401 && isOAuthRoute(route, targetApiType)) {
+          // Revoked upstream before its local expiry: refresh once and retry.
+          await response.body?.cancel();
+          ({ headers } = await resolveDecisionsDispatchTarget(
+            route,
+            targetApiType,
+            attemptSignal,
+            true
+          ));
+          response = await send();
+        }
 
         if (request.requestId) {
           DebugManager.getInstance().addResponseMeta(

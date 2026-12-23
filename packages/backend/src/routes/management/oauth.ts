@@ -9,6 +9,7 @@ import {
   getOAuthProviderModels,
   listCodexOAuthModels,
   listMuseOAuthModels,
+  listStencilOAuthModels,
 } from '../../services/providers/provider-model-discovery';
 
 const startSessionSchema = z.object({
@@ -215,9 +216,8 @@ export async function registerOAuthRoutes(
     }
 
     try {
-      // Codex and Muse Code are the OAuth providers whose real model lists
-      // are account-scoped, so they are fetched live (with a catalog
-      // fallback + warning).
+      // Codex, Muse Code and Stencil have account-scoped model lists, so they
+      // are fetched live (Codex and Muse fall back to a catalog + warning).
       if (parsed.data.providerId === 'openai-codex') {
         const discovery = await listCodexOAuthModels(parsed.data.accountId || undefined);
         return reply.send({
@@ -234,6 +234,11 @@ export async function registerOAuthRoutes(
           source: discovery.source,
           ...(discovery.warning ? { warning: discovery.warning } : {}),
         });
+      }
+
+      if (parsed.data.providerId === 'stencil') {
+        const models = await listStencilOAuthModels(parsed.data.accountId || undefined);
+        return reply.send({ data: models, source: 'stencil-backend' });
       }
 
       const modelList = getOAuthProviderModels(parsed.data.providerId);

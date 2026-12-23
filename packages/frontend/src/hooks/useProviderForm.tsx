@@ -48,6 +48,7 @@ const getOAuthCheckerType = (oauthProvider?: string): string | null => {
     'claude-code': 'claude-code',
     'github-copilot': 'copilot',
     meta: 'muse-code',
+    stencil: 'stencil',
   };
   return map[oauthProvider] ?? null;
 };
@@ -104,9 +105,15 @@ export interface FetchedModel {
   object?: string;
   owned_by?: string;
   description?: string;
-  pricing?: { prompt?: string; completion?: string };
-  /** Modality hint — image models are added with an image-only protocol. */
-  type?: 'text' | 'image';
+  /** USD per million tokens. */
+  pricing?: {
+    prompt?: string;
+    completion?: string;
+    input_cache_read?: string;
+    input_cache_write?: string;
+  };
+  /** Modality hint — image and decisions models are added with their own type. */
+  type?: 'text' | 'image' | 'decisions';
   /** Protocols this model can be reached through (e.g. `codex-images`). */
   access_via?: string[];
   /** `hide` models work but the upstream does not advertise them. */
@@ -1095,8 +1102,24 @@ export function useProviderForm() {
     // those entries keep the plain shape and the admin picks a type by hand.
     const isCodexOAuthProvider =
       isOAuthMode && editingProvider.oauthProvider === CODEX_OAUTH_PROVIDER;
+    // Stencil discovery is authoritative per model: protocol, type and list price.
+    const isStencilProvider = isOAuthMode && editingProvider.oauthProvider === 'stencil';
     fetchedModels.forEach((model) => {
       if (selectedModelIds.has(model.id) && !models[model.id]) {
+        if (isStencilProvider) {
+          models[model.id] = {
+            pricing: {
+              source: 'simple',
+              input: Number(model.pricing?.prompt ?? 0),
+              output: Number(model.pricing?.completion ?? 0),
+              cached: Number(model.pricing?.input_cache_read ?? 0),
+              cache_write: Number(model.pricing?.input_cache_write ?? 0),
+            },
+            ...(model.type === 'decisions' && { type: model.type }),
+            access_via: model.access_via ?? [],
+          };
+          return;
+        }
         const pricing = { source: 'simple', input: 0, output: 0 };
         // Image models cannot serve chat, so they are added as `image` with an
         // image protocol rather than as a chat target.

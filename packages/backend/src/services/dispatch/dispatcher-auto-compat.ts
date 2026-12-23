@@ -749,7 +749,7 @@ function selectInlineGenerationIntent(
  * declaration surface. Unknown support means key defaults are withheld;
  * explicit client tiers still pass through.
  */
-function routeDeclaresTierSupport(route: RouteResult, targetApiType: string): boolean {
+export function routeDeclaresTierSupport(route: RouteResult, targetApiType: string): boolean {
   const block = route.config.pi_ai_quirks?.[getApiBaseType(targetApiType) as keyof PiAiQuirks];
   if (!block) return false;
   const modelMap = block.models?.[route.model]?.serviceTierMap;

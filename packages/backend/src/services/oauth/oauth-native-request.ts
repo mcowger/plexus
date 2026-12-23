@@ -40,10 +40,12 @@ import {
 import type { UnifiedChatRequest } from '../../types/unified';
 import { logger } from '../../utils/logger';
 import { detectResponsesExtensions } from '../dispatch/responses-extensions';
+import { normalizeServiceTier } from '../dispatch/service-tier-selection';
 import { getCatalogModel, getCatalogModels } from '../pi-ai/catalog';
 import { CodexVersionService } from './codex-version-service';
 import { OAuthAuthManager } from './oauth-auth-manager';
 import type { OAuthProvider } from './oauth-providers';
+import { STENCIL_ORIGIN, STENCIL_PROVIDER_ID, stencilApiType, stencilHeaders } from './stencil';
 
 /**
  * Auth for a native Anthropic request. Two modes, mirroring the old executor:
@@ -527,7 +529,10 @@ function adornCodexResponsesBody(body: any): any {
   if (next.instructions == null) next.instructions = '';
   const include = Array.isArray(next.include) ? next.include : [];
   next.include = Array.from(new Set([...include, 'reasoning.encrypted_content']));
-  next.text = { ...(next.text ?? {}), verbosity: next.text?.verbosity ?? 'low' };
+  next.text = {
+    ...(next.text ?? {}),
+    verbosity: next.text?.verbosity ?? 'low',
+  };
   if (next.tool_choice == null) next.tool_choice = 'auto';
   if (next.parallel_tool_calls == null) next.parallel_tool_calls = true;
   // Token-cap fields are removed by stripUnsupportedGpt5Options (the backend
@@ -577,7 +582,11 @@ function prepareCodexOAuthRequest(
   );
   if (typeof body.input === 'string') {
     body.input = [
-      { type: 'message', role: 'user', content: [{ type: 'input_text', text: body.input }] },
+      {
+        type: 'message',
+        role: 'user',
+        content: [{ type: 'input_text', text: body.input }],
+      },
     ];
   } else if (Array.isArray(body.input)) {
     body.input = body.input.map((item: unknown) =>
@@ -773,7 +782,10 @@ function adornCopilotBody(body: any, apiType: string, streaming: boolean): any {
   const next: any = { ...(body ?? {}) };
   const existing =
     next.stream_options && typeof next.stream_options === 'object' ? next.stream_options : {};
-  next.stream_options = { ...existing, include_usage: existing.include_usage ?? true };
+  next.stream_options = {
+    ...existing,
+    include_usage: existing.include_usage ?? true,
+  };
   return next;
 }
 
@@ -842,16 +854,74 @@ function prepareMetaOAuthRequest(
   };
 }
 
+/** Stencil-only request inputs. */
+interface StencilNativeOptions {
+  sessionId?: string;
+  /** The client's requested service tier, in any provider spelling. */
+  serviceTier?: string;
+  /** Operator-configured provider headers. */
+  extraHeaders?: Record<string, string>;
+}
+
+const STENCIL_ENDPOINTS: Record<string, string> = {
+  chat: '/v1/chat/completions',
+  responses: '/v1/responses',
+  messages: '/v1/messages',
+};
+
+/**
+ * Stencil Cloud speaks the standard wire formats; only auth, URL and the speed
+ * header differ. Priority tiers travel as `x-stencil-speed`, never in the body.
+ */
+function prepareStencilOAuthRequest(
+  token: string,
+  nativeBody: Record<string, unknown>,
+  streaming: boolean,
+  options: StencilNativeOptions & { apiType: string; callerBetas?: string }
+): PreparedOAuthRequest {
+  const { apiType, sessionId, serviceTier, callerBetas, extraHeaders } = options;
+  const endpoint = STENCIL_ENDPOINTS[apiType];
+  if (!endpoint) {
+    throw new Error(`Stencil OAuth: unsupported wire API '${apiType}'.`);
+  }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: streaming ? 'text/event-stream' : 'application/json',
+    ...stencilHeaders(token, sessionId),
+  };
+  if (apiType === 'messages') {
+    headers['anthropic-version'] = '2023-06-01';
+    if (callerBetas) headers['anthropic-beta'] = callerBetas;
+  }
+
+  const body = { ...nativeBody };
+  delete body.speed;
+  const tier = normalizeServiceTier(
+    serviceTier ?? (nativeBody.speed as string) ?? (nativeBody.service_tier as string)
+  );
+  if (tier === 'priority' || tier === 'ultrafast') {
+    headers['x-stencil-speed'] = tier === 'priority' ? 'fast' : 'ultrafast';
+    delete body.service_tier;
+  }
+
+  return {
+    url: `${STENCIL_ORIGIN}${endpoint}`,
+    headers: { ...headers, ...extraHeaders },
+    body,
+    reverseResponseFrame: (frame) => frame,
+  };
+}
+
 /**
  * Prepare a native OAuth request for the standard dispatch path.
  *
- * @param provider  OAuth provider id (`anthropic`, `openai-codex`, `github-copilot`, or `meta`).
+ * @param provider  OAuth provider id (`anthropic`, `openai-codex`, `github-copilot`, `meta`, or `stencil`).
  * @param modelId   Upstream model id.
  * @param auth      Resolved OAuth access token / masking API key.
  * @param nativeBody The provider-native wire body from the entry transformer.
  * @param streaming Whether the client asked for a stream.
  * @param options.codexPassthrough  Codex only: send the body verbatim (CLI-shaped).
- * @param options.apiType  Copilot only: the resolved wire API type (chat/messages/responses).
+ * @param options.apiType  Copilot and Stencil: the resolved wire API type (chat/messages/responses).
  */
 export function prepareOAuthNativeRequest(
   provider: OAuthProvider,
@@ -863,8 +933,18 @@ export function prepareOAuthNativeRequest(
     codexPassthrough?: boolean;
     apiType?: string;
     baseUrl?: string;
-  } & AnthropicNativeOptions
+  } & StencilNativeOptions &
+    AnthropicNativeOptions
 ): PreparedOAuthRequest {
+  if (provider === STENCIL_PROVIDER_ID) {
+    if (auth.mode !== 'oauth') {
+      throw new Error('Stencil OAuth requires an OAuth token (apiKey mode unsupported).');
+    }
+    return prepareStencilOAuthRequest(auth.token, nativeBody, streaming, {
+      ...options,
+      apiType: options?.apiType ?? stencilApiType(modelId),
+    });
+  }
   if (provider === 'anthropic') {
     return prepareAnthropicOAuthRequest(modelId, auth, nativeBody, streaming, options);
   }
@@ -905,16 +985,17 @@ export function prepareOAuthNativeRequest(
 
 /**
  * Whether an OAuth provider is served by the native (non-pi-ai-executor) path.
- * All ported providers: Anthropic (M1), Codex (M2), GitHub Copilot (M3), and
- * Meta Muse subscriptions (subscription key transport over pi-ai's registry
- * entry, with OAUTH_PROVIDER_BASE_URLS as fallback).
+ * All ported providers: Anthropic (M1), Codex (M2), GitHub Copilot (M3), Meta
+ * Muse subscriptions (subscription key transport over pi-ai's registry entry,
+ * with OAUTH_PROVIDER_BASE_URLS as fallback), and Stencil (omp pass).
  */
 export function isNativeOAuthProvider(provider: string | undefined): boolean {
   return (
     provider === 'anthropic' ||
     provider === 'openai-codex' ||
     provider === 'github-copilot' ||
-    provider === 'meta'
+    provider === 'meta' ||
+    provider === STENCIL_PROVIDER_ID
   );
 }
 
@@ -950,6 +1031,7 @@ export function nativeOAuthApiType(
 ): string | undefined {
   if (!provider) return undefined;
   if (provider === 'github-copilot') return copilotWireApiType(modelId);
+  if (provider === STENCIL_PROVIDER_ID) return stencilApiType(modelId ?? '');
   return NATIVE_OAUTH_API_TYPES[provider];
 }
 
@@ -1125,11 +1207,12 @@ export async function prepareNativeOAuthDispatch(
     maskingApiKey?: string | null;
     /** Codex only: send the body verbatim (CLI-shaped request). */
     codexPassthrough?: boolean;
-    /** Copilot only: the resolved wire API type (chat/messages/responses). */
+    /** Copilot and Stencil: the resolved wire API type (chat/messages/responses). */
     apiType?: string;
     // Anthropic-only fields (caller betas, genuine-client passthrough, caller
     // identity) come from `AnthropicNativeOptions` — documented there.
-  } & AnthropicNativeOptions
+  } & StencilNativeOptions &
+    AnthropicNativeOptions
 ): Promise<PreparedOAuthRequest> {
   const { provider, modelId, nativeBody, streaming, oauthAccountId, maskingApiKey } = params;
 
