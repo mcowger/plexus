@@ -44,6 +44,7 @@ import {
 import {
   applyNativeAnthropicCompat,
   applyRegistryAutoCompat,
+  routeDeclaresTierSupport,
   stripLiteUnsupportedTools,
 } from './dispatcher-auto-compat';
 import { applyEagerToolInputStreaming, sendsToAnthropicApi } from './eager-tool-streaming';
@@ -51,7 +52,11 @@ import {
   detectResponsesExtensions,
   hasUnsupportedResponsesExtensions,
 } from './responses-extensions';
-import { applyServiceTierSelection, getDefaultServiceTier } from './service-tier-selection';
+import {
+  applyServiceTierSelection,
+  getDefaultServiceTier,
+  hasExplicitTier,
+} from './service-tier-selection';
 
 /** Symbol stash for the native OAuth prep, read by the standard dispatch seams. */
 export const NATIVE_OAUTH_STASH = Symbol('nativeOAuthPrep');
@@ -67,6 +72,34 @@ export function isNativeOAuthRoute(route: RouteResult, targetApiType: string): b
   if (!isOAuthRoute(route, targetApiType)) return false;
   const provider = route.config.oauth_provider || route.provider;
   return isNativeOAuthProvider(provider);
+}
+
+/**
+ * The tier Stencil's speed header should carry. Operator `extraBody` and a
+ * declared model tier map are already applied to the final body, so it wins when
+ * either exists. Otherwise the client's own words are used: Messages bodies have
+ * no spelling for a suffix or key default, and the OpenAI writer respells
+ * `ultrafast` as `priority`. `speed` is more specific than `service_tier`.
+ */
+function stencilServiceTier(
+  payload: any,
+  request: UnifiedChatRequest,
+  route: RouteResult,
+  targetApiType: string
+): string | undefined {
+  const aliasConfig = route.canonicalModel ? getConfig().models?.[route.canonicalModel] : undefined;
+  const bodyOwnsTier =
+    routeDeclaresTierSupport(route, targetApiType) ||
+    [route.config.extraBody, route.modelConfig?.extraBody, aliasConfig?.extraBody].some(
+      hasExplicitTier
+    );
+  if (bodyOwnsTier) return payload.speed ?? payload.service_tier;
+  return (
+    request.serviceTier ??
+    request.originalBody?.speed ??
+    request.originalBody?.service_tier ??
+    getDefaultServiceTier(request)
+  );
 }
 
 export interface RequestPayload {
@@ -442,16 +475,11 @@ export async function buildRequestPayload(
       callerSessionId: request.claudeCodeSessionId,
       ...(provider === STENCIL_PROVIDER_ID && {
         sessionId:
+          request.cacheRoutingHeaders?.['x-session-id'] ??
           request.cacheRoutingHeaders?.session_id ??
           request.claudeCodeSessionId ??
           request.prompt_cache_key,
-        // The client's own words first: the body writers above respell
-        // `ultrafast` as `priority`. Stencil falls back to the final body.
-        serviceTier:
-          request.serviceTier ??
-          request.originalBody?.service_tier ??
-          request.originalBody?.speed ??
-          getDefaultServiceTier(request),
+        serviceTier: stencilServiceTier(payload, request, route, targetApiType),
         extraHeaders: route.config.headers,
       }),
     });

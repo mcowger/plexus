@@ -96,7 +96,7 @@ describe('/v1/spotlight', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.headers['stencil-billed-to']).toBe('team');
-    expect(response.headers['x-request-id']).toBe('up-1');
+    expect(response.headers['x-request-id']).not.toBe('up-1');
     const [url, init] = fetchSpy.mock.calls[0] as [string, any];
     expect(url).toBe('https://cloud.stencil.so/v1/spotlight');
     expect(Buffer.from(init.body).equals(bytes)).toBe(true);

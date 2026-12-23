@@ -197,6 +197,8 @@ tags:
     description: OpenAI Responses API compatible (stateful, tool-using).
   - name: Inference — Gemini
     description: Google Gemini `generateContent` / `streamGenerateContent` compatible.
+  - name: Inference — Spotlight
+    description: Stencil Cloud Spotlight ranking passthrough.
   - name: Inference — Embeddings
     description: OpenAI Embeddings compatible.
   - name: Inference — Audio
@@ -380,6 +382,8 @@ paths:
     $ref: paths/v1_conversations_{conversation_id}.yaml
   /v1beta/models/{modelWithAction}:
     $ref: paths/v1beta_models_{modelWithAction}.yaml
+  /v1/spotlight:
+    $ref: paths/v1_spotlight.yaml
   /v1/embeddings:
     $ref: paths/v1_embeddings.yaml
   /v1/audio/transcriptions:

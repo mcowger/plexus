@@ -220,7 +220,8 @@ function waitForOAuthSetup<T>(setup: Promise<T>, signal: AbortSignal): Promise<T
 async function resolveDecisionsDispatchTarget(
   route: RouteResult,
   targetApiType: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  forceRefresh = false
 ): Promise<{ baseUrl: string; headers: Record<string, string> }> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -235,11 +236,12 @@ async function resolveDecisionsDispatchTarget(
         `OAuth provider ${oauthProvider} cannot serve decisions requests`
       );
     }
+    const account = route.config.oauth_account?.trim();
+    const auth = OAuthAuthManager.getInstance();
     const token = await waitForOAuthSetup(
-      OAuthAuthManager.getInstance().getApiKey(
-        STENCIL_PROVIDER_ID,
-        route.config.oauth_account?.trim()
-      ),
+      forceRefresh
+        ? auth.getApiKey(STENCIL_PROVIDER_ID, account, { forceRefresh, signal })
+        : auth.getApiKey(STENCIL_PROVIDER_ID, account),
       signal
     );
     // STENCIL_ORIGIN is unversioned and SYSTEMONE_ENDPOINT carries no /v1.
@@ -1868,7 +1870,7 @@ export class MediaDispatcher {
         }
         const targetApiType = selectedApiType;
         const endpoint = decisionsEndpointForTarget(targetApiType);
-        const { baseUrl, headers } = await resolveDecisionsDispatchTarget(
+        let { baseUrl, headers } = await resolveDecisionsDispatchTarget(
           route,
           targetApiType,
           attemptTimeout.signal
@@ -1888,12 +1890,26 @@ export class MediaDispatcher {
           DebugManager.getInstance().addTransformedRequest(request.requestId, payload);
         }
 
-        const response = await fetchWithSession(url, {
-          method: 'POST',
-          signal: attemptTimeout.signal,
-          headers,
-          body: JSON.stringify(payload),
-        });
+        const attemptSignal = attemptTimeout.signal;
+        const send = () =>
+          fetchWithSession(url, {
+            method: 'POST',
+            signal: attemptSignal,
+            headers,
+            body: JSON.stringify(payload),
+          });
+        let response = await send();
+        if (response.status === 401 && isOAuthRoute(route, targetApiType)) {
+          // Revoked upstream before its local expiry: refresh once and retry.
+          await response.body?.cancel();
+          ({ headers } = await resolveDecisionsDispatchTarget(
+            route,
+            targetApiType,
+            attemptSignal,
+            true
+          ));
+          response = await send();
+        }
 
         if (request.requestId) {
           DebugManager.getInstance().addResponseMeta(

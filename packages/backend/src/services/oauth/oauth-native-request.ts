@@ -897,7 +897,7 @@ function prepareStencilOAuthRequest(
   const body = { ...nativeBody };
   delete body.speed;
   const tier = normalizeServiceTier(
-    serviceTier ?? (nativeBody.service_tier as string) ?? (nativeBody.speed as string)
+    serviceTier ?? (nativeBody.speed as string) ?? (nativeBody.service_tier as string)
   );
   if (tier === 'priority' || tier === 'ultrafast') {
     headers['x-stencil-speed'] = tier === 'priority' ? 'fast' : 'ultrafast';
@@ -915,13 +915,13 @@ function prepareStencilOAuthRequest(
 /**
  * Prepare a native OAuth request for the standard dispatch path.
  *
- * @param provider  OAuth provider id (`anthropic`, `openai-codex`, `github-copilot`, or `meta`).
+ * @param provider  OAuth provider id (`anthropic`, `openai-codex`, `github-copilot`, `meta`, or `stencil`).
  * @param modelId   Upstream model id.
  * @param auth      Resolved OAuth access token / masking API key.
  * @param nativeBody The provider-native wire body from the entry transformer.
  * @param streaming Whether the client asked for a stream.
  * @param options.codexPassthrough  Codex only: send the body verbatim (CLI-shaped).
- * @param options.apiType  Copilot only: the resolved wire API type (chat/messages/responses).
+ * @param options.apiType  Copilot and Stencil: the resolved wire API type (chat/messages/responses).
  */
 export function prepareOAuthNativeRequest(
   provider: OAuthProvider,
@@ -985,9 +985,9 @@ export function prepareOAuthNativeRequest(
 
 /**
  * Whether an OAuth provider is served by the native (non-pi-ai-executor) path.
- * All ported providers: Anthropic (M1), Codex (M2), GitHub Copilot (M3), and
- * Meta Muse subscriptions (subscription key transport over pi-ai's registry
- * entry, with OAUTH_PROVIDER_BASE_URLS as fallback).
+ * All ported providers: Anthropic (M1), Codex (M2), GitHub Copilot (M3), Meta
+ * Muse subscriptions (subscription key transport over pi-ai's registry entry,
+ * with OAUTH_PROVIDER_BASE_URLS as fallback), and Stencil (omp pass).
  */
 export function isNativeOAuthProvider(provider: string | undefined): boolean {
   return (

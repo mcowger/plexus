@@ -57,7 +57,11 @@ ranks `items` (strings) against `questions` and returns
 Plexus serves both at `/v1/spotlight` as a raw passthrough: 32 MiB body limit,
 `identity`, `gzip` or `zstd` content encoding forwarded unchanged, upstream
 status and error body relayed. There is no alias routing: the first enabled
-Stencil provider that the API key may access is used.
+Stencil provider that the API key may access is used. The key's model lists and
+quotas apply to the requested `model`.
+
+A 401 from Stencil, on any route or the quota check, refreshes the token and
+retries once.
 
 ## Usage quota
 

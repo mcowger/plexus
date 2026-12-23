@@ -8,7 +8,7 @@ import { OAuthAuthManager } from '../../services/oauth/oauth-auth-manager';
 import { STENCIL_ORIGIN, STENCIL_PROVIDER_ID, stencilHeaders } from '../../services/oauth/stencil';
 import { UsageStorageService } from '../../services/observability/usage-storage';
 import { QuotaEnforcer } from '../../services/quota/quota-enforcer';
-import { recordQuotaUsage } from '../../services/quota/quota-middleware';
+import { buildQuotaExceededBody, recordQuotaUsage } from '../../services/quota/quota-middleware';
 import { providerAllowsKey } from '../../services/routing/key-access-policy';
 import { listAllowsAny } from '../../services/routing/scope-match';
 import { UsageRecord } from '../../types/usage';
@@ -18,13 +18,15 @@ import { getClientIp } from '../../utils/ip';
 import { logger } from '../../utils/logger';
 import { applyProviderReportedCost } from '../../utils/provider-cost';
 import { wireEarlyDisconnectDetection, wireUpstreamTimeout } from '../../utils/timeout';
+import { saveQuotaBlockedUsage } from './_quota-error';
 
 const SPOTLIGHT_URL = `${STENCIL_ORIGIN}/v1/spotlight`;
 const SPOTLIGHT_BODY_LIMIT = 32 * 1024 * 1024;
 /** Assumed for access and quota scoping when a ranking names no model. */
 const SPOTLIGHT_DEFAULT_MODEL = 'whiskers-latest';
 const FORWARDED_ENCODINGS: Record<string, true> = { identity: true, gzip: true, zstd: true };
-const RELAYED_HEADERS = ['content-type', 'x-request-id', 'retry-after', 'stencil-billed-to'];
+// The upstream x-request-id is left out: clients correlate on the Plexus request id.
+const RELAYED_HEADERS = ['content-type', 'retry-after', 'stencil-billed-to'];
 
 const DECOMPRESSORS = { gzip: promisify(gunzip), zstd: promisify(zstdDecompress) };
 
@@ -88,21 +90,30 @@ async function fetchSpotlight(
   signal: AbortSignal,
   init: { method: 'GET' | 'POST'; headers?: Record<string, string>; body?: Buffer }
 ) {
-  const token = await OAuthAuthManager.getInstance().getApiKey(
-    STENCIL_PROVIDER_ID,
-    target.provider.oauth_account
-  );
+  const auth = OAuthAuthManager.getInstance();
+  const account = target.provider.oauth_account;
   const sessionId = request.headers['x-session-id'];
-  const response = await fetch(SPOTLIGHT_URL, {
-    method: init.method,
-    headers: {
-      ...stencilHeaders(token, typeof sessionId === 'string' ? sessionId : undefined),
-      ...init.headers,
-    },
-    // Fastify request buffers are ArrayBuffer-backed; the cast only satisfies BodyInit.
-    body: init.body as Uint8Array<ArrayBuffer> | undefined,
-    signal,
-  });
+  const send = (token: string) =>
+    fetch(SPOTLIGHT_URL, {
+      method: init.method,
+      headers: {
+        ...stencilHeaders(token, typeof sessionId === 'string' ? sessionId : undefined),
+        ...init.headers,
+        ...target.provider.headers,
+      },
+      // Fastify request buffers are ArrayBuffer-backed; the cast only satisfies BodyInit.
+      body: init.body as Uint8Array<ArrayBuffer> | undefined,
+      signal,
+    });
+
+  let response = await send(await auth.getApiKey(STENCIL_PROVIDER_ID, account));
+  if (response.status === 401) {
+    // Revoked upstream before its local expiry: refresh once and retry.
+    await response.body?.cancel();
+    response = await send(
+      await auth.getApiKey(STENCIL_PROVIDER_ID, account, { forceRefresh: true, signal })
+    );
+  }
   // Buffer inside the caller's abort scope so the timeout covers the body too.
   return { response, body: Buffer.from(await response.arrayBuffer()) };
 }
@@ -225,22 +236,6 @@ export async function registerSpotlightRoute(
           return fail(reply, 403, 'access_denied', `Key is not allowed to access model '${model}'`);
         }
 
-        if (quotaEnforcer && keyName) {
-          const context = await quotaEnforcer.loadQuotaContext(keyName);
-          const blocking =
-            context?.blockedGlobal ??
-            QuotaEnforcer.filterCandidates(context, [{ provider: providerId, model }]).blocked[0]
-              ?.quota;
-          if (blocking) {
-            return fail(
-              reply,
-              429,
-              'quota_exceeded',
-              `Quota exceeded: ${blocking.quotaName} limit of ${blocking.limit} reached`
-            );
-          }
-        }
-
         const startTime = Date.now();
         const usageRecord: Partial<UsageRecord> = {
           requestId,
@@ -266,6 +261,18 @@ export async function registerSpotlightRoute(
         };
         void usageStorage.emitStartedAsync(usageRecord);
 
+        if (quotaEnforcer && keyName) {
+          const context = await quotaEnforcer.loadQuotaContext(keyName);
+          const blocking =
+            context?.blockedGlobal ??
+            QuotaEnforcer.filterCandidates(context, [{ provider: providerId, model }]).blocked[0]
+              ?.quota;
+          if (blocking) {
+            saveQuotaBlockedUsage(usageRecord, usageStorage, requestId, startTime);
+            return reply.code(429).send(buildQuotaExceededBody([blocking]));
+          }
+        }
+
         const abortController = new AbortController();
         const { signal, resolveTimeoutMs } = wireUpstreamTimeout(abortController);
         const disconnect = wireEarlyDisconnectDetection(request, abortController, requestId);
@@ -278,7 +285,7 @@ export async function registerSpotlightRoute(
             {
               method: 'POST',
               headers: {
-                'content-type': request.headers['content-type']!,
+                'content-type': request.headers['content-type'] ?? 'application/json',
                 ...(encoding !== undefined ? { 'content-encoding': encoding } : {}),
               },
               body: rawBody,
@@ -322,15 +329,17 @@ export async function registerSpotlightRoute(
           return relay(reply, response, body);
         } catch (error) {
           const failure = classifyFailure(error, signal);
-          usageRecord.responseStatus = 'error';
+          usageRecord.responseStatus = signal.aborted ? 'cancelled' : 'error';
           usageRecord.durationMs = Date.now() - startTime;
           void usageStorage.saveRequest(usageRecord as UsageRecord);
-          void usageStorage.saveError(requestId, error as Error, {
-            apiType: 'spotlight',
-            statusCode: failure.status,
-            code: failure.code,
-          });
-          logger.error('Error processing spotlight request', error);
+          if (!signal.aborted) {
+            void usageStorage.saveError(requestId, error as Error, {
+              apiType: 'spotlight',
+              statusCode: failure.status,
+              code: failure.code,
+            });
+            logger.error('Error processing spotlight request', error);
+          }
           return fail(reply, failure.status, failure.code, failure.message);
         } finally {
           disconnect.cleanup();

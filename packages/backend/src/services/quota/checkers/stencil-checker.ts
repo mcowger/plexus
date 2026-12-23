@@ -36,15 +36,23 @@ export default defineChecker({
   async check(ctx) {
     const provider = ctx.getOption<string>('oauthProvider', STENCIL_PROVIDER_ID);
     const accountId = ctx.getOption<string>('oauthAccountId', '').trim() || undefined;
-    const token = await OAuthAuthManager.getInstance().getApiKey(
-      provider as OAuthProvider,
-      accountId
-    );
+    const auth = OAuthAuthManager.getInstance();
+    const timeoutMs = ctx.getOption<number>('timeoutMs', 15000);
+    const send = (token: string) =>
+      fetch(`${STENCIL_ORIGIN}/v1/usage`, {
+        headers: stencilHeaders(token),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
 
-    const response = await fetch(`${STENCIL_ORIGIN}/v1/usage`, {
-      headers: stencilHeaders(token),
-      signal: AbortSignal.timeout(ctx.getOption<number>('timeoutMs', 15000)),
-    });
+    let response = await send(await auth.getApiKey(provider as OAuthProvider, accountId));
+    if (response.status === 401) {
+      response = await send(
+        await auth.getApiKey(provider as OAuthProvider, accountId, {
+          forceRefresh: true,
+          signal: AbortSignal.timeout(timeoutMs),
+        })
+      );
+    }
     if (response.status === 401 || response.status === 403) {
       throw new Error(`Stencil rejected the login (HTTP ${response.status}); sign in again.`);
     }
