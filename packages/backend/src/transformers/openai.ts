@@ -328,9 +328,11 @@ export class OpenAITransformer implements Transformer {
           message,
           finish_reason: isTokenLimitFinish(response.finishReason)
             ? 'length'
-            : response.tool_calls
-              ? 'tool_calls'
-              : 'stop',
+            : response.finishReason === 'content_filter'
+              ? 'content_filter'
+              : response.tool_calls
+                ? 'tool_calls'
+                : 'stop',
         },
       ],
       usage: response.usage

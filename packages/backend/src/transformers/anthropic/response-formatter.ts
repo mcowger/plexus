@@ -76,6 +76,8 @@ export async function formatAnthropicResponse(response: UnifiedChatResponse): Pr
   let stop_reason = 'end_turn';
   if (isTokenLimitFinish(response.finishReason)) {
     stop_reason = 'max_tokens';
+  } else if (response.finishReason === 'content_filter') {
+    stop_reason = 'refusal';
   } else if (response.tool_calls && response.tool_calls.length > 0) {
     stop_reason = 'tool_use';
   }

@@ -192,6 +192,23 @@ function makeResponsesRequest(): UnifiedChatRequest {
   } as any;
 }
 
+/** A 200 Responses API reply that ended incomplete before any visible output. */
+function incompleteResponsesResponse(reason: string) {
+  return new Response(
+    JSON.stringify({
+      id: 'resp_incomplete_1',
+      object: 'response',
+      created_at: 1,
+      model: 'model-1',
+      status: 'incomplete',
+      incomplete_details: { reason },
+      output: [{ type: 'reasoning', id: 'rs_1', summary: [] }],
+      usage: { input_tokens: 1, output_tokens: 5, total_tokens: 6 },
+    }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } }
+  );
+}
+
 /** A 200 Responses API completion whose ONLY output item is an image_generation_call — no message, no text. */
 function imageOnlyResponsesResponse() {
   return new Response(
@@ -524,6 +541,29 @@ describe('Dispatcher empty-completion failover (T5)', () => {
     expect(retryHistory).toHaveLength(1);
     expect(retryHistory[0]?.status).toBe('success');
   });
+
+  test.each([
+    { reason: 'content_filter', client: 'chat', finishReason: 'content_filter' },
+    { reason: 'content_filter', client: 'responses', finishReason: 'content_filter' },
+    { reason: 'max_output_tokens', client: 'chat', finishReason: 'length' },
+    { reason: 'max_output_tokens', client: 'responses', finishReason: 'length' },
+  ])(
+    'an incomplete Responses reply ($reason) with no visible output is NEVER retried for a $client client',
+    async (c) => {
+      setConfigForTesting(makeResponsesConfig({ targetCount: 2 }));
+      fetchMock.mockImplementation(async () => incompleteResponsesResponse(c.reason));
+
+      const request =
+        c.client === 'responses'
+          ? makeResponsesRequest()
+          : { ...makeChatRequest(), model: 'responses-alias' };
+      const response = await new Dispatcher().dispatch(request);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect((response as any).plexus?.finalAttemptProvider).toBe('p1');
+      expect(response.finishReason).toBe(c.finishReason);
+    }
+  );
 
   test('an image_generation_call-only Responses API completion is NEVER retried as an empty completion, even with a next target available', async () => {
     setConfigForTesting(makeResponsesConfig({ targetCount: 2 }));
