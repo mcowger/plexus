@@ -4,6 +4,7 @@ import {
   ResponsesSummaryTextPart,
 } from '../../types/responses';
 import { UnifiedChatResponse } from '../../types/unified';
+import { isTokenLimitFinish } from '../utils';
 import { buildToolOutputItem, ResponsesToolState } from './tool-mapper';
 import { buildResponsesUsagePayload, generateItemId, generateResponseId } from './utils';
 
@@ -15,6 +16,18 @@ export function convertChatResponseToOutputItems(
   state?: ResponsesToolState
 ): ResponsesOutputItem[] {
   const items: ResponsesOutputItem[] = [];
+
+  // The provider does not say which item the token limit cut off. Models write
+  // reasoning, then text, then tool calls, so it is taken to be the last of
+  // those present, as in the streamed path. Earlier items stay 'completed'.
+  const truncated = isTokenLimitFinish(response.finishReason);
+  const lastToolCall = response.tool_calls?.at(-1);
+  const reasoningCutOff =
+    truncated &&
+    !lastToolCall &&
+    !response.content &&
+    Boolean(response.reasoning_content || response.thinking?.content);
+  const messageCutOff = truncated && !lastToolCall && !reasoningCutOff;
 
   // Add reasoning if present
   if (response.reasoning_content || response.thinking?.content) {
@@ -29,7 +42,7 @@ export function convertChatResponseToOutputItems(
     items.push({
       type: 'reasoning',
       id: generateItemId('reason'),
-      status: 'completed',
+      status: reasoningCutOff ? 'incomplete' : 'completed',
       content: contentParts,
       summary: summaryParts,
     });
@@ -38,7 +51,8 @@ export function convertChatResponseToOutputItems(
   // Add tool calls if present
   if (response.tool_calls && response.tool_calls.length > 0) {
     for (const toolCall of response.tool_calls) {
-      items.push(buildToolOutputItem(toolCall, state));
+      const cutOff = truncated && toolCall === lastToolCall;
+      items.push(buildToolOutputItem(toolCall, state, cutOff ? 'incomplete' : 'completed'));
     }
   }
 
@@ -71,7 +85,7 @@ export function convertChatResponseToOutputItems(
   items.push({
     type: 'message',
     id: generateItemId('msg'),
-    status: 'completed',
+    status: messageCutOff ? 'incomplete' : 'completed',
     role: 'assistant',
     content: [
       {
@@ -93,13 +107,15 @@ export async function formatResponsesResponse(
   state?: ResponsesToolState
 ): Promise<any> {
   const outputItems = convertChatResponseToOutputItems(response, state);
+  const truncated = isTokenLimitFinish(response.finishReason);
 
   return {
     id: generateResponseId(),
     object: 'response',
     created_at: response.created || Math.floor(Date.now() / 1000),
-    completed_at: Math.floor(Date.now() / 1000),
-    status: 'completed',
+    completed_at: truncated ? null : Math.floor(Date.now() / 1000),
+    status: truncated ? 'incomplete' : 'completed',
+    ...(truncated ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
     model: response.model,
     output: outputItems,
     usage: buildResponsesUsagePayload(response.usage),

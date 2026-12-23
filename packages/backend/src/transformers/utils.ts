@@ -47,6 +47,15 @@ export function projectReasoningForResponses(
 }
 
 /**
+ * True when the provider stopped at the output token limit. Chat Completions
+ * says `length`; Anthropic and Gemini say `max_tokens`, and unified responses
+ * carry the provider's own spelling.
+ */
+export function isTokenLimitFinish(finishReason: string | null | undefined): boolean {
+  return finishReason === 'length' || finishReason === 'max_tokens';
+}
+
+/**
  * A more accurate token counter that accounts for common sub-word patterns.
  * No external dependencies.
  */
