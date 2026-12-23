@@ -16,6 +16,7 @@ export interface Meter {
   periodUnit?: string;
   periodCycle?: string;
   resetsAt?: string;
+  projection?: { percentAtReset: number; fullAt?: string };
   group?: string;
   scope?: string;
 }

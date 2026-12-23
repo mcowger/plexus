@@ -38,6 +38,27 @@ interface NeuralwattQuotaResponse {
   key?: { name: string; allowance: number | null };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Prepaid multi-month plans release the energy allowance in 30-day cycles from the billing start:
+// https://docs.neuralwatt.com/billing/faq
+const PREPAID_CYCLE_DAYS = 30;
+const LONGEST_MONTH_MS = 31 * DAY_MS;
+
+/** The energy allowance window, which is shorter than a prepaid billing period. */
+function energyCycle(startMs: number, endMs: number) {
+  if (!(endMs - startMs > LONGEST_MONTH_MS)) {
+    return { periodValue: 1, periodUnit: 'month' as const, resetMs: endMs };
+  }
+
+  const cycleMs = PREPAID_CYCLE_DAYS * DAY_MS;
+  const cyclesStarted = Math.floor((Date.now() - startMs) / cycleMs) + 1;
+  return {
+    periodValue: PREPAID_CYCLE_DAYS,
+    periodUnit: 'day' as const,
+    resetMs: Math.min(endMs, startMs + cyclesStarted * cycleMs),
+  };
+}
+
 export default defineChecker({
   type: 'neuralwatt',
   displayName: 'Neuralwatt',
@@ -137,19 +158,21 @@ export default defineChecker({
         Number.isFinite(sub.kwh_remaining)
       ) {
         const endMs = sub.current_period_end ? Date.parse(sub.current_period_end) : NaN;
-        const plan = typeof sub.plan === 'string' ? sub.plan : '';
-        const planName = plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : '';
+        const { periodValue, periodUnit, resetMs } = energyCycle(
+          Date.parse(sub.current_period_start),
+          endMs
+        );
         const quotaMeter = ctx.allowance({
           key: 'energy_quota',
-          label: planName ? `${planName} plan energy quota` : 'Energy quota',
+          label: 'Monthly',
           unit: 'kwh',
           limit: sub.kwh_included,
           used: sub.kwh_used,
           remaining: sub.kwh_remaining,
-          periodValue: 1,
-          periodUnit: 'month',
+          periodValue,
+          periodUnit,
           periodCycle: 'fixed',
-          ...(Number.isFinite(endMs) ? { resetsAt: new Date(endMs).toISOString() } : {}),
+          ...(Number.isFinite(resetMs) ? { resetsAt: new Date(resetMs).toISOString() } : {}),
         });
         // A subscription in a non-usable status (past_due/paused) or with an
         // expired period grants no usable allowance even when kwh_remaining > 0,

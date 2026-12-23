@@ -19,6 +19,7 @@ import {
   loadAllCheckers,
   loadCustomCheckers,
 } from './checker-registry';
+import { getProjectionWindow, projectUtilization } from './projection';
 
 const DEFAULT_EXHAUSTION_THRESHOLD = 99;
 const MAX_STALE_QUOTA_CHECK_INTERVALS = 2;
@@ -591,6 +592,58 @@ export class QuotaScheduler {
       logger.error(`Failed to get latest quota for '${checkerId}': ${error}`);
       throw error;
     }
+  }
+
+  /**
+   * Adds usage projections for display. Kept out of `getLatestQuota` so routing
+   * does not pay for the history reads.
+   */
+  async withProjections(result: MeterCheckResult): Promise<MeterCheckResult> {
+    if (!result.success || result.stale) return result;
+
+    const { db, schema } = this.ensureDb();
+    const dialect = getCurrentDialect();
+    const checkedAtMs = Date.parse(result.checkedAt);
+    const meters = await Promise.all(
+      result.meters.map(async (meter) => {
+        const window = getProjectionWindow(meter, checkedAtMs);
+        if (!window) return meter;
+
+        try {
+          const rows = (await withQuotaDbQueryTimeout(
+            db
+              .select({
+                checkedAt: schema.meterSnapshots.checkedAt,
+                percent: schema.meterSnapshots.utilizationPercent,
+              })
+              .from(schema.meterSnapshots)
+              .where(
+                and(
+                  eq(schema.meterSnapshots.checkerId, result.checkerId),
+                  eq(schema.meterSnapshots.meterKey, meter.key),
+                  eq(schema.meterSnapshots.success, true),
+                  gte(
+                    schema.meterSnapshots.checkedAt,
+                    toDbTimestampMs(window.sampleSinceMs, dialect) as any
+                  )
+                )
+              )
+              .orderBy(schema.meterSnapshots.checkedAt)
+          )) as { checkedAt: unknown; percent: number | null }[];
+
+          const samples = rows.flatMap((row) =>
+            row.percent === null ? [] : [{ checkedAtMs: toMs(row.checkedAt), percent: row.percent }]
+          );
+          const projection = projectUtilization(window, samples);
+          return projection ? { ...meter, projection } : meter;
+        } catch (error) {
+          logger.warn(`Failed to project meter '${meter.key}' for '${result.checkerId}': ${error}`);
+          return meter;
+        }
+      })
+    );
+
+    return { ...result, meters };
   }
 
   async getLatestQuotaForProvider(provider: string): Promise<MeterCheckResult | null> {

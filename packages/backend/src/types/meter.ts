@@ -8,6 +8,13 @@ export type Utilization = number | 'unknown' | 'not_applicable';
 
 export type MeterStatus = 'ok' | 'warning' | 'critical' | 'exhausted';
 
+export interface MeterProjection {
+  /** Estimated utilization when the window resets; may exceed 100. */
+  percentAtReset: number;
+  /** ISO-8601 estimated run-out time; set only when running out before the reset is likely. */
+  fullAt?: string;
+}
+
 export interface Meter {
   // Identity
   key: string;
@@ -30,6 +37,7 @@ export interface Meter {
   periodUnit?: PeriodUnit;
   periodCycle?: PeriodCycle;
   resetsAt?: string; // ISO-8601
+  projection?: MeterProjection;
 
   // Status
   status: MeterStatus;
