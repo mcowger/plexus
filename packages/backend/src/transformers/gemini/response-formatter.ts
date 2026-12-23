@@ -2,6 +2,7 @@ import { Part } from '@google/genai';
 
 import { UnifiedChatResponse } from '../../types/unified';
 import { composeContentWithImageMarkdown } from '../image-rendering';
+import { isFilteredFinish, isTokenLimitFinish } from '../utils';
 
 /**
  * Formats a unified response back to Gemini's format for returning to clients.
@@ -51,8 +52,12 @@ export async function formatGeminiResponse(response: UnifiedChatResponse): Promi
     });
   }
 
-  // Gemini always uses 'STOP' as finish reason (TOOL_USE is not valid in Gemini)
-  const finishReason = 'STOP';
+  // Tool calls also end with 'STOP' (TOOL_USE is not valid in Gemini)
+  const finishReason = isTokenLimitFinish(response.finishReason)
+    ? 'MAX_TOKENS'
+    : isFilteredFinish(response.finishReason)
+      ? 'SAFETY'
+      : 'STOP';
 
   const result: any = {
     candidates: [{ content: { role: 'model', parts }, finishReason, index: 0 }],

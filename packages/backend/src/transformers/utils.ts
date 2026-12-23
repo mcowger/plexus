@@ -56,6 +56,14 @@ export function isTokenLimitFinish(finishReason: string | null | undefined): boo
 }
 
 /**
+ * True when the provider withheld or stopped the reply on policy grounds. Chat
+ * Completions and Responses say `content_filter`; Anthropic says `refusal`.
+ */
+export function isFilteredFinish(finishReason: string | null | undefined): boolean {
+  return finishReason === 'content_filter' || finishReason === 'refusal';
+}
+
+/**
  * A more accurate token counter that accounts for common sub-word patterns.
  * No external dependencies.
  */

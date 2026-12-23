@@ -4,14 +4,14 @@ import {
   ResponsesSummaryTextPart,
 } from '../../types/responses';
 import { UnifiedChatResponse } from '../../types/unified';
-import { isTokenLimitFinish } from '../utils';
+import { isFilteredFinish, isTokenLimitFinish } from '../utils';
 import { buildToolOutputItem, ResponsesToolState } from './tool-mapper';
 import { buildResponsesUsagePayload, generateItemId, generateResponseId } from './utils';
 
 /** Why the reply is incomplete in Responses API terms, or null if it finished. */
 function incompleteReason(response: UnifiedChatResponse) {
   if (isTokenLimitFinish(response.finishReason)) return 'max_output_tokens';
-  return response.finishReason === 'content_filter' ? 'content_filter' : null;
+  return isFilteredFinish(response.finishReason) ? 'content_filter' : null;
 }
 
 /**
