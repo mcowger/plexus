@@ -4,6 +4,13 @@ import { getProviderTypes, type ProviderConfig } from '../../config';
 import { logger } from '../../utils/logger';
 import { OAuthAuthManager } from '../oauth/oauth-auth-manager';
 import { buildCodexModelsUrl, buildCodexOAuthHeaders } from '../oauth/oauth-native-request';
+import {
+  STENCIL_JUDGE_MODELS,
+  STENCIL_ORIGIN,
+  STENCIL_PROVIDER_ID,
+  stencilApiType,
+  stencilHeaders,
+} from '../oauth/stencil';
 import { getCatalogModels } from '../pi-ai/catalog';
 import bundledCodexModelEfforts from './codex-model-efforts.json';
 
@@ -22,9 +29,18 @@ export interface DiscoveredModel {
   object?: string;
   owned_by?: string;
   description?: string;
-  pricing?: { prompt?: string; completion?: string };
-  /** Modality hint for the target form — image models cannot serve chat. */
-  type?: 'text' | 'image';
+  /** USD per million tokens. */
+  pricing?: {
+    prompt?: string;
+    completion?: string;
+    input_cache_read?: string;
+    input_cache_write?: string;
+  };
+  /**
+   * Modality hint for the target form — image and decisions models cannot
+   * serve chat.
+   */
+  type?: 'text' | 'image' | 'decisions';
   /** Target protocols this model can be reached through (e.g. `codex-images`). */
   access_via?: string[];
   /**
@@ -233,6 +249,84 @@ export async function listMuseOAuthModels(oauthAccountId?: string | null): Promi
         "Log in with OAuth to see your account's models.",
     };
   }
+}
+
+// ─── Stencil OAuth: live model discovery ────────────────────────────────────
+
+const STENCIL_MODELS_TIMEOUT_MS = 15_000;
+
+/** One row of Stencil's `GET /v1/models` (only the fields we consume). */
+interface StencilModelRecord {
+  id: string;
+  name?: string;
+  available?: boolean;
+  capabilities?: string[];
+  contextWindow?: number;
+  poolTier?: string;
+  listPrice?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
+}
+
+function mapStencilPricing(price: StencilModelRecord['listPrice']): DiscoveredModel['pricing'] {
+  if (!price) return undefined;
+  return {
+    prompt: price.input?.toString(),
+    completion: price.output?.toString(),
+    input_cache_read: price.cacheRead?.toString(),
+    input_cache_write: price.cacheWrite?.toString(),
+  };
+}
+
+/**
+ * List the models the signed-in Stencil account may use. There is no static
+ * catalog to degrade to, so failures propagate to the caller.
+ *
+ * `/v1/models` does not list the decision judges; they are seeded when the
+ * usable roster has a non-free model (i.e. the account holds a pass).
+ */
+export async function listStencilOAuthModels(
+  oauthAccountId?: string | null
+): Promise<DiscoveredModel[]> {
+  const apiKey = await OAuthAuthManager.getInstance().getApiKey(
+    STENCIL_PROVIDER_ID,
+    oauthAccountId
+  );
+
+  const response = await fetch(`${STENCIL_ORIGIN}/v1/models`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', ...stencilHeaders(apiKey) },
+    signal: AbortSignal.timeout(STENCIL_MODELS_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    throw new Error(`Stencil model list returned ${response.status} ${response.statusText}`);
+  }
+
+  const body = (await response.json()) as { data?: StencilModelRecord[] };
+  if (!Array.isArray(body?.data)) {
+    throw new Error('Stencil model list response had no data array');
+  }
+  const usable = body.data.filter(
+    (row) => row.available !== false && row.capabilities?.includes('streaming')
+  );
+
+  const models: DiscoveredModel[] = usable.map((row) => ({
+    id: row.id,
+    name: row.name,
+    context_length: row.contextWindow,
+    pricing: mapStencilPricing(row.listPrice),
+    access_via: [stencilApiType(row.id)],
+  }));
+
+  if (usable.some((row) => row.poolTier !== 'free')) {
+    models.push(
+      ...STENCIL_JUDGE_MODELS.map((id) => ({
+        id,
+        name: id,
+        type: 'decisions' as const,
+        access_via: ['systemone'],
+      }))
+    );
+  }
+  return models;
 }
 
 export function getOAuthProviderModels(providerId: string): DiscoveredModel[] {
@@ -528,6 +622,9 @@ export async function discoverProviderModels(provider: ProviderConfig): Promise<
     }
     if (provider.oauth_provider === 'meta') {
       return (await listMuseOAuthModels(provider.oauth_account)).models;
+    }
+    if (provider.oauth_provider === STENCIL_PROVIDER_ID) {
+      return listStencilOAuthModels(provider.oauth_account);
     }
     return getOAuthProviderModels(provider.oauth_provider);
   }

@@ -19,6 +19,7 @@ import {
   prepareNativeOAuthDispatch,
   resolveCopilotBaseUrl,
 } from '../oauth/oauth-native-request';
+import { STENCIL_PROVIDER_ID } from '../oauth/stencil';
 import {
   applyGeminiThinkingConfig,
   getApiMetadata,
@@ -50,7 +51,7 @@ import {
   detectResponsesExtensions,
   hasUnsupportedResponsesExtensions,
 } from './responses-extensions';
-import { applyServiceTierSelection } from './service-tier-selection';
+import { applyServiceTierSelection, getDefaultServiceTier } from './service-tier-selection';
 
 /** Symbol stash for the native OAuth prep, read by the standard dispatch seams. */
 export const NATIVE_OAUTH_STASH = Symbol('nativeOAuthPrep');
@@ -439,6 +440,20 @@ export async function buildRequestPayload(
       claudePassthrough,
       callerUserAgent: request.userAgent,
       callerSessionId: request.claudeCodeSessionId,
+      ...(provider === STENCIL_PROVIDER_ID && {
+        sessionId:
+          request.cacheRoutingHeaders?.session_id ??
+          request.claudeCodeSessionId ??
+          request.prompt_cache_key,
+        // The client's own words first: the body writers above respell
+        // `ultrafast` as `priority`. Stencil falls back to the final body.
+        serviceTier:
+          request.serviceTier ??
+          request.originalBody?.service_tier ??
+          request.originalBody?.speed ??
+          getDefaultServiceTier(request),
+        extraHeaders: route.config.headers,
+      }),
     });
     (route as any)[NATIVE_OAUTH_STASH] = prepared;
     logger.debug(
@@ -462,7 +477,7 @@ export async function buildRequestPayload(
     const nativeBypass = codexNative
       ? codexSameFormat ||
         (incomingIsResponses && detectResponsesExtensions(request.originalBody).size === 0)
-      : copilotNative || museNative
+      : copilotNative || museNative || provider === STENCIL_PROVIDER_ID
         ? bypassTransformation
         : incomingIsMessages;
     return { payload: prepared.body, bypassTransformation: nativeBypass };

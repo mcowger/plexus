@@ -173,7 +173,9 @@ export function FetchModelsModal({
                           >
                             {model.id}
                           </span>
-                          {model.type === 'image' && <ModelTypeBadge type="image" />}
+                          {(model.type === 'image' || model.type === 'decisions') && (
+                            <ModelTypeBadge type={model.type} />
+                          )}
                           {contextLengthK && (
                             <Badge
                               status="connected"

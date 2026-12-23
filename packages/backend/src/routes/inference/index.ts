@@ -17,6 +17,7 @@ import { registerMessagesRoute } from './messages';
 import { registerModelsRoute, registerMuseCodeModelsRoute } from './models';
 import { registerResponsesRoute } from './responses';
 import { registerSpeechRoute } from './speech';
+import { registerSpotlightRoute } from './spotlight';
 import { registerTranscriptionsRoute } from './transcriptions';
 import { registerVideosRoute } from './videos';
 
@@ -69,6 +70,7 @@ export async function registerInferenceRoutes(
     await registerCompletionsRoute(protectedRoutes, dispatcher, usageStorage, quotaEnforcer);
     await registerDecisionsRoute(protectedRoutes, dispatcher, usageStorage, quotaEnforcer);
     await registerEmbeddingsRoute(protectedRoutes, dispatcher, usageStorage);
+    await registerSpotlightRoute(protectedRoutes, usageStorage, quotaEnforcer);
     await registerTranscriptionsRoute(protectedRoutes, dispatcher, usageStorage);
     await registerSpeechRoute(protectedRoutes, dispatcher, usageStorage);
     await registerImagesRoute(protectedRoutes, dispatcher, usageStorage);
