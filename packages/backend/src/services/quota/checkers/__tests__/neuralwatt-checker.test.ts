@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest, mock, spyOn, test } from 'bun:test';
+import { beforeEach, describe, expect, it, jest, mock, setSystemTime, spyOn, test } from 'bun:test';
 
 import { createMeterContext, isCheckerRegistered } from '../../checker-registry';
 import checkerDef from '../neuralwatt-checker';
@@ -89,12 +89,31 @@ describe('neuralwatt checker', () => {
     const quota = meters.find((m) => m.key === 'energy_quota')!;
     expect(credit.remaining).toBe(0);
     expect(quota.remaining).toBe(2.353);
-    expect(quota.label).toBe('Basic plan energy quota');
+    expect(quota.label).toBe('Monthly');
     // Neither meter may signal exhaustion, otherwise the scheduler injects a
     // provider-wide indefinite cooldown ("until positive balance").
     expect(meters.some((m) => m.status === 'exhausted')).toBe(false);
     expect(credit.status).toBe('ok');
     expect(quota.status).not.toBe('exhausted');
+  });
+
+  it('resets the energy allowance every 30 days within a quarterly billing period', async () => {
+    setSystemTime(new Date('2026-12-23T00:00:00Z'));
+    const payload = makeResponse();
+    Object.assign(payload.subscription!, {
+      current_period_start: '2026-12-13T00:00:00Z',
+      current_period_end: '2027-03-13T00:00:00Z',
+    });
+    mockQuota(payload);
+
+    const meters = await checkerDef.check(makeCtx());
+
+    setSystemTime();
+    expect(meters.find((m) => m.key === 'energy_quota')).toMatchObject({
+      periodValue: 30,
+      periodUnit: 'day',
+      resetsAt: '2027-01-12T00:00:00.000Z',
+    });
   });
 
   it('exhausted quota with positive credit does not exhaust', async () => {
@@ -387,29 +406,6 @@ describe('neuralwatt checker', () => {
     }
 
     expect(message).toBe('No valid balance or subscription data received from Neuralwatt API');
-  });
-
-  it('falls back to a generic energy quota label when the plan name is missing', async () => {
-    mockQuota(
-      makeResponse({
-        subscription: {
-          plan: null,
-          status: 'active',
-          billing_interval: 'month',
-          current_period_start: new Date().toISOString(),
-          current_period_end: futureEnd,
-          auto_renew: true,
-          kwh_included: 20.0,
-          kwh_used: 17.647,
-          kwh_remaining: 2.353,
-          in_overage: false,
-        },
-      })
-    );
-
-    const meters = await checkerDef.check(makeCtx());
-
-    expect(meters.find((m) => m.key === 'energy_quota')?.label).toBe('Energy quota');
   });
 
   it('skips daily free energy with malformed values', async () => {

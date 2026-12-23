@@ -25,6 +25,11 @@ function getCheckerType(checkerId: string): string | undefined {
   return getConfig().quotas?.find((q) => q.id === checkerId)?.type;
 }
 
+async function getDisplayQuota(quotaScheduler: QuotaScheduler, checkerId: string) {
+  const latest = await quotaScheduler.getLatestQuota(checkerId);
+  return latest && quotaScheduler.withProjections(latest);
+}
+
 export async function registerQuotaRoutes(
   fastify: FastifyInstance,
   quotaScheduler: QuotaScheduler
@@ -43,7 +48,7 @@ export async function registerQuotaRoutes(
       for (const quota of getConfig().quotas ?? []) {
         const checkerId = quota.id ?? quota.type;
         try {
-          const latest = await quotaScheduler.getLatestQuota(checkerId);
+          const latest = await getDisplayQuota(quotaScheduler, checkerId);
           configured.push({
             ...getOAuthMetadata(checkerId),
             checkerId,
@@ -85,7 +90,7 @@ export async function registerQuotaRoutes(
 
       for (const checkerId of checkerIds) {
         try {
-          const latest = await quotaScheduler.getLatestQuota(checkerId);
+          const latest = await getDisplayQuota(quotaScheduler, checkerId);
           results.push({
             ...getOAuthMetadata(checkerId),
             ...(latest ?? { success: false, meters: [] }),
@@ -115,7 +120,7 @@ export async function registerQuotaRoutes(
   fastify.get('/v0/management/quotas/:checkerId', async (request, reply) => {
     try {
       const { checkerId } = request.params as { checkerId: string };
-      const latest = await quotaScheduler.getLatestQuota(checkerId);
+      const latest = await getDisplayQuota(quotaScheduler, checkerId);
       return {
         ...getOAuthMetadata(checkerId),
         ...(latest ?? { success: false, meters: [] }),

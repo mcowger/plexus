@@ -1,4 +1,5 @@
 import { clsx } from 'clsx';
+import { Check, X } from 'lucide-react';
 import React from 'react';
 
 import { useNow } from '../../hooks/useNow';
@@ -55,6 +56,61 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
   const pct = utilNum !== null ? Math.max(0, Math.min(100, utilNum)) : null;
   const period = periodLabel(meter);
 
+  const timeLeft = formatResetCountdown(meter.projection?.fullAt, now)?.short;
+  const exhausted = pct !== null && pct >= 100;
+  const lasts = !exhausted && !timeLeft;
+  const outlook =
+    exhausted && reset
+      ? 'Used up until reset'
+      : timeLeft
+        ? `Runs out in ${timeLeft} at recent usage`
+        : meter.projection
+          ? 'Lasts until reset at recent usage'
+          : null;
+  const indicator = outlook && (
+    <span
+      role="img"
+      aria-label={outlook}
+      title={outlook}
+      className={clsx(
+        'inline-flex shrink-0 items-center gap-0.5 text-[10px] tabular-nums',
+        lasts ? 'text-success' : 'text-warning'
+      )}
+    >
+      {lasts ? <Check size={11} aria-hidden /> : <X size={11} aria-hidden />}
+      {timeLeft}
+    </span>
+  );
+  const projectedPct = meter.projection ? Math.min(100, meter.projection.percentAtReset) : null;
+  const bar = pct !== null && (
+    <div
+      className="bg-bg-subtle border-border/30 relative h-1.5 overflow-hidden rounded-full border"
+      title={
+        meter.projection
+          ? `About ${Math.round(meter.projection.percentAtReset)}% at reset at recent usage`
+          : undefined
+      }
+    >
+      {projectedPct !== null && projectedPct > pct && (
+        <div
+          data-testid="meter-projection"
+          className={clsx(
+            'absolute inset-y-0 left-0 opacity-35',
+            timeLeft ? 'bg-warning' : statusColor(meter.status)
+          )}
+          style={{ width: `${projectedPct}%` }}
+        />
+      )}
+      <div
+        className={clsx(
+          'relative h-full rounded-full transition-all duration-500',
+          statusColor(meter.status)
+        )}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+
   const remaining =
     meter.remaining !== undefined
       ? formatMeterValue(meter.remaining, meter.unit, true, { currency, rate, symbol })
@@ -75,18 +131,9 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
               {reset?.short}
             </span>
           )}
+          {indicator}
         </div>
-        {pct !== null && (
-          <div className="bg-bg-subtle border-border/30 h-1.5 overflow-hidden rounded-full border">
-            <div
-              className={clsx(
-                'h-full rounded-full transition-all duration-500',
-                statusColor(meter.status)
-              )}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-        )}
+        {bar}
       </div>
     );
   }
@@ -108,18 +155,9 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
           </span>
         )}
       </div>
-      {pct !== null && (
-        <div className="bg-bg-subtle border-border/30 h-1.5 overflow-hidden rounded-full border">
-          <div
-            className={clsx(
-              'h-full rounded-full transition-all duration-500',
-              statusColor(meter.status)
-            )}
-            style={{ width: `${pct}%` }}
-          />
-        </div>
-      )}
+      {bar}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        {indicator}
         {remaining !== undefined && (
           <span className="text-text text-xs tabular-nums">{remaining} left</span>
         )}
