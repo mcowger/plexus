@@ -8,7 +8,11 @@ import {
   normalizeOpenAIResponsesUsage,
 } from '../../utils/usage-normalizer';
 import { customToolArgumentsForModel } from './tool-mapper';
-import { isClientExecutedToolItem, toUnifiedImageGenerationCall } from './utils';
+import {
+  incompleteFinishReason,
+  isClientExecutedToolItem,
+  toUnifiedImageGenerationCall,
+} from './utils';
 
 /**
  * Transforms provider response to unified chat format
@@ -119,6 +123,11 @@ export async function transformResponsesResponse(response: any): Promise<Unified
       id: response.id,
       model: response.model,
       created: response.created_at || Math.floor(Date.now() / 1000),
+      // Without a reason, an incomplete reply with no visible output looks like
+      // an ordinary empty completion and fails over (see empty-completion.ts).
+      ...(response.status === 'incomplete'
+        ? { finishReason: incompleteFinishReason(response.incomplete_details?.reason) }
+        : {}),
       content,
       reasoning_content,
       annotations: annotations.length > 0 ? annotations : undefined,

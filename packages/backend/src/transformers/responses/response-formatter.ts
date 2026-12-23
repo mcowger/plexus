@@ -4,9 +4,15 @@ import {
   ResponsesSummaryTextPart,
 } from '../../types/responses';
 import { UnifiedChatResponse } from '../../types/unified';
-import { isTokenLimitFinish } from '../utils';
+import { isFilteredFinish, isTokenLimitFinish } from '../utils';
 import { buildToolOutputItem, ResponsesToolState } from './tool-mapper';
 import { buildResponsesUsagePayload, generateItemId, generateResponseId } from './utils';
+
+/** Why the reply is incomplete in Responses API terms, or null if it finished. */
+function incompleteReason(response: UnifiedChatResponse) {
+  if (isTokenLimitFinish(response.finishReason)) return 'max_output_tokens';
+  return isFilteredFinish(response.finishReason) ? 'content_filter' : null;
+}
 
 /**
  * Converts Chat Completions response to output items array
@@ -17,10 +23,10 @@ export function convertChatResponseToOutputItems(
 ): ResponsesOutputItem[] {
   const items: ResponsesOutputItem[] = [];
 
-  // The provider does not say which item the token limit cut off. Models write
+  // The provider does not say which item was cut off. Models write
   // reasoning, then text, then tool calls, so it is taken to be the last of
   // those present, as in the streamed path. Earlier items stay 'completed'.
-  const truncated = isTokenLimitFinish(response.finishReason);
+  const truncated = incompleteReason(response) !== null;
   const lastToolCall = response.tool_calls?.at(-1);
   const reasoningCutOff =
     truncated &&
@@ -107,15 +113,15 @@ export async function formatResponsesResponse(
   state?: ResponsesToolState
 ): Promise<any> {
   const outputItems = convertChatResponseToOutputItems(response, state);
-  const truncated = isTokenLimitFinish(response.finishReason);
+  const reason = incompleteReason(response);
 
   return {
     id: generateResponseId(),
     object: 'response',
     created_at: response.created || Math.floor(Date.now() / 1000),
-    completed_at: truncated ? null : Math.floor(Date.now() / 1000),
-    status: truncated ? 'incomplete' : 'completed',
-    ...(truncated ? { incomplete_details: { reason: 'max_output_tokens' } } : {}),
+    completed_at: reason ? null : Math.floor(Date.now() / 1000),
+    status: reason ? 'incomplete' : 'completed',
+    ...(reason ? { incomplete_details: { reason } } : {}),
     model: response.model,
     output: outputItems,
     usage: buildResponsesUsagePayload(response.usage),

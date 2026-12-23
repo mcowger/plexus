@@ -7,7 +7,7 @@ import { GEMINI_MALFORMED_FUNCTION_CALL_CODE } from '../utils/gemini-malformed-f
 import { normalizeOpenAIChatUsage } from '../utils/usage-normalizer';
 import { composeContentWithImageMarkdown } from './image-rendering';
 import { splitContentBlocks } from './mistral';
-import { isTokenLimitFinish } from './utils';
+import { isFilteredFinish, isTokenLimitFinish } from './utils';
 
 /**
  * Normalizes a Chat Completions `response_format` into the unified shape
@@ -328,9 +328,11 @@ export class OpenAITransformer implements Transformer {
           message,
           finish_reason: isTokenLimitFinish(response.finishReason)
             ? 'length'
-            : response.tool_calls
-              ? 'tool_calls'
-              : 'stop',
+            : isFilteredFinish(response.finishReason)
+              ? 'content_filter'
+              : response.tool_calls
+                ? 'tool_calls'
+                : 'stop',
         },
       ],
       usage: response.usage

@@ -119,3 +119,12 @@ export function clientToolCallKey(item: unknown): string | undefined {
   if (typeof candidate.call_id === 'string') return candidate.call_id;
   return undefined;
 }
+
+/**
+ * Finish reason for a Responses reply that ended `incomplete`. A content
+ * filter keeps its own reason; anything else, including a missing reason,
+ * counts as the output token limit.
+ */
+export function incompleteFinishReason(reason: string | null | undefined) {
+  return reason === 'content_filter' ? 'content_filter' : 'length';
+}

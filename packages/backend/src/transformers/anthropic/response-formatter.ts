@@ -1,6 +1,6 @@
 import { UnifiedChatResponse } from '../../types/unified';
 import { composeContentWithImageMarkdown } from '../image-rendering';
-import { isTokenLimitFinish } from '../utils';
+import { isFilteredFinish, isTokenLimitFinish } from '../utils';
 
 /**
  * Formats a unified response back to Anthropic's format for returning to clients.
@@ -76,6 +76,8 @@ export async function formatAnthropicResponse(response: UnifiedChatResponse): Pr
   let stop_reason = 'end_turn';
   if (isTokenLimitFinish(response.finishReason)) {
     stop_reason = 'max_tokens';
+  } else if (isFilteredFinish(response.finishReason)) {
+    stop_reason = 'refusal';
   } else if (response.tool_calls && response.tool_calls.length > 0) {
     stop_reason = 'tool_use';
   }

@@ -4,7 +4,12 @@ import { UnifiedClientToolCall } from '../../types/unified';
 import { logger } from '../../utils/logger';
 import { normalizeOpenAIResponsesUsage } from '../../utils/usage-normalizer';
 import { imageGenerationCallMarkdown } from '../image-rendering';
-import { clientToolCallKey, isClientExecutedToolItem, toUnifiedImageGenerationCall } from './utils';
+import {
+  clientToolCallKey,
+  incompleteFinishReason,
+  isClientExecutedToolItem,
+  toUnifiedImageGenerationCall,
+} from './utils';
 
 /**
  * Converts Responses API SSE stream to Unified chunks
@@ -404,7 +409,7 @@ export function transformResponsesStream(stream: ReadableStream): ReadableStream
                 // usage-logging's raw-mode incomplete mapping — so every
                 // incomplete chunk carries a recognizable non-fatal finish
                 // for the chat-facing formatters.
-                finish_reason: reason === 'content_filter' ? 'content_filter' : 'length',
+                finish_reason: incompleteFinishReason(reason),
                 incomplete_details: incompleteDetails,
                 error: {
                   statusCode: 500,
