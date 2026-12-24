@@ -1035,6 +1035,20 @@
       "notes": "Create a key at https://aigrow.gg/dashboard/api (prepaid credit, no free tier) and send it as a Bearer token; Messages also takes it as x-api-key. Model ids have no vendor prefix, such as claude-sonnet-5.5 or gpt-6.3-astra. Every chat model answers on chat. Messages serves the Claude models only and Responses serves the GPT models only, so set each model's API access to match (chat and messages for Claude, chat and responses for GPT, chat for the rest); otherwise AIGROW answers 404 or 400. Fetch Models reads the public GET /v1/models on the same base; its list also includes an image model, which these chat endpoints don't serve. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "straitly",
+      "name": "Straitly",
+      "description": "OpenAI-compatible AI gateway: one key for 100+ models including Claude, GPT, Gemini, Grok and DeepSeek, over Chat Completions, Responses and Anthropic Messages.",
+      "docsUrl": "https://straitly.ai/docs/quickstart",
+      "suggestedProviderId": "straitly",
+      "suggestedName": "Straitly",
+      "apiBaseUrl": {
+        "chat": "https://api.straitly.ai/v1",
+        "responses": "https://api.straitly.ai/v1",
+        "messages": "https://api.straitly.ai/v1"
+      },
+      "notes": "Create a key at https://straitly.ai/app/keys (prepaid credits) and send it as a Bearer token; Messages also takes it as x-api-key. Copy model ids exactly as listed: some have a vendor prefix, such as deepseek/deepseek-v4-1-flash-1017, and some do not, such as claude-haiku-5-5. Fetch Models reads the public GET /v1/models on the same base. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
