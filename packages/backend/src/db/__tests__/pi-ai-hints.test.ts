@@ -61,6 +61,7 @@ describe('pi-ai quirk source persistence', () => {
           pricing: { source: 'simple', input: 3.0, output: 15.0 },
           pi_ai_model_id: 'claude-opus-4-6',
           auto_compat: true,
+          quota_cooldown_exempt: true,
         },
         'claude-sonnet-4': {
           pricing: { source: 'simple', input: 1.0, output: 5.0 },
@@ -80,6 +81,7 @@ describe('pi-ai quirk source persistence', () => {
     const models = loaded?.models as Record<string, any>;
     expect(models?.['claude-opus-4-6']?.pi_ai_model_id).toBe('claude-opus-4-6');
     expect(models?.['claude-opus-4-6']?.auto_compat).toBe(true);
+    expect(models?.['claude-opus-4-6']?.quota_cooldown_exempt).toBe(true);
     // Model without pi_ai_model_id should not have the field
     expect(models?.['claude-sonnet-4']?.pi_ai_model_id).toBeUndefined();
   });

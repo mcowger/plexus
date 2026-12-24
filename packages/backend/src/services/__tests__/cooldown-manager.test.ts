@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 
-import { getConfig, setConfigForTesting } from '../../config';
+import { getConfig, type PlexusConfig, setConfigForTesting } from '../../config';
 import { CooldownManager } from '../runtime/cooldown-manager';
 
 describe('CooldownManager', () => {
@@ -13,6 +13,25 @@ describe('CooldownManager', () => {
     setSystemTime();
     await CooldownManager.getInstance().clearCooldown();
     CooldownManager.resetInstance();
+  });
+
+  test('quota-exempt models ignore quota cooldowns but not request-failure cooldowns', async () => {
+    setConfigForTesting({
+      providers: { p: { models: { free: { quota_cooldown_exempt: true }, paid: {} } } },
+      models: {},
+      keys: {},
+      failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+      quotas: [],
+    } as unknown as PlexusConfig);
+    const cm = CooldownManager.getInstance();
+
+    await cm.markProviderFailure('p', '', 60_000);
+    await cm.markProviderFailure('p', '*free*', 60_000);
+    expect(await cm.isProviderHealthy('p', 'free')).toBe(true);
+    expect(await cm.isProviderHealthy('p', 'paid')).toBe(false);
+
+    await cm.markProviderFailure('p', 'free', 60_000);
+    expect(await cm.isProviderHealthy('p', 'free')).toBe(false);
   });
 
   describe('exponential backoff', () => {

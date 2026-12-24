@@ -1,4 +1,4 @@
-import { findMatchingCooldown, formatMsToMinSec } from '@plexus/shared';
+import { findMatchingCooldown, formatMsToMinSec, isQuotaCooldownExempt } from '@plexus/shared';
 import {
   AlertTriangle,
   CheckCircle,
@@ -59,8 +59,16 @@ const countUnavailableTargets = (
       count +
       group.targets.filter((t) => {
         if (t.alias || t.enabled === false) return false;
-        const providerDisabled = providers.find((p) => p.id === t.provider)?.enabled === false;
-        return providerDisabled || !!findMatchingCooldown(cooldowns, t.provider, t.model);
+        const provider = providers.find((p) => p.id === t.provider);
+        return (
+          provider?.enabled === false ||
+          !!findMatchingCooldown(
+            cooldowns,
+            t.provider,
+            t.model,
+            isQuotaCooldownExempt(provider?.models, t.model)
+          )
+        );
       }).length,
     0
   );
@@ -196,7 +204,12 @@ export const AliasMobileCard: React.FC<Props> = ({
                     const isDisabled = isProviderDisabled || isTargetDisabled;
                     const testKey = `${alias.id}-${groupIdx}-${i}`;
                     const testState = testStates[testKey];
-                    const cooldown = findMatchingCooldown(cooldowns, t.provider, t.model);
+                    const cooldown = findMatchingCooldown(
+                      cooldowns,
+                      t.provider,
+                      t.model,
+                      isQuotaCooldownExempt(provider?.models, t.model)
+                    );
                     const cooldownText = cooldown
                       ? formatMsToMinSec(cooldown.timeRemainingMs, cooldown.lastError)
                       : '';

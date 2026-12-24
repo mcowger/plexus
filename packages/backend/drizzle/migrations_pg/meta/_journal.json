@@ -757,6 +757,13 @@
       "when": 1797915531971,
       "tag": "0107_add_provider_allowed_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1798073154819,
+      "tag": "0108_add_quota_cooldown_exempt",
+      "breakpoints": true
     }
   ]
 }

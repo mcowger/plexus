@@ -1,4 +1,8 @@
-import { cooldownMatchesModel, isModelScopeCooldownKey } from '@plexus/shared';
+import {
+  cooldownMatchesModel,
+  isModelScopeCooldownKey,
+  isQuotaCooldownExempt,
+} from '@plexus/shared';
 import { and, desc, eq, lt, sql } from 'drizzle-orm';
 
 import { getConfig } from '../../config';
@@ -102,6 +106,14 @@ export class CooldownManager {
     try {
       const config = getConfig();
       return config.providers?.[provider]?.disable_cooldown === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private isQuotaCooldownExemptTarget(provider: string, model: string): boolean {
+    try {
+      return isQuotaCooldownExempt(getConfig().providers?.[provider]?.models, model);
     } catch {
       return false;
     }
@@ -342,10 +354,14 @@ export class CooldownManager {
   }
 
   public async isProviderHealthy(provider: string, model: string): Promise<boolean> {
+    // Quota-exempt models ignore quota cooldowns (provider-wide and model-scoped)
+    // but still honor their own request-failure cooldown.
+    const quotaExempt = this.isQuotaCooldownExemptTarget(provider, model);
+
     // First check for a provider-wide cooldown (keyed with empty model string).
     // This is set by the quota scheduler when a shared/unscoped meter detects utilization at or
     // above its threshold, and blocks all models under the provider until the quota window resets.
-    if (model !== '') {
+    if (model !== '' && !quotaExempt) {
       const providerWide = this.getEntryState(provider, '');
       if (providerWide.state === 'cooling_down') {
         logger.debug(
@@ -358,7 +374,7 @@ export class CooldownManager {
       }
     }
 
-    if (model !== '' && !isModelScopeCooldownKey(model)) {
+    if (model !== '' && !quotaExempt && !isModelScopeCooldownKey(model)) {
       for (const scopeModelKey of this.getModelScopeCooldownKeys(provider)) {
         if (!cooldownMatchesModel(scopeModelKey, model)) continue;
         const scoped = this.getEntryState(provider, scopeModelKey);
