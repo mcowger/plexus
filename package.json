@@ -71,8 +71,8 @@
     "@earendil-works/pi-ai": "1.10.0"
   },
   "devDependencies": {
-    "@redocly/cli": "^2.91.0",
-    "agent-browser": "^0.45.0",
+    "@redocly/cli": "^2.97.0",
+    "agent-browser": "^0.45.1",
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "bun-types": "1.5.0",
