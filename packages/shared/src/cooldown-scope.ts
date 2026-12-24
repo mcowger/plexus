@@ -107,13 +107,28 @@ export function cooldownMatchesModel(cooldownModel: string, targetModel: string)
   return false;
 }
 
+/** True when the provider's model config opts `model` out of quota cooldowns. */
+export function isQuotaCooldownExempt(models: unknown, model: string | undefined): boolean {
+  if (!model || !models || typeof models !== 'object' || Array.isArray(models)) return false;
+  return (
+    (models as Record<string, { quota_cooldown_exempt?: boolean } | undefined>)[model]
+      ?.quota_cooldown_exempt === true
+  );
+}
+
 /**
  * Find the longest-remaining active cooldown entry matching `(provider, model)`
- * among provider-wide, model-scoped, and exact model cooldowns.
+ * among provider-wide, model-scoped, and exact model cooldowns. A
+ * `quotaExempt` model only matches its exact (request-failure) cooldown.
  */
 export function findMatchingCooldown<
   T extends { provider: string; model: string; timeRemainingMs: number; accountId?: string | null },
->(cooldowns: readonly T[], provider: string | undefined, model: string | undefined): T | undefined {
+>(
+  cooldowns: readonly T[],
+  provider: string | undefined,
+  model: string | undefined,
+  quotaExempt = false
+): T | undefined {
   if (!provider || !model) return undefined;
 
   let best: T | undefined;
@@ -121,6 +136,7 @@ export function findMatchingCooldown<
     if (c.provider !== provider || c.accountId || !cooldownMatchesModel(c.model, model)) {
       continue;
     }
+    if (quotaExempt && c.model !== model) continue;
     if (!best || c.timeRemainingMs > best.timeRemainingMs) {
       best = c;
     }

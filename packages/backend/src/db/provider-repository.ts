@@ -74,6 +74,7 @@ type ProviderModelRow = {
   autoCompat: unknown;
   maxConcurrency: number | null;
   piAiModelId: string | null;
+  quotaCooldownExempt: unknown;
   sortOrder: number;
 };
 
@@ -331,6 +332,8 @@ export class ProviderRepository {
           autoCompat: cfg.auto_compat == null ? null : fromBool(cfg.auto_compat === true),
           maxConcurrency: cfg.maxConcurrency ?? null,
           piAiModelId: cfg.pi_ai_model_id ?? null,
+          quotaCooldownExempt:
+            cfg.quota_cooldown_exempt == null ? null : fromBool(cfg.quota_cooldown_exempt),
           sortOrder: idx,
         }));
         if (modelRows.length > 0) {
@@ -555,6 +558,9 @@ export class ProviderRepository {
             ...(m.autoCompat != null ? { auto_compat: toBool(m.autoCompat) } : {}),
             ...(m.maxConcurrency != null ? { maxConcurrency: m.maxConcurrency } : {}),
             ...(m.piAiModelId != null ? { pi_ai_model_id: m.piAiModelId } : {}),
+            ...(m.quotaCooldownExempt != null
+              ? { quota_cooldown_exempt: toBool(m.quotaCooldownExempt) }
+              : {}),
           } as ModelProviderConfig;
         }
       } else {

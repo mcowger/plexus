@@ -237,6 +237,9 @@ const ModelProviderConfigSchema = z.object({
   auto_compat: z.boolean().optional(),
   maxConcurrency: z.number().int().positive().nullable().optional(),
   pi_ai_model_id: z.string().optional(),
+  // Ignore quota-driven (provider-wide / model-scoped) cooldowns, e.g. for free
+  // models. Request-failure cooldowns still apply.
+  quota_cooldown_exempt: z.boolean().optional(),
 });
 
 // Validated dynamically against every OAuth-capable provider pi-ai ships

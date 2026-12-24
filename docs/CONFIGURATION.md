@@ -1114,6 +1114,10 @@ Set `disable_cooldown: true` on a provider to exclude it from the cooldown syste
 
 Disabling cooldowns removes the provider's existing cooldowns. Quota checks continue to report usage but do not create cooldowns until cooldowns are enabled again.
 
+### Exempting Models From Quota Cooldowns
+
+Set `quota_cooldown_exempt: true` on a provider model (**Advanced → Exempt From Quota Cooldowns** in the model editor) to keep routing to it while the provider's quota or credits are exhausted, e.g. for free models. Other models on the provider stay cooled down, and cooldowns from failed requests still apply to the exempt model.
+
 ### Management API
 
 - `GET /v0/management/cooldowns` — list active cooldowns
