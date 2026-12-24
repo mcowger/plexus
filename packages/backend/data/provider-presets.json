@@ -907,7 +907,7 @@
       "id": "atlascloud",
       "name": "Atlas Cloud",
       "description": "Atlas Cloud model gateway, OpenAI-compatible chat completions plus responses and messages endpoints on one base.",
-      "docsUrl": "https://www.atlascloud.ai/docs",
+      "docsUrl": "https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=plexus",
       "suggestedProviderId": "atlascloud",
       "suggestedName": "Atlas Cloud",
       "apiBaseUrl": {
@@ -915,7 +915,7 @@
         "responses": "https://api.atlascloud.ai/v1",
         "messages": "https://api.atlascloud.ai/v1"
       },
-      "notes": "Get a key at https://console.atlascloud.ai/api-keys and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek-ai/deepseek-v4-flash, moonshotai/kimi-k3 or zai-org/glm-5.2. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. The logprobs parameter is rejected with 400 even when false. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Get a key at https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=plexus and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek-ai/deepseek-v4-flash, moonshotai/kimi-k3 or zai-org/glm-5.2. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. The logprobs parameter is rejected with 400 even when false. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "synap",
