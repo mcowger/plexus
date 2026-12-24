@@ -111,7 +111,7 @@ export class CooldownManager {
     }
   }
 
-  private isQuotaCooldownExemptTarget(provider: string, model: string): boolean {
+  public isQuotaCooldownExemptTarget(provider: string, model: string | undefined): boolean {
     try {
       return isQuotaCooldownExempt(getConfig().providers?.[provider]?.models, model);
     } catch {
@@ -360,7 +360,8 @@ export class CooldownManager {
 
     // First check for a provider-wide cooldown (keyed with empty model string).
     // This is set by the quota scheduler when a shared/unscoped meter detects utilization at or
-    // above its threshold, and blocks all models under the provider until the quota window resets.
+    // above its threshold, and blocks all non-exempt models under the provider until the quota
+    // window resets.
     if (model !== '' && !quotaExempt) {
       const providerWide = this.getEntryState(provider, '');
       if (providerWide.state === 'cooling_down') {

@@ -1,6 +1,6 @@
 import { describe, expect, it, mock, test } from 'bun:test';
 
-import type { ModelTarget } from '../../../../config';
+import { type ModelTarget, type PlexusConfig, setConfigForTesting } from '../../../../config';
 import type { MeterCheckResult } from '../../../../types/meter';
 import { QuotaSelector, QuotaSnapshotProvider } from '../quota';
 
@@ -54,6 +54,29 @@ describe('QuotaSelector', () => {
     expect(await selector.select([])).toBeNull();
     expect(await selector.select([onlyTarget])).toEqual(onlyTarget);
     expect(provider.getLatestQuotaForProvider).not.toHaveBeenCalled();
+  });
+
+  it("does not score quota-exempt models by their provider's exhausted quota", async () => {
+    setConfigForTesting({
+      providers: { free: { models: { claude: { quota_cooldown_exempt: true } } } },
+      models: {},
+      keys: {},
+      failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+      quotas: [],
+    } as unknown as PlexusConfig);
+    const selector = new QuotaSelector({
+      getLatestQuotaForProvider: mock((name: string) =>
+        Promise.resolve(result(name, [allowance(100, 24)]))
+      ),
+    });
+
+    // An exempt target ranks as untracked: behind quota-tracked ones, and by
+    // declared order among untracked ones despite its provider's meters.
+    expect(await selector.select([target('free'), target('paid')])).toEqual(target('paid'));
+    const untracked = new QuotaSelector({
+      getLatestQuotaForProvider: mock(() => Promise.resolve(null)),
+    });
+    expect(await untracked.select([target('free'), target('other')])).toEqual(target('free'));
   });
 
   it('favors the tracked plan with more quota to consume before its reset', async () => {
