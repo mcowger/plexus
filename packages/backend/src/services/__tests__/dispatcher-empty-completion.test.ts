@@ -613,16 +613,24 @@ describe('Dispatcher empty-completion failover (T5)', () => {
       output: [],
     },
     {
+      name: 'text deltas without output_index after a finished reasoning item',
+      events: [
+        { type: reasoningDone.type, item: reasoningDone.item },
+        { type: 'response.output_text.delta', item_id: 'msg_1', delta: 'Partial output' },
+      ],
+      output: [],
+    },
+    {
       name: 'text deltas and a finished message item',
       events: [
-        { type: 'response.output_text.delta', output_index: 0, delta: 'Partial output' },
+        { type: 'response.output_text.delta', output_index: 0, delta: 'Not this' },
         { type: 'response.output_item.done', output_index: 0, item: partialMessage },
       ],
       output: [],
     },
     {
       name: 'text deltas and a final event that carries the output',
-      events: [{ type: 'response.output_text.delta', output_index: 0, delta: 'Partial output' }],
+      events: [{ type: 'response.output_text.delta', output_index: 0, delta: 'Not this' }],
       output: [partialMessage],
     },
   ])('an incomplete SSE reply keeps its partial text: $name', async ({ events, output }) => {
@@ -646,6 +654,42 @@ describe('Dispatcher empty-completion failover (T5)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(response.content).toBe('Partial output');
     expect(response.finishReason).toBe('length');
+  });
+
+  test.each([
+    { type: 'response.incomplete', status: 'incomplete' },
+    { type: 'response.completed', status: 'completed' },
+  ])('a Responses client gets the rebuilt message whole after $type', async ({ type, status }) => {
+    setConfigForTesting(makeResponsesConfig({ targetCount: 1 }));
+    const reply = await incompleteResponsesResponse('max_output_tokens').json();
+    const delta = { type: 'response.output_text.delta', output_index: 0, item_id: 'msg_1' };
+    const body = [
+      { ...delta, content_index: 0, delta: 'First ' },
+      { ...delta, content_index: 1, delta: 'Second part' },
+      { ...delta, content_index: 0, delta: 'part' },
+      { type, response: { ...(reply as object), status, output: [] } },
+    ]
+      .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+      .join('');
+    fetchMock.mockImplementation(
+      async () => new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+    );
+
+    const response = await new Dispatcher().dispatch(makeResponsesRequest());
+
+    expect(response.bypassTransformation).toBe(true);
+    expect(response.rawResponse.output).toEqual([
+      {
+        type: 'message',
+        id: 'msg_1',
+        role: 'assistant',
+        status,
+        content: [
+          { type: 'output_text', text: 'First part', annotations: [] },
+          { type: 'output_text', text: 'Second part', annotations: [] },
+        ],
+      },
+    ]);
   });
 
   test('an image_generation_call-only Responses API completion is NEVER retried as an empty completion, even with a next target available', async () => {

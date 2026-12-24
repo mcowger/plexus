@@ -529,36 +529,47 @@ export class Dispatcher {
         const completedOutputItems = new Map<number, any>();
         // Text of messages that have not reached `output_item.done`: a reply
         // that is cut off can end before the item is sent whole.
-        const partialText = new Map<number, string>();
+        type PartialMessage = { id?: string; parts: Map<number, string> };
+        const partialMessages = new Map<number, PartialMessage>();
+        // Without `output_index`, items come one after the other: the open one
+        // follows the finished ones.
+        const indexOf = (payload: any): number =>
+          typeof payload.output_index === 'number'
+            ? payload.output_index
+            : completedOutputItems.size;
         const parser = createParser({
           onEvent: (event) => {
             try {
               const payload = JSON.parse(event.data);
               if (payload.type === 'response.output_item.done' && payload.item) {
-                const index =
-                  typeof payload.output_index === 'number'
-                    ? payload.output_index
-                    : completedOutputItems.size;
+                const index = indexOf(payload);
                 completedOutputItems.set(index, payload.item);
-                partialText.delete(index);
+                partialMessages.delete(index);
               }
               if (
                 payload.type === 'response.output_text.delta' &&
                 typeof payload.delta === 'string'
               ) {
-                const index = typeof payload.output_index === 'number' ? payload.output_index : 0;
-                partialText.set(index, (partialText.get(index) ?? '') + payload.delta);
+                const index = indexOf(payload);
+                const message: PartialMessage = partialMessages.get(index) ?? { parts: new Map() };
+                const part = payload.content_index ?? 0;
+                message.id ??= payload.item_id;
+                message.parts.set(part, (message.parts.get(part) ?? '') + payload.delta);
+                partialMessages.set(index, message);
               }
               const isFinal =
                 payload.type === 'response.completed' || payload.type === 'response.incomplete';
               if (isFinal && payload.response) {
-                for (const [index, text] of partialText) {
+                for (const [index, { id, parts }] of partialMessages) {
                   if (completedOutputItems.has(index)) continue;
                   completedOutputItems.set(index, {
                     type: 'message',
+                    ...(id && { id }),
                     role: 'assistant',
-                    status: 'incomplete',
-                    content: [{ type: 'output_text', text, annotations: [] }],
+                    status: payload.type === 'response.completed' ? 'completed' : 'incomplete',
+                    content: [...parts.entries()]
+                      .sort(([left], [right]) => left - right)
+                      .map(([, text]) => ({ type: 'output_text', text, annotations: [] })),
                   });
                 }
                 const streamedOutput = [...completedOutputItems.entries()]
