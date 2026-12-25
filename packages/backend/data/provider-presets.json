@@ -875,7 +875,7 @@
         "responses": "https://api.martllm.com/v1",
         "messages": "https://api.martllm.com/v1"
       },
-      "notes": "Get a key at https://martllm.com/signup?ref=agent:plexus&next=/dashboard/keys (prepaid, no monthly fee) and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek/deepseek-v4-flash, anthropic/claude-haiku-4.5 or z-ai/glm-5; per-model prices are at https://martllm.com/models. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. Failed requests are not billed. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Get a key at https://martllm.com/signup?ref=agent:plexus&next=/dashboard/keys (prepaid, no monthly fee) and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek/deepseek-v4-flash, google/gemini-3.7-flash or z-ai/glm-5; per-model prices are at https://martllm.com/models. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. Failed requests are not billed. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "lunomi",
