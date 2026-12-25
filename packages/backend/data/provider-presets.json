@@ -1052,7 +1052,7 @@
       "id": "trustedrouter",
       "name": "TrustedRouter",
       "description": "TrustedRouter gateway — one key for Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM and other models, through attested confidential-computing gateways.",
-      "docsUrl": "https://trustedrouter.com/docs",
+      "docsUrl": "https://trustedrouter.com/docs?utm_source=plexus",
       "suggestedProviderId": "trustedrouter",
       "suggestedName": "TrustedRouter",
       "apiBaseUrl": {
@@ -1062,7 +1062,7 @@
         "embeddings": "https://api.trustedrouter.com/v1"
       },
       "messagesBearerAuth": true,
-      "notes": "Create a key at https://trustedrouter.com/console/api-keys and send it as a Bearer token; Messages requests also send Authorization: Bearer. Model ids use vendor/model format, such as anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol or deepseek/deepseek-v4-flash. Fetch Models reads the public GET /v1/models on the same base, which works without a key; the list also includes image, video, speech and other models that these endpoints don't serve. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Create a key at https://trustedrouter.com/console/api-keys?utm_source=plexus and send it as a Bearer token; Messages requests also send Authorization: Bearer. Model ids use vendor/model format, such as anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol or deepseek/deepseek-v4-flash. Fetch Models reads the public GET /v1/models on the same base, which works without a key; the list also includes image, video, speech and other models that these endpoints don't serve. An optional attribution header (X-Title: Plexus) can be added under headers. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "meta",
