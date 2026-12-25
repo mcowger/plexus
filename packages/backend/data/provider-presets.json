@@ -1035,6 +1035,20 @@
       "notes": "Create a key at https://aigrow.gg/dashboard/api (prepaid credit, no free tier) and send it as a Bearer token; Messages also takes it as x-api-key. Model ids have no vendor prefix, such as claude-sonnet-5.5 or gpt-6.3-astra. Every chat model answers on chat. Messages serves the Claude models only and Responses serves the GPT models only, so set each model's API access to match (chat and messages for Claude, chat and responses for GPT, chat for the rest); otherwise AIGROW answers 404 or 400. Fetch Models reads the public GET /v1/models on the same base; its list also includes an image model, which these chat endpoints don't serve. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "bf16",
+      "name": "bf16.ai",
+      "description": "Uncensored open-weight chat models (DeepSeek, Qwen, GLM, Kimi) over OpenAI Chat Completions, Responses and Anthropic Messages, with prepaid pay-as-you-go billing and zero data retention.",
+      "docsUrl": "https://bf16.ai/docs",
+      "suggestedProviderId": "bf16",
+      "suggestedName": "bf16.ai",
+      "apiBaseUrl": {
+        "chat": "https://api.bf16.ai/v1",
+        "responses": "https://api.bf16.ai/v1",
+        "messages": "https://api.bf16.ai/v1"
+      },
+      "notes": "Create an sk-bf16-v1-... key following https://bf16.ai/docs/api-keys (prepaid USD pay-as-you-go credits, zero data retention) and send it as a Bearer token on Chat and Responses or x-api-key (or Bearer) on Messages. Model ids use vendor/model format, such as deepseek/deepseek-v4.1-flash-uncensored, qwen/qwen4-35b-a3b-uncensored or zai-org/glm-5.4-uncensored (slower output than GLM-5.3), plus smart-router aliases (bf16/auto, bf16/auto:fast, bf16/auto:coding, bf16/auto:reasoning). Fetch Models reads the public GET /v1/models on the same base (works without a key; passing a key verifies it and includes account-allowlisted models). The Responses API is stateless (store: false enforced). Account balance, tier and concurrency are available at GET https://api.bf16.ai/v1/me with the same key. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
