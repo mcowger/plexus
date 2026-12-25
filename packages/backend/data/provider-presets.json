@@ -1294,6 +1294,21 @@
         "wokey-videos": "https://api.wokey.ai/v1"
       },
       "notes": "Authenticate with a Wokey sk- Bearer key. The gateway accepts paths with or without /v1. Balance is available at GET /v1/dashboard/balance; discover models at https://wokey.ai/models."
+    },
+    {
+      "id": "telnyx",
+      "name": "Telnyx",
+      "description": "Telnyx Inference: OpenAI-compatible chat, responses and embeddings, plus audio transcriptions.",
+      "docsUrl": "https://developers.telnyx.com/docs/inference/getting-started",
+      "suggestedProviderId": "telnyx",
+      "suggestedName": "Telnyx",
+      "apiBaseUrl": {
+        "chat": "https://api.telnyx.com/v2/ai/openai",
+        "responses": "https://api.telnyx.com/v2/ai/openai",
+        "embeddings": "https://api.telnyx.com/v2/ai/openai",
+        "transcriptions": "https://api.telnyx.com/v2/ai"
+      },
+      "notes": "Create a key at https://portal.telnyx.com/#/app/api-keys and send it as a Bearer token. Model ids keep the vendor prefix, such as zai-org/GLM-5.3 or moonshotai/Kimi-K3. Fetch Models reads GET /v2/ai/openai/models, which does not list the transcription or embedding models, so add those by hand: openai/whisper-large-v3-turbo for transcriptions, thenlper/gte-large for embeddings. Transcriptions use the /v2/ai base because /v2/ai/openai has no transcription route. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     }
   ]
 }
