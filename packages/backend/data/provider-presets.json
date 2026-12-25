@@ -1049,6 +1049,22 @@
       "notes": "Create an sk-bf16-v1-... key following https://bf16.ai/docs/api-keys (prepaid USD pay-as-you-go credits, zero data retention) and send it as a Bearer token on Chat and Responses or x-api-key (or Bearer) on Messages. Model ids use vendor/model format, such as deepseek/deepseek-v4.1-flash-uncensored, qwen/qwen4-35b-a3b-uncensored or zai-org/glm-5.4-uncensored (slower output than GLM-5.3), plus smart-router aliases (bf16/auto, bf16/auto:fast, bf16/auto:coding, bf16/auto:reasoning). Fetch Models reads the public GET /v1/models on the same base (works without a key; passing a key verifies it and includes account-allowlisted models). The Responses API is stateless (store: false enforced). Account balance, tier and concurrency are available at GET https://api.bf16.ai/v1/me with the same key. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "trustedrouter",
+      "name": "TrustedRouter",
+      "description": "TrustedRouter gateway — one key for Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM and other models, through attested confidential-computing gateways.",
+      "docsUrl": "https://trustedrouter.com/docs?utm_source=plexus",
+      "suggestedProviderId": "trustedrouter",
+      "suggestedName": "TrustedRouter",
+      "apiBaseUrl": {
+        "chat": "https://api.trustedrouter.com/v1",
+        "messages": "https://api.trustedrouter.com/v1",
+        "responses": "https://api.trustedrouter.com/v1",
+        "embeddings": "https://api.trustedrouter.com/v1"
+      },
+      "messagesBearerAuth": true,
+      "notes": "Create a key at https://trustedrouter.com/console/api-keys?utm_source=plexus and send it as a Bearer token; Messages requests also send Authorization: Bearer. Model ids use vendor/model format, such as anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol or deepseek/deepseek-v4-flash. Fetch Models reads the public GET /v1/models on the same base, which works without a key; the list also includes image, video, speech and other models that these endpoints don't serve. An optional attribution header (X-Title: Plexus) can be added under headers. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
