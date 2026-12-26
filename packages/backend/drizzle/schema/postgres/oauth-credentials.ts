@@ -10,6 +10,7 @@ export const oauthCredentials = pgTable(
     refreshToken: text('refresh_token').notNull(),
     enterpriseUrl: text('enterprise_url'),
     expiresAt: bigint('expires_at', { mode: 'number' }).notNull(), // Epoch seconds
+    lastLoginAt: bigint('last_login_at', { mode: 'number' }), // Epoch milliseconds
     createdAt: bigint('created_at', { mode: 'number' }).notNull(), // Epoch milliseconds
     updatedAt: bigint('updated_at', { mode: 'number' }).notNull(), // Epoch milliseconds
   },

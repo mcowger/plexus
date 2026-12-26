@@ -17,7 +17,13 @@ import {
   resetOAuthDatabase,
   rotated,
 } from '../../../test/oauth-credential-test-utils';
-import { getAnthropicLoginAlerts, recordOAuthEvent } from '../../services/oauth/oauth-events';
+import { BackupService } from '../../services/configuration/backup-service';
+import { ConfigService } from '../../services/configuration/config-service';
+import {
+  getAnthropicLoginAlerts,
+  OAUTH_EVENTS_PER_ACCOUNT,
+  recordOAuthEvent,
+} from '../../services/oauth/oauth-events';
 import { closeDatabase } from '../client';
 import { ConfigRepository } from '../config-repository';
 
@@ -37,7 +43,7 @@ describe('ConfigRepository OAuth credential upsert', () => {
     const warning = start + 27 * 86_400_000;
     try {
       setSystemTime(new Date(start));
-      await repo.setOAuthCredentials('anthropic', 'seat', creds);
+      await repo.setOAuthCredentials('anthropic', 'seat', { ...creds, lastLoginAt: start });
       await repo.setOAuthCredentials('meta', 'seat', creds);
       await recordOAuthEvent('meta', 'seat', 'refresh_failed');
       await recordOAuthEvent('anthropic', 'seat', 'login');
@@ -45,20 +51,68 @@ describe('ConfigRepository OAuth credential upsert', () => {
       await recordOAuthEvent('anthropic', 'seat', 'refresh');
       expect(await getAnthropicLoginAlerts()).toEqual([]);
       setSystemTime(new Date(warning));
-      const soon = [{ accountId: 'seat', refreshFailed: false }];
+      const soon = [{ accountId: 'seat', refreshFailed: false, reauthRequired: false }];
       expect(await getAnthropicLoginAlerts()).toEqual(soon);
-      await recordOAuthEvent('anthropic', 'seat', 'refresh_failed');
-      expect(await getAnthropicLoginAlerts()).toEqual([{ accountId: 'seat', refreshFailed: true }]);
-      await recordOAuthEvent('anthropic', 'seat', 'refresh');
-      expect(await getAnthropicLoginAlerts()).toEqual(soon);
+      for (const reason of [
+        'timeout',
+        'dns_error',
+        'connection_error',
+        'http_429',
+        'http_503',
+        'refresh_error',
+      ]) {
+        await recordOAuthEvent('anthropic', 'seat', 'refresh_failed', { reason });
+        expect(await getAnthropicLoginAlerts()).toEqual([
+          { accountId: 'seat', refreshFailed: true, reauthRequired: false },
+        ]);
+      }
+      for (const reason of ['invalid_grant', 'invalid_refresh_token', 'http_401']) {
+        await recordOAuthEvent('anthropic', 'seat', 'refresh_failed', { reason });
+        expect(await getAnthropicLoginAlerts()).toEqual([
+          { accountId: 'seat', refreshFailed: true, reauthRequired: true },
+        ]);
+        await recordOAuthEvent('anthropic', 'seat', 'refresh');
+        expect(await getAnthropicLoginAlerts()).toEqual(soon);
+      }
+      await repo.setOAuthCredentials('anthropic', 'seat', { ...creds, lastLoginAt: warning });
       await recordOAuthEvent('anthropic', 'seat', 'login');
+      await repo.setOAuthCredentials('anthropic', 'seat', rotated);
+      for (let i = 0; i < OAUTH_EVENTS_PER_ACCOUNT; i++) {
+        await recordOAuthEvent('anthropic', 'seat', 'refresh');
+      }
       expect(await getAnthropicLoginAlerts()).toEqual([]);
-      await recordOAuthEvent('anthropic', 'seat', 'refresh_failed');
-      expect(await getAnthropicLoginAlerts()).toEqual([{ accountId: 'seat', refreshFailed: true }]);
+      expect(await getAnthropicLoginAlerts(warning + 27 * 86_400_000)).toEqual(soon);
       await repo.deleteOAuthCredentials('anthropic', 'seat');
       expect(await getAnthropicLoginAlerts()).toEqual([]);
     } finally {
       setSystemTime();
+    }
+  });
+
+  it('recovers a retained legacy login and keeps its age across backup restore', async () => {
+    ConfigService.resetInstance();
+    try {
+      await repo.setOAuthCredentials('anthropic', 'legacy', creds);
+      await repo.setOAuthCredentials('anthropic', 'unknown', creds);
+      await recordOAuthEvent('anthropic', 'legacy', 'login');
+      const login = Date.now() + 86_400_000;
+      setSystemTime(new Date(login));
+      await recordOAuthEvent('anthropic', 'legacy', 'login');
+      await ConfigService.getInstance().initialize();
+      const backup = new BackupService();
+      const envelope = await backup.exportConfigBackup();
+      setSystemTime(new Date(login + 28 * 86_400_000));
+      await backup.restoreConfigBackup(envelope);
+      expect(await getAnthropicLoginAlerts()).toEqual([
+        { accountId: 'legacy', refreshFailed: false, reauthRequired: false },
+      ]);
+      expect((await repo.getOAuthCredentials('anthropic', 'legacy'))?.lastLoginAt).toBe(login);
+      expect(await getAnthropicLoginAlerts(login + 60 * 86_400_000)).toEqual([
+        { accountId: 'legacy', refreshFailed: false, reauthRequired: false },
+      ]);
+    } finally {
+      setSystemTime();
+      ConfigService.resetInstance();
     }
   });
 

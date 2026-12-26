@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, max, sql } from 'drizzle-orm';
 
 import type {
   BackgroundExplorationConfig,
@@ -41,6 +41,7 @@ export interface OAuthCredentialsData {
   refreshToken: string;
   enterpriseUrl?: string;
   expiresAt: number; // epoch milliseconds
+  lastLoginAt?: number;
   updatedAt?: number;
 }
 
@@ -740,6 +741,30 @@ export class ConfigRepository {
 
   // ─── OAuth Credentials ──────────────────────────────────────────
 
+  async backfillOAuthLoginTimes(): Promise<void> {
+    const { oauthCredentials: c, oauthEvents: e } = this.schema();
+    // Only a retained login from this credential's lifetime is evidence of its age.
+    const rows = await this.db()
+      .select({ id: c.id, lastLoginAt: max(e.createdAt) })
+      .from(c)
+      .innerJoin(
+        e,
+        and(
+          eq(e.provider, c.oauthProviderType),
+          eq(e.accountId, c.accountId),
+          gte(e.createdAt, c.createdAt)
+        )
+      )
+      .where(and(isNull(c.lastLoginAt), eq(e.event, 'login')))
+      .groupBy(c.id);
+    for (const row of rows) {
+      await this.db()
+        .update(c)
+        .set({ lastLoginAt: Number(row.lastLoginAt) })
+        .where(and(eq(c.id, row.id), isNull(c.lastLoginAt)));
+    }
+  }
+
   async getOAuthCredentials(
     providerType: string,
     accountId?: string
@@ -774,6 +799,7 @@ export class ConfigRepository {
       refreshToken: decrypt(row.refreshToken),
       enterpriseUrl: row.enterpriseUrl ?? undefined,
       expiresAt: row.expiresAt,
+      lastLoginAt: row.lastLoginAt ?? undefined,
       updatedAt: Number(row.updatedAt),
     };
   }
@@ -815,6 +841,7 @@ export class ConfigRepository {
           refreshToken: encryptedRefreshToken,
           enterpriseUrl: creds.enterpriseUrl ?? null,
           expiresAt: creds.expiresAt,
+          lastLoginAt: creds.lastLoginAt,
           updatedAt: timestamp,
         })
         .where(eq(schema.oauthCredentials.id, existing[0]!.id));
@@ -829,6 +856,7 @@ export class ConfigRepository {
           refreshToken: encryptedRefreshToken,
           enterpriseUrl: creds.enterpriseUrl ?? null,
           expiresAt: creds.expiresAt,
+          lastLoginAt: creds.lastLoginAt,
           createdAt: timestamp,
           updatedAt: timestamp,
         })

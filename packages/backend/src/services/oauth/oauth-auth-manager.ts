@@ -16,6 +16,7 @@ function refreshFailureReason(error: unknown): string {
   for (let depth = 0; depth < 4 && error instanceof Error; depth++, error = error.cause) {
     const message = error.message;
     if (/\binvalid_grant\b/i.test(message)) return 'invalid_grant';
+    if (/\binvalid_refresh_token\b/i.test(message)) return 'invalid_refresh_token';
     if (message.startsWith('OAuth: refresh returned incomplete credentials'))
       return 'incomplete_credentials';
     const status = message.match(/(?:HTTP |status=)(\d{3})\b/i)?.[1];
@@ -213,7 +214,8 @@ export class OAuthAuthManager {
   private async saveToDatabase(
     provider: OAuthProvider,
     accountId: string,
-    credentials: OAuthCredentials
+    credentials: OAuthCredentials,
+    lastLoginAt?: number
   ): Promise<void> {
     try {
       const configService = ConfigService.getInstance();
@@ -228,6 +230,7 @@ export class OAuthAuthManager {
         refreshToken: credentials.refresh,
         enterpriseUrl: credentials.enterpriseUrl as string | undefined,
         expiresAt: credentials.expires,
+        lastLoginAt,
       });
     } catch (error: any) {
       logger.error(`OAuth: Failed to save credentials for ${provider}/${accountId}`);
@@ -291,7 +294,7 @@ export class OAuthAuthManager {
     // A completed login must survive a restart before the account becomes
     // visible in memory (and before the session reports success).
     await this.withStorage(async () => {
-      await this.saveToDatabase(provider, accountId, credentials);
+      await this.saveToDatabase(provider, accountId, credentials, Date.now());
 
       if (!this.authData[provider]) {
         this.authData[provider] = { accounts: {} };

@@ -81,10 +81,17 @@ const ANTHROPIC_LOGIN_WARNING_MS = 27 * 24 * 60 * 60 * 1000;
 export async function getAnthropicLoginAlerts(now = Date.now()) {
   const db = getDatabase();
   const { oauthCredentials: c, oauthEvents: e } = getSchema();
-  const rows: { accountId: string; loginAt: number; failed: number; succeeded: number }[] = await db
+  const rows: {
+    accountId: string;
+    loginAt: number | null;
+    failed: number;
+    rejected: number;
+    succeeded: number;
+  }[] = await db
     .select({
       accountId: c.accountId,
-      loginAt: sql`coalesce(max(case when ${e.event} = 'login' then ${e.createdAt} end), ${c.createdAt})`,
+      loginAt: c.lastLoginAt,
+      rejected: sql`max(case when ${e.event} = 'refresh_failed' and ${e.reason} in ('invalid_grant', 'invalid_refresh_token', 'http_401') then ${e.id} else 0 end)`,
       failed: sql`max(case when ${e.event} = 'refresh_failed' then ${e.id} else 0 end)`,
       succeeded: sql`max(case when ${e.event} in ('login', 'refresh', 'persistence_recovered') then ${e.id} else 0 end)`,
     })
@@ -98,13 +105,17 @@ export async function getAnthropicLoginAlerts(now = Date.now()) {
       )
     )
     .where(eq(c.oauthProviderType, 'anthropic'))
-    .groupBy(c.accountId, c.createdAt);
+    .groupBy(c.accountId, c.lastLoginAt);
 
-  const alerts: { accountId: string; refreshFailed: boolean }[] = [];
+  const alerts: { accountId: string; refreshFailed: boolean; reauthRequired: boolean }[] = [];
   for (const row of rows) {
     const refreshFailed = Number(row.failed) > Number(row.succeeded);
-    if (refreshFailed || now - Number(row.loginAt) >= ANTHROPIC_LOGIN_WARNING_MS) {
-      alerts.push({ accountId: row.accountId, refreshFailed });
+    if (refreshFailed || (row.loginAt != null && now - row.loginAt >= ANTHROPIC_LOGIN_WARNING_MS)) {
+      alerts.push({
+        accountId: row.accountId,
+        refreshFailed,
+        reauthRequired: Number(row.rejected) > Number(row.succeeded),
+      });
     }
   }
   return alerts;
