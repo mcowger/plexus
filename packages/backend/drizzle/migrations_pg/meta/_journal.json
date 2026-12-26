@@ -764,6 +764,13 @@
       "when": 1798073154819,
       "tag": "0108_add_quota_cooldown_exempt",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1798256178801,
+      "tag": "0109_add_oauth_events",
+      "breakpoints": true
     }
   ]
 }
