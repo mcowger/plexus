@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify';
 
-import { normalizeDecisionsAssets } from '../../services/decisions-assets';
+import { normalizeDecisionsImages } from '../../services/decisions-assets';
 import { Dispatcher } from '../../services/dispatch/dispatcher';
 import { applyRequestedServiceTierFromError } from '../../services/dispatch/service-tier-metadata';
 import { DebugManager } from '../../services/observability/debug-manager';
@@ -113,7 +113,9 @@ export async function registerDecisionsRoute(
         unifiedRequest = attachQuotaContext(unifiedRequest, quotaCheck.context);
       }
 
-      if (unifiedRequest.assets) await normalizeDecisionsAssets(unifiedRequest.assets, signal);
+      if (unifiedRequest.assets || Array.isArray(unifiedRequest.state)) {
+        await normalizeDecisionsImages(unifiedRequest, signal);
+      }
 
       const unifiedResponse = await dispatcher.dispatchDecisions(
         unifiedRequest,

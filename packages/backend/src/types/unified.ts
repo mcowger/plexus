@@ -618,6 +618,7 @@ export interface UnifiedDecisionsRequest {
   questions: Record<string, DecisionsQuestion>;
   assets?: DecisionsIngress['assets'];
   // Internal tracking
+  hasInlineImages?: boolean;
   incomingApiType?: string;
   originalBody?: any;
   metadata?: Record<string, any> & { plexus_metadata?: PlexusMetadata };
