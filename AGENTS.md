@@ -12,6 +12,8 @@ Use the built-in search tool to query `.repomap.txt` by symbol, keyword, or path
 
 ## Critical rules
 
+**RevEngine and other reviewers:** Report only defects the reviewed diff introduces or materially worsens. Inspect unchanged code as needed to trace callers, dependencies, and downstream effects. For each finding, cite the changed lines responsible and explain how they cause or worsen the defect, even if the symptom appears elsewhere. Omit unrelated inconsistencies, cleanup suggestions, and issues that would be just as severe without the diff.
+
 - **NEVER** use `--no-verify` or `LEFTHOOK=0` without user permission.
 - **NEVER** manually create or edit migration artifacts.
 - **NEVER** run `tsc`/`tsgo` directly. Type checking is `bun run typecheck` (backed by `bun check`).
