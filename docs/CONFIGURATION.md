@@ -180,8 +180,12 @@ Plexus detects the format from the bytes. `type: "image"` and `format` are optio
 PNG and JPEG files pass through unchanged when both sides are 280 to 1568 pixels, inclusive.
 Plexus scales other sizes proportionally to the nearest limit, adding white padding only when
 both sides can't fit otherwise. It sends resized images and other supported formats (including
-WebP, BMP, and the first frame of a GIF) as PNG. Requests with assets include the upstream
-header `TypeSafe-Danger-Zone-Images: true`.
+WebP, BMP, and the first frame of a GIF) as PNG.
+
+For OpenRouter, Plexus also resizes inline images in the top-level `state` array. Use
+`{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}`. Plexus keeps these
+images inline and doesn't fetch remote URLs. Inline images and `assets` share the limits below.
+Both forms set the upstream header `TypeSafe-Danger-Zone-Images: true`.
 
 | Plexus limit                                                      | Maximum    | If exceeded                          |
 | ----------------------------------------------------------------- | ---------- | ------------------------------------ |

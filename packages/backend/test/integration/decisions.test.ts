@@ -273,6 +273,49 @@ describe('POST /v1/decisions', () => {
     });
   });
 
+  test('resizes an inline 480x270 Jev thumbnail without changing the rest of state', async () => {
+    fetchMock.mockResolvedValue(Response.json(upstreamBody()));
+    const jpeg = await new Bun.Image(blackPng(480, 270)).jpeg().toBase64();
+    const remote = { type: 'image_url', image_url: { url: 'https://example.org/photo.jpg' } };
+    const listing = { photos: 'Posting 1' };
+    const response = await post(
+      {
+        model: 'decisions_alias',
+        state: [
+          {
+            type: 'image_url',
+            image_url: { url: `data:image/jpeg;base64,${jpeg}`, detail: 'low' },
+          },
+          remote,
+          listing,
+        ],
+        questions,
+      },
+      '/v1/systemone'
+    );
+    expect(response.statusCode).toBe(200);
+    const options = fetchMock.mock.calls[0]![1];
+    expect(options.headers['TypeSafe-Danger-Zone-Images']).toBe('true');
+    const { state } = JSON.parse(options.body);
+    expect(state.slice(1)).toEqual([remote, listing]);
+    expect(state[0]).toMatchObject({ type: 'image_url', image_url: { detail: 'low' } });
+    const [prefix, data] = state[0].image_url.url.split(',');
+    expect(prefix).toBe('data:image/png;base64');
+    const { width, height } = decode(Buffer.from(data, 'base64'));
+    expect([width, height]).toEqual([498, 280]);
+  });
+
+  test('rejects malformed inline image data before dispatch', async () => {
+    const response = await post({
+      model: 'decisions_alias',
+      state: [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,!!!' } }],
+      questions,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.message).toContain('state[0].image_url.url');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   test('rejects non-image bytes before dispatch', async () => {
     const response = await post({
       model: 'decisions_alias',

@@ -1,6 +1,7 @@
 import { decode, encode } from 'fast-png';
+import { z } from 'zod';
 
-import type { DecisionsIngress } from '../types/decisions';
+import type { UnifiedDecisionsRequest } from '../types/unified';
 
 const MIN_SIDE = 280;
 const MAX_SIDE = 1568;
@@ -29,18 +30,20 @@ function padShortSide(png: Uint8Array): string {
 }
 
 function invalidAsset(key: string, message: string) {
-  return Object.assign(new Error(`assets.${key}: ${message}`), {
+  return Object.assign(new Error(`${key}: ${message}`), {
     routingContext: { statusCode: 400, code: 'invalid_request_error' },
   });
 }
 
-export async function normalizeDecisionsAssets(
-  assets: NonNullable<DecisionsIngress['assets']>,
+const inlineData = z.base64().min(1);
+
+export async function normalizeDecisionsImages(
+  request: UnifiedDecisionsRequest,
   signal: AbortSignal
 ) {
   let total = 0;
-  // Process sequentially to bound decoded pixel memory across a batch.
-  for (const [key, asset] of Object.entries(assets)) {
+  // Process both representations sequentially under one encoded size limit.
+  async function normalize(key: string, asset: { data_base64: string; format?: string }) {
     signal.throwIfAborted();
     const bytes = Buffer.from(asset.data_base64, 'base64');
     if (bytes.length > MAX_IMAGE_BYTES) throw invalidAsset(key, 'image exceeds 16 MiB');
@@ -82,4 +85,36 @@ export async function normalizeDecisionsAssets(
     total += asset.data_base64.length;
     if (total > MAX_ASSET_BASE64_BYTES) throw invalidAsset(key, 'encoded images exceed 32 MiB');
   }
+
+  if (request.assets) {
+    for (const [key, asset] of Object.entries(request.assets)) {
+      await normalize(`assets.${key}`, asset);
+    }
+  }
+
+  const { state } = request;
+  if (!Array.isArray(state)) return;
+  let updated: unknown[] | undefined;
+  for (const [index, part] of state.entries()) {
+    if (part?.type !== 'image_url') continue;
+    const url = part.image_url?.url;
+    if (typeof url !== 'string' || !/^data:image\//i.test(url)) continue;
+    const key = `state[${index}].image_url.url`;
+    const prefix = /^data:image\/[\w.+-]+;base64,/i.exec(url)?.[0];
+    const data = prefix && url.slice(prefix.length);
+    if (!data || !inlineData.safeParse(data).success)
+      throw invalidAsset(key, 'invalid base64 image');
+    const image = { data_base64: data, format: '' };
+    await normalize(key, image);
+    request.hasInlineImages = true;
+    const header = `data:image/${image.format};base64,`;
+    if (prefix === header && image.data_base64 === data) continue;
+    // Preserve the original state captured by debug logging.
+    updated ??= state.slice();
+    updated[index] = {
+      ...part,
+      image_url: { ...part.image_url, url: header + image.data_base64 },
+    };
+  }
+  if (updated) request.state = updated;
 }

@@ -1821,7 +1821,7 @@ export class MediaDispatcher {
    *
    * Uses the image loop's failover, timeout and admission rules. Sends the
    * routed model, state, questions and optional normalized assets over System
-   * One, adding TypeSafe-Danger-Zone-Images: true when assets are present.
+   * One, adding TypeSafe-Danger-Zone-Images: true when images are present.
    */
   async dispatchDecisions(
     request: UnifiedDecisionsRequest,
@@ -1898,7 +1898,9 @@ export class MediaDispatcher {
         const attemptSignal = attemptTimeout.signal;
         const body = JSON.stringify(payload);
         const send = () => {
-          if (request.assets) headers['TypeSafe-Danger-Zone-Images'] = 'true';
+          if (request.assets || request.hasInlineImages) {
+            headers['TypeSafe-Danger-Zone-Images'] = 'true';
+          }
           return fetchWithSession(url, {
             method: 'POST',
             signal: attemptSignal,
