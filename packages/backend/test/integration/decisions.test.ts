@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
+import { decode, encode } from 'fast-png';
 import Fastify from 'fastify';
 
 import { setConfigForTesting } from '../../src/config';
@@ -15,6 +16,10 @@ const fetchMock = mock();
 beforeEach(() => {
   spyOn(globalThis, 'fetch').mockImplementation(fetchMock as any);
 });
+
+function blackPng(width: number, height: number) {
+  return encode({ width, height, channels: 1, data: new Uint8Array(width * height) });
+}
 
 function decisionsConfig() {
   return {
@@ -165,6 +170,7 @@ describe('POST /v1/decisions', () => {
     const [url, options] = fetchMock.mock.calls[0]!;
     expect(url).toBe('https://openrouter.ai/api/v1/systemone');
     expect(options.headers.Authorization).toBe('Bearer openrouter-key');
+    expect(options.headers['TypeSafe-Danger-Zone-Images']).toBeUndefined();
     const sent = JSON.parse(options.body);
     expect(sent).toEqual({
       model: 'typesafe/jev-1.13',
@@ -189,6 +195,106 @@ describe('POST /v1/decisions', () => {
       responseStatus: 'success',
       isPassthrough: false,
     });
+  });
+
+  test.each([
+    ['/v1/decisions', 'decisions_alias'],
+    ['/v1/systemone', 'direct_alias'],
+  ])('forwards referenced image assets on %s', async (url, model) => {
+    fetchMock.mockResolvedValue(Response.json(upstreamBody()));
+    const png = blackPng(280, 1568);
+    const assets = {
+      screenshot: {
+        type: 'image',
+        format: 'png',
+        data_base64: Buffer.from(png).toString('base64'),
+      },
+      reference: {
+        type: 'image',
+        format: 'jpeg',
+        data_base64: await new Bun.Image(png).jpeg().toBase64(),
+      },
+    };
+    const input = {
+      state: ['screenshot'],
+      questions: {
+        is_bug: { type: 'noul', instructions: 'Does the screen differ from reference?' },
+      },
+      assets,
+    };
+    const response = await post({ model, ...input }, url);
+    expect(response.statusCode).toBe(200);
+    const options = fetchMock.mock.calls[0]![1];
+    expect(JSON.parse(options.body)).toMatchObject(input);
+    expect(options.headers['TypeSafe-Danger-Zone-Images']).toBe('true');
+  });
+
+  test.each([
+    [256, 256, 280, 280],
+    [400, 200, 560, 280],
+    [2000, 2000, 1568, 1568],
+    [1000, 2000, 784, 1568],
+    [2000, 100, 1568, 280],
+    [100, 1000, 280, 1568],
+  ])('fits %ix%i assets to System One limits', async (width, height, outWidth, outHeight) => {
+    fetchMock.mockResolvedValue(Response.json(upstreamBody()));
+    const response = await post({
+      model: 'decisions_alias',
+      state: 'photo',
+      questions,
+      assets: { photo: { data_base64: Buffer.from(blackPng(width, height)).toString('base64') } },
+    });
+    expect(response.statusCode).toBe(200);
+    const photo = JSON.parse(fetchMock.mock.calls[0]![1].body).assets.photo;
+    const result = decode(Buffer.from(photo.data_base64, 'base64'));
+    expect([result.width, result.height]).toEqual([outWidth, outHeight]);
+    if (Math.max(width, height) / Math.min(width, height) > 1568 / 280) {
+      expect(result.data[0]).toBe(255);
+      expect(result.data[((outHeight / 2) * outWidth + outWidth / 2) * result.channels]).toBe(0);
+    }
+  });
+
+  test('sniffs mislabeled WebP and converts to PNG without resizing in-range dimensions', async () => {
+    fetchMock.mockResolvedValue(Response.json(upstreamBody()));
+    const data_base64 = await new Bun.Image(blackPng(512, 384)).webp().toBase64();
+    const response = await post({
+      model: 'decisions_alias',
+      state: 'photo',
+      questions,
+      assets: { photo: { format: 'jpeg', data_base64 } },
+    });
+    expect(response.statusCode).toBe(200);
+    const photo = JSON.parse(fetchMock.mock.calls[0]![1].body).assets.photo;
+    expect(photo.format).toBe('png');
+    expect(await new Bun.Image(Buffer.from(photo.data_base64, 'base64')).metadata()).toMatchObject({
+      width: 512,
+      height: 384,
+      format: 'png',
+    });
+  });
+
+  test('rejects non-image bytes before dispatch', async () => {
+    const response = await post({
+      model: 'decisions_alias',
+      state: 'photo',
+      questions,
+      assets: { photo: { data_base64: 'bm90IGFuIGltYWdl' } },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.message).toContain('assets.photo');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('rejects malformed image data instead of evaluating without the image', async () => {
+    const response = await post({
+      model: 'decisions_alias',
+      state: 'photo',
+      questions,
+      assets: { photo: { type: 'image', format: 'jpeg', data_base64: 'not base64' } },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error.message).toContain('assets.photo.data_base64');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('serves the same request on the /v1/systemone alias', async () => {
@@ -352,6 +458,7 @@ describe('POST /v1/decisions policy hardening', () => {
           extraBody: {
             model: 'attacker-model',
             state: 'attacker-state',
+            assets: { photo: { type: 'image', format: 'png', data_base64: 'AQID' } },
             questions: { evil: { type: 'noul', instructions: 'evil' } },
             provider: { only: ['Evil'] },
             session_id: 'attacker-session',
@@ -377,6 +484,7 @@ describe('POST /v1/decisions policy hardening', () => {
     const sent = JSON.parse(fetchMock.mock.calls[0]?.[1].body);
     expect(sent.model).toBe('typesafe/jev-1.13');
     expect(sent.state).toEqual(validBody().state);
+    expect(sent.assets).toBeUndefined();
     expect(sent.questions).toEqual({ is_bug: questions.is_bug });
     expect(sent.provider).toBeUndefined();
     expect(sent.session_id).toBeUndefined();

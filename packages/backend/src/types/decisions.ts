@@ -6,7 +6,7 @@ import { z } from 'zod';
  * All upstreams serve TypeSafe's System One protocol at `/systemone` —
  * TypeSafe directly and OpenRouter at `/api/v1/systemone` (bare model ids
  * map onto the `typesafe/` namespace). Plexus therefore exposes a single
- * `systemone` target: `{model, state, questions}` with one typed answer
+ * `systemone` target: `{model, state, questions, assets?}` with one typed answer
  * returned per question id.
  *
  * Limits below mirror the upstream docs, using the intersection both
@@ -78,10 +78,16 @@ export const DecisionsQuestionSchema = z.discriminatedUnion('type', [
 ]);
 export type DecisionsQuestion = z.infer<typeof DecisionsQuestionSchema>;
 
+const DecisionsImageAssetSchema = z.strictObject({
+  type: z.literal('image').default('image'),
+  format: z.string().optional(),
+  data_base64: z.base64().min(1),
+});
+
 /**
  * Ingress validator for POST /v1/decisions.
  *
- * Accepts `{model, state, questions}` only. `stream` is explicitly rejected —
+ * Accepts `{model, state, questions, assets?}`. `stream` is explicitly rejected —
  * Decisions is a buffered API and stripping the flag would silently change
  * request semantics.
  *
@@ -94,6 +100,7 @@ export type DecisionsQuestion = z.infer<typeof DecisionsQuestionSchema>;
 export const DecisionsIngressSchema = z.object({
   model: z.string().trim().min(1, 'model must be a non-empty string'),
   state: z.union([z.string(), z.record(z.string(), z.any()), z.array(z.any())]),
+  assets: z.record(z.string().min(1), DecisionsImageAssetSchema).optional(),
   questions: z
     .record(z.string(), DecisionsQuestionSchema)
     .refine((questions) => Object.keys(questions).length >= 1, {
