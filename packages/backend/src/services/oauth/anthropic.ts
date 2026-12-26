@@ -33,7 +33,7 @@ const base64url = (bytes: Uint8Array): string => {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
 
-const generatePKCE = async (): Promise<{ verifier: string; challenge: string }> => {
+export const generatePKCE = async (): Promise<{ verifier: string; challenge: string }> => {
   const verifierBytes = new Uint8Array(32);
   crypto.getRandomValues(verifierBytes);
   const verifier = base64url(verifierBytes);

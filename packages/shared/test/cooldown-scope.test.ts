@@ -4,6 +4,7 @@ import {
   cooldownMatchesModel,
   findMatchingCooldown,
   isModelScopeCooldownKey,
+  isQuotaCooldownExempt,
   makeModelScopeCooldownKey,
   modelMatchesQuotaScope,
   normalizeModelScope,
@@ -134,6 +135,28 @@ describe('cooldown-scope utilities', () => {
       expect(findMatchingCooldown(cooldowns, 'other', 'claude-opus-4-6')?.model).toBe('');
       expect(findMatchingCooldown(cooldowns, undefined, 'claude-fable-5')).toBeUndefined();
       expect(findMatchingCooldown(cooldowns, 'claude', undefined)).toBeUndefined();
+    });
+  });
+
+  describe('quota cooldown exemption', () => {
+    it('reads the flag from the model config map only', () => {
+      const models = { free: { quota_cooldown_exempt: true }, paid: {} };
+      expect(isQuotaCooldownExempt(models, 'free')).toBe(true);
+      expect(isQuotaCooldownExempt(models, 'paid')).toBe(false);
+      expect(isQuotaCooldownExempt(models, 'unlisted')).toBe(false);
+      expect(isQuotaCooldownExempt(['free'], 'free')).toBe(false);
+      expect(isQuotaCooldownExempt(undefined, 'free')).toBe(false);
+    });
+
+    it('matches only the exact model cooldown for an exempt model', () => {
+      const quota = [
+        { provider: 'p', model: '', timeRemainingMs: 900_000 },
+        { provider: 'p', model: '*free*', timeRemainingMs: 600_000 },
+      ];
+      const failure = { provider: 'p', model: 'free', timeRemainingMs: 60_000 };
+
+      expect(findMatchingCooldown(quota, 'p', 'free', true)).toBeUndefined();
+      expect(findMatchingCooldown([...quota, failure], 'p', 'free', true)).toBe(failure);
     });
   });
 

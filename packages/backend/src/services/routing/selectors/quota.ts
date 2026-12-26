@@ -3,6 +3,7 @@ import { modelMatchesQuotaScope, resolveMeterModelScope } from '@plexus/shared';
 import { ModelTarget } from '../../../config';
 import type { Meter, MeterCheckResult } from '../../../types/meter';
 import { logger } from '../../../utils/logger';
+import { CooldownManager } from '../../runtime/cooldown-manager';
 import { Selector } from './base';
 
 const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
@@ -132,7 +133,12 @@ export class QuotaSelector extends Selector {
 
     const scoredTargets = await Promise.all(
       targets.map(async (target, order): Promise<ScoredTarget> => {
-        if (!target.provider) {
+        // Quota-exempt models don't consume the provider's quota, so its meters
+        // say nothing about them.
+        if (
+          !target.provider ||
+          CooldownManager.getInstance().isQuotaCooldownExemptTarget(target.provider, target.model)
+        ) {
           return { target, category: 'unknown', score: 0, order };
         }
 

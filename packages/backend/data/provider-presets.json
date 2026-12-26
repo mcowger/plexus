@@ -5,6 +5,7 @@
     {
       "id": "openai",
       "name": "OpenAI",
+      "common": true,
       "description": "OpenAI platform API — chat, responses, and media endpoints.",
       "docsUrl": "https://developers.openai.com/api/reference/overview",
       "suggestedProviderId": "openai",
@@ -460,6 +461,7 @@
     {
       "id": "anthropic",
       "name": "Anthropic",
+      "common": true,
       "description": "Anthropic Messages API.",
       "docsUrl": "https://docs.anthropic.com/en/api",
       "suggestedProviderId": "anthropic",
@@ -506,6 +508,7 @@
     {
       "id": "openrouter",
       "name": "OpenRouter",
+      "common": true,
       "description": "OpenRouter unified gateway — all protocols plus System One.",
       "docsUrl": "https://openrouter.ai/docs/api-reference/overview",
       "suggestedProviderId": "openrouter",
@@ -875,7 +878,7 @@
         "responses": "https://api.martllm.com/v1",
         "messages": "https://api.martllm.com/v1"
       },
-      "notes": "Get a key at https://martllm.com/signup?ref=agent:plexus&next=/dashboard/keys (prepaid, no monthly fee) and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek/deepseek-v4-flash, anthropic/claude-haiku-4.5 or z-ai/glm-5; per-model prices are at https://martllm.com/models. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. Failed requests are not billed. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Get a key at https://martllm.com/signup?ref=agent:plexus&next=/dashboard/keys (prepaid, no monthly fee) and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek/deepseek-v4-flash, google/gemini-3.7-flash or z-ai/glm-5; per-model prices are at https://martllm.com/models. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. Failed requests are not billed. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "lunomi",
@@ -907,7 +910,7 @@
       "id": "atlascloud",
       "name": "Atlas Cloud",
       "description": "Atlas Cloud model gateway, OpenAI-compatible chat completions plus responses and messages endpoints on one base.",
-      "docsUrl": "https://www.atlascloud.ai/docs",
+      "docsUrl": "https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=plexus",
       "suggestedProviderId": "atlascloud",
       "suggestedName": "Atlas Cloud",
       "apiBaseUrl": {
@@ -915,7 +918,7 @@
         "responses": "https://api.atlascloud.ai/v1",
         "messages": "https://api.atlascloud.ai/v1"
       },
-      "notes": "Get a key at https://console.atlascloud.ai/api-keys and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek-ai/deepseek-v4-flash, moonshotai/kimi-k3 or zai-org/glm-5.2. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. The logprobs parameter is rejected with 400 even when false. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Get a key at https://console.atlascloud.ai/api-keys?utm_source=github&utm_medium=link&utm_campaign=plexus and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek-ai/deepseek-v4-flash, moonshotai/kimi-k3 or zai-org/glm-5.2. Fetch Models reads GET /v1/models on the same base, which is public. Messages-format requests go to /v1/messages. The logprobs parameter is rejected with 400 even when false. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "synap",
@@ -1047,6 +1050,50 @@
         "messages": "https://api.straitly.ai/v1"
       },
       "notes": "Create a key at https://straitly.ai/app/keys (prepaid credits) and send it as a Bearer token; Messages also takes it as x-api-key. Copy model ids exactly as listed: some have a vendor prefix, such as deepseek/deepseek-v4-1-flash-1017, and some do not, such as claude-haiku-5-5. Fetch Models reads the public GET /v1/models on the same base. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "id": "bf16",
+      "name": "bf16.ai",
+      "description": "Uncensored open-weight chat models (DeepSeek, Qwen, GLM, Kimi) over OpenAI Chat Completions, Responses and Anthropic Messages, with prepaid pay-as-you-go billing and zero data retention.",
+      "docsUrl": "https://bf16.ai/docs",
+      "suggestedProviderId": "bf16",
+      "suggestedName": "bf16.ai",
+      "apiBaseUrl": {
+        "chat": "https://api.bf16.ai/v1",
+        "responses": "https://api.bf16.ai/v1",
+        "messages": "https://api.bf16.ai/v1"
+      },
+      "notes": "Create an sk-bf16-v1-... key following https://bf16.ai/docs/api-keys (prepaid USD pay-as-you-go credits, zero data retention) and send it as a Bearer token on Chat and Responses or x-api-key (or Bearer) on Messages. Model ids use vendor/model format, such as deepseek/deepseek-v4.1-flash-uncensored, qwen/qwen4-35b-a3b-uncensored or zai-org/glm-5.4-uncensored (slower output than GLM-5.3), plus smart-router aliases (bf16/auto, bf16/auto:fast, bf16/auto:coding, bf16/auto:reasoning). Fetch Models reads the public GET /v1/models on the same base (works without a key; passing a key verifies it and includes account-allowlisted models). The Responses API is stateless (store: false enforced). Account balance, tier and concurrency are available at GET https://api.bf16.ai/v1/me with the same key. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
+      "id": "trustedrouter",
+      "name": "TrustedRouter",
+      "description": "TrustedRouter gateway — one key for Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM and other models, through attested confidential-computing gateways.",
+      "docsUrl": "https://trustedrouter.com/docs?utm_source=plexus",
+      "suggestedProviderId": "trustedrouter",
+      "suggestedName": "TrustedRouter",
+      "apiBaseUrl": {
+        "chat": "https://api.trustedrouter.com/v1",
+        "messages": "https://api.trustedrouter.com/v1",
+        "responses": "https://api.trustedrouter.com/v1",
+        "embeddings": "https://api.trustedrouter.com/v1"
+      },
+      "messagesBearerAuth": true,
+      "notes": "Create a key at https://trustedrouter.com/console/api-keys?utm_source=plexus and send it as a Bearer token; Messages requests also send Authorization: Bearer. Model ids use vendor/model format, such as anthropic/claude-sonnet-5.6, openai/gpt-6.2-sol or deepseek/deepseek-v4-flash. Fetch Models reads the public GET /v1/models on the same base, which works without a key; the list also includes image, video, speech and other models that these endpoints don't serve. An optional attribution header (X-Title: Plexus) can be added under headers. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
+      "id": "droprouter",
+      "name": "DropRouter",
+      "description": "DropRouter gateway — one prepaid key for DeepSeek, GLM, Kimi, Claude, GPT, Gemini and other models, served by third-party suppliers.",
+      "docsUrl": "https://droprouter.com/docs",
+      "suggestedProviderId": "droprouter",
+      "suggestedName": "DropRouter",
+      "apiBaseUrl": {
+        "chat": "https://droprouter.com/v1",
+        "messages": "https://droprouter.com/v1",
+        "responses": "https://droprouter.com/v1",
+        "embeddings": "https://droprouter.com/v1"
+      },
+      "messagesBearerAuth": true,
+      "notes": "Create a key at https://droprouter.com/#api-keys and send it as a Bearer token; Messages requests also send Authorization: Bearer. Model ids are bare names, such as deepseek-v4.1-flash or glm-5.4. Fetch Models reads the public GET /v1/models on the same base, which works without a key; the list also includes image and video models that these endpoints don't serve. DropRouter doesn't run the models: a third-party supplier serves each request. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "meta",
@@ -1308,6 +1355,21 @@
         "wokey-videos": "https://api.wokey.ai/v1"
       },
       "notes": "Authenticate with a Wokey sk- Bearer key. The gateway accepts paths with or without /v1. Balance is available at GET /v1/dashboard/balance; discover models at https://wokey.ai/models."
+    },
+    {
+      "id": "telnyx",
+      "name": "Telnyx",
+      "description": "Telnyx Inference: OpenAI-compatible chat, responses and embeddings, plus audio transcriptions.",
+      "docsUrl": "https://developers.telnyx.com/docs/inference/getting-started",
+      "suggestedProviderId": "telnyx",
+      "suggestedName": "Telnyx",
+      "apiBaseUrl": {
+        "chat": "https://api.telnyx.com/v2/ai/openai",
+        "responses": "https://api.telnyx.com/v2/ai/openai",
+        "embeddings": "https://api.telnyx.com/v2/ai/openai",
+        "transcriptions": "https://api.telnyx.com/v2/ai"
+      },
+      "notes": "Create a key at https://portal.telnyx.com/#/app/api-keys and send it as a Bearer token. Model ids keep the vendor prefix, such as zai-org/GLM-5.3 or moonshotai/Kimi-K3. Fetch Models reads GET /v2/ai/openai/models, which does not list the transcription or embedding models, so add those by hand: openai/whisper-large-v3-turbo for transcriptions, thenlper/gte-large for embeddings. Transcriptions use the /v2/ai base because /v2/ai/openai has no transcription route. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER TABLE `provider_models` ADD `quota_cooldown_exempt` integer;

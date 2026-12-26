@@ -154,7 +154,9 @@ $PLEXUSCLI aliases create bison-1 \
 
 ### Decisions ingress shape (`POST /v1/decisions`)
 
-The request body is `{model, state, questions}`. `state` is a string, object,
+The request body is `{model, state, questions, assets?}`. For image inputs, key
+`assets` by reference string and set each entry's `data_base64` to the file's
+base64 data without a `data:` prefix. `state` is a string, object,
 or array. Each question id maps to one of:
 
 - `{type:"noul", instructions}`; optional `criteria` must be

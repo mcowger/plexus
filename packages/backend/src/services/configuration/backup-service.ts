@@ -58,6 +58,7 @@ export interface ConfigBackupData {
     refresh_token: string;
     enterprise_url?: string;
     expires_at: number;
+    last_login_at?: number;
   }>;
 }
 
@@ -308,6 +309,7 @@ export class BackupService {
           refresh_token: creds.refreshToken,
           enterprise_url: creds.enterpriseUrl,
           expires_at: creds.expiresAt,
+          last_login_at: creds.lastLoginAt,
         });
       }
     }
@@ -476,6 +478,7 @@ export class BackupService {
         refreshToken: cred.refresh_token,
         enterpriseUrl: cred.enterprise_url,
         expiresAt: cred.expires_at,
+        lastLoginAt: cred.last_login_at,
       });
     }
     counts['oauth_credentials'] = oauthCreds.length;

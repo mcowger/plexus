@@ -1037,6 +1037,7 @@ export class UsageStorageService extends EventEmitter {
           toolNames: schema.requestUsage.toolNames,
           finishReason: schema.requestUsage.finishReason,
           kwhUsed: schema.requestUsage.kwhUsed,
+          providerReportedCost: schema.requestUsage.providerReportedCost,
           responseBytes: schema.requestUsage.responseBytes,
           semanticBytes: schema.requestUsage.semanticBytes,
           hasDebug: sql<boolean>`EXISTS(SELECT 1 FROM ${schema.debugLogs} dl WHERE dl.request_id = request_usage.request_id)`,
@@ -1109,6 +1110,7 @@ export class UsageStorageService extends EventEmitter {
         toolNames: row.toolNames,
         finishReason: row.finishReason,
         kwhUsed: row.kwhUsed,
+        providerReportedCost: row.providerReportedCost,
         responseBytes: row.responseBytes ?? null,
         semanticBytes: row.semanticBytes ?? null,
       }));

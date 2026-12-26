@@ -37,7 +37,8 @@ const PROVIDER_BODY = `Body fields (ProviderConfig):
   api_key                       string; required unless the record uses oauth://
   oauth_provider                OAuth provider id; required when api_base_url is "oauth://"
   models                        map {model_id: {pricing, access_via, type, extraBody, adapter,
-                                auto_compat, maxConcurrency, pi_ai_model_id}} or string[] of model ids
+                                auto_compat, maxConcurrency, pi_ai_model_id,
+                                quota_cooldown_exempt}} or string[] of model ids
   quota_checker                 {type, enabled, intervalMinutes, options}
   model_autosync                {enabled, intervalMinutes}
   headers                       map of upstream request headers

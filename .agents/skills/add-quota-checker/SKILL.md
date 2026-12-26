@@ -47,7 +47,10 @@ await import('./checkers/my-checker');
 
 Add the type string to `quotaCheckerTypeEnum`. SQLite ignores enum enforcement — Postgres deployments will reject inserts without this.
 
-After your PR merges, CI auto-generates the migration. Do **not** create or edit migration files manually.
+Run `bun run generate-migrations` before testing. Never create or edit migration files manually.
+When authorized to commit, check `gh api user --jq .login`. For `mcowger`, commit the generated
+SQL, journals, and snapshots with the schema change. For other or unknown identities, leave them
+uncommitted. CI generates migrations for PR tests and commits them after merge to `main`.
 
 ---
 

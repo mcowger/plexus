@@ -3,12 +3,18 @@ import { z } from 'zod';
 
 import { ConfigService } from '../../services/configuration/config-service';
 import { OAuthAuthManager } from '../../services/oauth/oauth-auth-manager';
+import {
+  getAnthropicLoginAlerts,
+  listOAuthEvents,
+  OAUTH_EVENTS_PER_ACCOUNT,
+} from '../../services/oauth/oauth-events';
 import { OAuthLoginSessionManager } from '../../services/oauth/oauth-login-session';
 import type { OAuthProvider, OAuthProviderId } from '../../services/oauth/oauth-providers';
 import {
   getOAuthProviderModels,
   listCodexOAuthModels,
   listMuseOAuthModels,
+  listStencilOAuthModels,
 } from '../../services/providers/provider-model-discovery';
 
 const startSessionSchema = z.object({
@@ -35,6 +41,12 @@ const getModelsQuerySchema = z.object({
   // Which OAuth account to ask. Only Codex and Muse Code live discovery use
   // it; a blank value means "the provider's default account".
   accountId: z.string().optional(),
+});
+
+const listEventsQuerySchema = z.object({
+  providerId: z.string().optional(),
+  accountId: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(OAUTH_EVENTS_PER_ACCOUNT).default(50),
 });
 
 const toProviderResponse = (provider: {
@@ -134,6 +146,22 @@ export async function registerOAuthRoutes(
     });
   });
 
+  fastify.get('/v0/management/oauth/anthropic/alerts', async () => ({
+    data: await getAnthropicLoginAlerts(),
+  }));
+
+  fastify.get('/v0/management/oauth/events', async (request, reply) => {
+    const parsed = listEventsQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: 'Invalid query parameters', details: parsed.error.issues });
+    }
+    const { providerId, accountId, limit } = parsed.data;
+    const events = await listOAuthEvents({ provider: providerId, accountId, limit });
+    return reply.send({ data: events, total: events.length });
+  });
+
   fastify.get('/v0/management/oauth/sessions/:id', async (request, reply) => {
     const sessionId = (request.params as { id: string }).id;
     const session = sessionManager.getSession(sessionId);
@@ -215,9 +243,8 @@ export async function registerOAuthRoutes(
     }
 
     try {
-      // Codex and Muse Code are the OAuth providers whose real model lists
-      // are account-scoped, so they are fetched live (with a catalog
-      // fallback + warning).
+      // Codex, Muse Code and Stencil have account-scoped model lists, so they
+      // are fetched live (Codex and Muse fall back to a catalog + warning).
       if (parsed.data.providerId === 'openai-codex') {
         const discovery = await listCodexOAuthModels(parsed.data.accountId || undefined);
         return reply.send({
@@ -234,6 +261,11 @@ export async function registerOAuthRoutes(
           source: discovery.source,
           ...(discovery.warning ? { warning: discovery.warning } : {}),
         });
+      }
+
+      if (parsed.data.providerId === 'stencil') {
+        const models = await listStencilOAuthModels(parsed.data.accountId || undefined);
+        return reply.send({ data: models, source: 'stencil-backend' });
       }
 
       const modelList = getOAuthProviderModels(parsed.data.providerId);

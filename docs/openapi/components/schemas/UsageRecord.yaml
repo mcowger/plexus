@@ -279,6 +279,11 @@ properties:
       - number
       - 'null'
     description: Measured energy consumption in kilowatt-hours reported by the provider (if available).
+  providerReportedCost:
+    type:
+      - number
+      - 'null'
+    description: Cost in USD as reported by the provider (if available).
   isStreamed:
     type: boolean
     description: Whether the response was streamed (SSE).

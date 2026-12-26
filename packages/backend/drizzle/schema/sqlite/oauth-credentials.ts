@@ -10,6 +10,7 @@ export const oauthCredentials = sqliteTable(
     refreshToken: text('refresh_token').notNull(),
     enterpriseUrl: text('enterprise_url'),
     expiresAt: integer('expires_at').notNull(), // Epoch seconds
+    lastLoginAt: integer('last_login_at'), // Epoch milliseconds
     createdAt: integer('created_at').notNull(), // Epoch milliseconds
     updatedAt: integer('updated_at').notNull(), // Epoch milliseconds
   },

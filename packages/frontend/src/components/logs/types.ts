@@ -1,4 +1,5 @@
 import type { UsageRecord } from '../../lib/api';
+import type { LogViewId } from './viewPrefs';
 
 export interface ProgressUpdate {
   requestId: string;
@@ -33,6 +34,8 @@ export interface LogRowProps {
 }
 
 export interface DesktopLogRowProps extends LogRowProps {
+  hidden: ReadonlySet<LogViewId>;
+  costDecimals: number | null;
   onRetryDetails: (log: UsageRecord) => void;
   onDelete: (requestId: string) => void;
 }

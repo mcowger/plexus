@@ -22,6 +22,7 @@ import {
   previewMcpSetTools,
 } from '../../services/mcp-sets';
 import { OAuthAuthManager } from '../../services/oauth/oauth-auth-manager';
+import { recordOAuthEvent } from '../../services/oauth/oauth-events';
 import { DebugManager } from '../../services/observability/debug-manager';
 import { UsageStorageService } from '../../services/observability/usage-storage';
 import {
@@ -265,6 +266,11 @@ export async function registerConfigRoutes(
         OAuthAuthManager.getInstance().evictCredentials(
           deletedCredential.providerType,
           deletedCredential.accountId
+        );
+        await recordOAuthEvent(
+          deletedCredential.providerType,
+          deletedCredential.accountId,
+          'deleted'
         );
       }
       logger.debug(`Provider '${providerId}' deleted via API${cascade ? ' (cascade)' : ''}`);

@@ -1,0 +1,1 @@
+ALTER TABLE `oauth_credentials` ADD `last_login_at` integer;

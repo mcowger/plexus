@@ -33,11 +33,15 @@ import {
 import { getApiBaseType } from '../../utils/api-format';
 import { fetchWithSession } from '../../utils/fetch-sessions';
 import { logger } from '../../utils/logger';
+import { isOAuthAuthenticationError } from '../oauth/oauth-auth-error';
+import { OAuthAuthManager } from '../oauth/oauth-auth-manager';
 import { isOAuthRoute } from '../oauth/oauth-dispatcher';
 import { prepareCodexImagesDispatch } from '../oauth/oauth-native-request';
+import { STENCIL_ORIGIN, STENCIL_PROVIDER_ID, stencilHeaders } from '../oauth/stencil';
 import { DebugManager } from '../observability/debug-manager';
 import {
   resolveImageProviderBaseUrl,
+  resolveProviderBaseUrl,
   selectTargetApiType,
 } from '../providers/provider-api-selection';
 import { AccessDeniedError } from '../routing/key-access-policy';
@@ -146,9 +150,8 @@ function decisionsEndpointForTarget(targetApiType: string | undefined): string {
 }
 
 /**
- * Builds the upstream Decisions body. Only the core fields (`model`,
- * `state`, `questions`) are sent: every upstream serves the same System One
- * protocol. The routed model always wins: neither the client body nor
+ * Builds the System One body from the routed model and caller's evaluation
+ * inputs, including optional image assets. Neither the client body nor
  * operator `extraBody` may override it, and the legacy OpenRouter-only
  * routing/observability fields (`provider`, `session_id`, `trace`, `user`)
  * are stripped even when an operator extra introduces them.
@@ -162,6 +165,7 @@ function buildDecisionsUpstreamPayload(
     state: request.state,
     questions: request.questions,
   };
+  if (request.assets) payload.assets = request.assets;
 
   const extraBodies = [
     route.config.extraBody,
@@ -180,6 +184,7 @@ function buildDecisionsUpstreamPayload(
       provider: _provider,
       state: _state,
       questions: _questions,
+      assets: _assets,
       session_id: _sessionId,
       trace: _trace,
       user: _user,
@@ -188,16 +193,11 @@ function buildDecisionsUpstreamPayload(
     Object.assign(payload, rest);
   }
 
-  // The routed model and the caller's evaluation input always win over
-  // operator extras.
-  payload.model = route.model;
-  payload.state = request.state;
-  payload.questions = request.questions;
   return payload;
 }
 
 /** Stop this attempt's wait without cancelling credential work shared by other requests. */
-function waitForImageSetup<T>(setup: Promise<T>, signal: AbortSignal): Promise<T> {
+function waitForOAuthSetup<T>(setup: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       signal.removeEventListener('abort', onAbort);
@@ -207,6 +207,55 @@ function waitForImageSetup<T>(setup: Promise<T>, signal: AbortSignal): Promise<T
     if (signal.aborted) onAbort();
     setup.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
   });
+}
+
+/**
+ * Resolves the upstream base URL + auth for one decisions dispatch. Stencil is
+ * the only OAuth decisions backend: its `api_base_url` is the `oauth://`
+ * placeholder, so origin and Bearer token come from the OAuth side instead.
+ */
+async function resolveDecisionsDispatchTarget(
+  route: RouteResult,
+  targetApiType: string,
+  signal: AbortSignal,
+  forceRefresh = false
+): Promise<{ baseUrl: string; headers: Record<string, string> }> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  let baseUrl: string;
+
+  if (isOAuthRoute(route, targetApiType)) {
+    const oauthProvider = route.config.oauth_provider || route.provider;
+    if (oauthProvider !== STENCIL_PROVIDER_ID) {
+      throw decisionsRoutingError(
+        `OAuth provider ${oauthProvider} cannot serve decisions requests`
+      );
+    }
+    const account = route.config.oauth_account?.trim();
+    const auth = OAuthAuthManager.getInstance();
+    const token = await waitForOAuthSetup(
+      forceRefresh
+        ? auth.getApiKey(STENCIL_PROVIDER_ID, account, { forceRefresh, signal })
+        : auth.getApiKey(STENCIL_PROVIDER_ID, account),
+      signal
+    );
+    // STENCIL_ORIGIN is unversioned and SYSTEMONE_ENDPOINT carries no /v1.
+    baseUrl = `${STENCIL_ORIGIN}/v1`;
+    Object.assign(headers, stencilHeaders(token));
+  } else {
+    baseUrl = resolveProviderBaseUrl(route, targetApiType);
+    if (route.config.api_key) {
+      headers['Authorization'] = `Bearer ${route.config.api_key}`;
+    }
+  }
+
+  if (route.config.headers) {
+    Object.assign(headers, route.config.headers);
+  }
+
+  return { baseUrl, headers };
 }
 
 /**
@@ -236,7 +285,7 @@ async function resolveImageDispatchTarget(
         `OAuth provider ${oauthProvider} cannot serve image target ${targetApiType}`
       );
     }
-    const prepared = await waitForImageSetup(
+    const prepared = await waitForOAuthSetup(
       prepareCodexImagesDispatch({
         modelId: route.model,
         oauthAccountId: route.config.oauth_account?.trim(),
@@ -1576,11 +1625,16 @@ export class MediaDispatcher {
         return unifiedResponse;
       } catch (caught: any) {
         if (signal?.aborted) throw host.buildCancelledError(signal);
-        const error = attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
+        const isOAuthAuthError = isOAuthAuthenticationError(caught);
+        const error =
+          !isOAuthAuthError && attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
         lastError = error;
         // handleProviderError already called markProviderFailure for HTTP errors.
         // Only call it here for pure network/transport errors (no statusCode).
-        if (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined) {
+        if (
+          !isOAuthAuthError &&
+          (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined)
+        ) {
           CooldownManager.getInstance().markProviderFailure(
             route.provider,
             route.model,
@@ -1588,17 +1642,20 @@ export class MediaDispatcher {
             host.formatFailureReason(error)
           );
         }
-        await host.recordAttemptMetric(route, request.requestId, false);
+        if (!isOAuthAuthError) {
+          await host.recordAttemptMetric(route, request.requestId, false);
+        }
 
         const canRetry =
           failoverEnabled &&
           i < targets.length - 1 &&
-          (error?.routingContext?.statusCode !== undefined
-            ? host.isRetryableStatus(
-                error.routingContext.statusCode,
-                failover?.retryableStatusCodes || []
-              )
-            : host.isRetryableNetworkError(error, failover?.retryableErrors || []));
+          (isOAuthAuthError ||
+            (error?.routingContext?.statusCode !== undefined
+              ? host.isRetryableStatus(
+                  error.routingContext.statusCode,
+                  failover?.retryableStatusCodes || []
+                )
+              : host.isRetryableNetworkError(error, failover?.retryableErrors || [])));
 
         host.appendFailureAttempt(retryHistory, route, error, 'images', canRetry);
 
@@ -1762,9 +1819,9 @@ export class MediaDispatcher {
   /**
    * Dispatches buffered Jev-style Decisions requests.
    *
-   * Same failover/timeout/admission machinery as the image loop, but the
-   * payload is forwarded nearly verbatim: `{model, state, questions}` on the
-   * single System One protocol every upstream serves.
+   * Uses the image loop's failover, timeout and admission rules. Sends the
+   * routed model, state, questions and optional normalized assets over System
+   * One, adding TypeSafe-Danger-Zone-Images: true when images are present.
    */
   async dispatchDecisions(
     request: UnifiedDecisionsRequest,
@@ -1818,23 +1875,16 @@ export class MediaDispatcher {
         }
         const targetApiType = selectedApiType;
         const endpoint = decisionsEndpointForTarget(targetApiType);
-        const baseUrl = host.resolveBaseUrl(route, targetApiType);
+        let { baseUrl, headers } = await resolveDecisionsDispatchTarget(
+          route,
+          targetApiType,
+          attemptTimeout.signal
+        );
         const url = `${baseUrl}${endpoint}`;
 
         attemptTimeout.signal.throwIfAborted();
         const payload = buildDecisionsUpstreamPayload(request, route);
         attemptTimeout.signal.throwIfAborted();
-
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        };
-        if (route.config.api_key) {
-          headers['Authorization'] = `Bearer ${route.config.api_key}`;
-        }
-        if (route.config.headers) {
-          Object.assign(headers, route.config.headers);
-        }
 
         logger.info(
           `Dispatching decisions ${request.model} to ${route.provider}:${route.model} via ${targetApiType}`
@@ -1845,12 +1895,31 @@ export class MediaDispatcher {
           DebugManager.getInstance().addTransformedRequest(request.requestId, payload);
         }
 
-        const response = await fetchWithSession(url, {
-          method: 'POST',
-          signal: attemptTimeout.signal,
-          headers,
-          body: JSON.stringify(payload),
-        });
+        const attemptSignal = attemptTimeout.signal;
+        const body = JSON.stringify(payload);
+        const send = () => {
+          if (request.assets || request.hasInlineImages) {
+            headers['TypeSafe-Danger-Zone-Images'] = 'true';
+          }
+          return fetchWithSession(url, {
+            method: 'POST',
+            signal: attemptSignal,
+            headers,
+            body,
+          });
+        };
+        let response = await send();
+        if (response.status === 401 && isOAuthRoute(route, targetApiType)) {
+          // Revoked upstream before its local expiry: refresh once and retry.
+          await response.body?.cancel();
+          ({ headers } = await resolveDecisionsDispatchTarget(
+            route,
+            targetApiType,
+            attemptSignal,
+            true
+          ));
+          response = await send();
+        }
 
         if (request.requestId) {
           DebugManager.getInstance().addResponseMeta(
@@ -1917,9 +1986,14 @@ export class MediaDispatcher {
         return unifiedResponse;
       } catch (caught: any) {
         if (signal?.aborted) throw host.buildCancelledError(signal);
-        const error = attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
+        const isOAuthAuthError = isOAuthAuthenticationError(caught);
+        const error =
+          !isOAuthAuthError && attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
         lastError = error;
-        if (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined) {
+        if (
+          !isOAuthAuthError &&
+          (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined)
+        ) {
           CooldownManager.getInstance().markProviderFailure(
             route.provider,
             route.model,
@@ -1927,17 +2001,20 @@ export class MediaDispatcher {
             host.formatFailureReason(error)
           );
         }
-        await host.recordAttemptMetric(route, request.requestId, false);
+        if (!isOAuthAuthError) {
+          await host.recordAttemptMetric(route, request.requestId, false);
+        }
 
         const canRetry =
           failoverEnabled &&
           i < targets.length - 1 &&
-          (error?.routingContext?.statusCode !== undefined
-            ? host.isRetryableStatus(
-                error.routingContext.statusCode,
-                failover?.retryableStatusCodes || []
-              )
-            : host.isRetryableNetworkError(error, failover?.retryableErrors || []));
+          (isOAuthAuthError ||
+            (error?.routingContext?.statusCode !== undefined
+              ? host.isRetryableStatus(
+                  error.routingContext.statusCode,
+                  failover?.retryableStatusCodes || []
+                )
+              : host.isRetryableNetworkError(error, failover?.retryableErrors || [])));
 
         host.appendFailureAttempt(retryHistory, route, error, 'decisions', canRetry);
 

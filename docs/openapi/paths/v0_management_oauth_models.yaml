@@ -14,6 +14,10 @@ get:
     error, timeout — the response degrades to the static catalog plus the image
     models and carries a `warning`.
 
+    For `stencil` the list is read live from Stencil Cloud for the signed-in
+    account, plus the decision judges when the account has paid models. There is
+    no static fallback: a failed lookup returns `400`.
+
     It's used to populate dropdowns in the UI when configuring provider targets.
 
     ## Response fields
@@ -22,19 +26,20 @@ get:
     - `data[].name` — Human-readable model name
     - `data[].context_length` — Maximum context window in tokens
     - `data[].pricing` — Token pricing (if available)
-    - `data[].type` — `text` or `image` (image models cannot serve chat)
+    - `data[].type` — `text`, `image` or `decisions` (image and decision models cannot serve chat)
     - `data[].access_via` — Target protocols the model can be reached through
       (e.g. `codex-images`)
     - `data[].visibility` — Upstream listing hint: `list` (advertised) or
       `hide` (usable but not advertised)
     - `source` — `codex-backend` when the list came from the live Codex backend,
-      `catalog` when it came from the pi-ai static catalog
+      `stencil-backend` when it came from Stencil Cloud, `catalog` when it came
+      from the pi-ai static catalog
     - `warning` — Present only when live discovery was attempted and failed
 
     ## Note
 
-    Apart from `openai-codex`, this is a static catalog — it doesn't query the
-    provider's live API. Use `/v1/openrouter/models` or `/v1/models` to get the
+    Apart from `openai-codex` and `stencil`, this is a static catalog — it
+    doesn't query the provider's live API. Use `/v1/openrouter/models` or `/v1/models` to get the
     currently configured model list.
 
     **Admin only** — limited principals receive 403.
@@ -54,11 +59,11 @@ get:
         type: string
       description: |
         OAuth account whose entitlement should be used. Only honoured for
-        `openai-codex` live discovery; omit to use the provider's default
+        `openai-codex` and `stencil` live discovery; omit to use the provider's default
         account.
   responses:
     '200':
-      description: Model list (live Codex list or pi-ai static catalog).
+      description: Model list (live Codex or Stencil list, or pi-ai static catalog).
       content:
         application/json:
           schema:
@@ -82,6 +87,7 @@ get:
                       enum:
                         - text
                         - image
+                        - decisions
                     access_via:
                       type: array
                       items:
@@ -98,10 +104,15 @@ get:
                           type: string
                         completion:
                           type: string
+                        input_cache_read:
+                          type: string
+                        input_cache_write:
+                          type: string
               source:
                 type: string
                 enum:
                   - codex-backend
+                  - stencil-backend
                   - catalog
                 description: Where the list came from.
               warning:
@@ -109,6 +120,8 @@ get:
                 description: |
                   Why live discovery was skipped or failed. Present only when
                   the response fell back to the static catalog.
+    '400':
+      description: Invalid query, or live Stencil discovery failed.
     '401':
       description: Authentication required or invalid credentials.
   operationId: getV0ManagementOauthModels

@@ -1,0 +1,150 @@
+get:
+  tags:
+    - Inference — Spotlight
+  summary: Check Spotlight access
+  description: |
+    Asks Stencil Cloud whether the gateway's Stencil account may use Spotlight.
+    Uses the first enabled `stencil` provider the API key may access. Records no
+    usage.
+  responses:
+    '204':
+      description: Spotlight is available.
+    '401':
+      description: Authentication required or invalid credentials.
+    '402':
+      description: Relayed from Stencil Cloud (plan or credits).
+    '403':
+      description: The key may not use any Stencil provider, or Stencil refused access.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/SpotlightError.yaml
+    '404':
+      description: No enabled Stencil provider is configured.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/SpotlightError.yaml
+  operationId: getV1Spotlight
+post:
+  tags:
+    - Inference — Spotlight
+  summary: Rank items with Stencil Spotlight
+  description: |
+    Forwards the request bytes unchanged to Stencil Cloud's ranker and relays
+    its status and body. Uses the first enabled `stencil` provider the API key
+    may access; there is no alias routing. The key's model allow and exclude
+    lists and quotas apply to the requested `model`.
+
+    The body limit is 32 MiB, before and after decompression.
+  parameters:
+    - in: header
+      name: Content-Encoding
+      required: false
+      schema:
+        type: string
+        enum:
+          - identity
+          - gzip
+          - zstd
+    - in: header
+      name: X-Session-ID
+      required: false
+      schema:
+        type: string
+      description: Forwarded to Stencil.
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          properties:
+            model:
+              type: string
+              description: '`whiskers-latest` (default) or `whiskers-1.0.0`.'
+            state:
+              type: string
+            source:
+              type: string
+            items:
+              type: array
+              items:
+                type: string
+            questions:
+              type: object
+              additionalProperties:
+                type: object
+                properties:
+                  probe:
+                    type: string
+            thinking:
+              type: string
+        examples:
+          basic:
+            value:
+              model: whiskers-latest
+              state: find the parser
+              source: code
+              items:
+                - function parse(){}
+                - const x = 1
+              questions:
+                q:
+                  probe: parses input
+              thinking: low
+  responses:
+    '200':
+      description: Scores per question, in item order.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              answers:
+                type: object
+                additionalProperties:
+                  type: object
+                  properties:
+                    scores:
+                      type: array
+                      items:
+                        type: number
+              model:
+                type: string
+              usage:
+                type: object
+                properties:
+                  input_tokens:
+                    type: integer
+    '400':
+      description: The body or its requested model cannot be read.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/SpotlightError.yaml
+    '401':
+      description: Authentication required or invalid credentials.
+    '403':
+      description: The key may not use a Stencil provider or the requested model.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/SpotlightError.yaml
+    '404':
+      description: No enabled Stencil provider is configured.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/SpotlightError.yaml
+    '413':
+      description: Body too large.
+    '415':
+      description: Unsupported content encoding.
+    '429':
+      description: A Plexus quota is exhausted, or Stencil rate limited the request.
+    '502':
+      description: Stencil Cloud could not be reached.
+    '504':
+      description: Stencil Cloud timed out.
+  operationId: postV1Spotlight

@@ -1,0 +1,85 @@
+name: Check Common presets
+
+on:
+  # Use the base branch workflow for fork reviews. Never check out or run PR code.
+  # Also run when the catalog drops out of the diff so we can dismiss our review.
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+concurrency:
+  group: common-presets-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const repo = context.repo;
+            const pr = context.payload.pull_request;
+            const pull = { ...repo, pull_number: pr.number };
+            const sha = pr.head.sha;
+            const path = 'packages/backend/data/provider-presets.json';
+            const marker = '<!-- plexus-common-presets -->';
+
+            // pull_request_target runs on the base SHA. Report on the PR head too.
+            const status = (state, description) => github.rest.repos.createCommitStatus({
+              ...repo, sha, state, description, context: 'Common preset policy',
+              target_url: `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`,
+            });
+
+            async function commonIds(ref) {
+              const { data } = await github.rest.repos.getContent({ ...repo, path, ref });
+              const catalog = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+              const presets = Array.isArray(catalog) ? catalog : catalog.presets;
+              return new Set(presets.filter(p => p.common === true).map(p => p.id.trim()));
+            }
+
+            await status('pending', 'Checking Common provider presets');
+            try {
+              if (pr.user.login === 'mcowger') {
+                await status('success', 'Maintainer PR');
+                return;
+              }
+              const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+                ...repo, basehead: `${pr.base.sha}...${sha}`, per_page: 1,
+              });
+              const [before, after, reviews] = await Promise.all([
+                commonIds(comparison.merge_base_commit.sha),
+                commonIds(sha),
+                github.paginate(github.rest.pulls.listReviews, { ...pull, per_page: 100 }),
+              ]);
+              const outstanding = reviews.filter(review =>
+                review.user?.login === 'github-actions[bot]' &&
+                review.state === 'CHANGES_REQUESTED' && review.body?.startsWith(marker)
+              );
+              if ([...after].some(id => !before.has(id))) {
+                const reason = 'Only mcowger can mark new or existing provider presets as Common.';
+                await status('failure', reason);
+                core.setFailed(reason);
+                if (!outstanding.length) {
+                  await github.rest.pulls.createReview({
+                    ...pull, commit_id: sha, event: 'REQUEST_CHANGES',
+                    body: `${marker}\n${reason} The Common group is a short, maintainer-curated list at the top of the picker.\n\nPlease remove the newly added \`"common": true\` flags from \`${path}\` and push again. The presets will still appear in search.`,
+                  });
+                }
+                return;
+              }
+              for (const review of outstanding) {
+                await github.rest.pulls.dismissReview({
+                  ...pull, review_id: review.id, message: 'No new Common presets remain.',
+                });
+              }
+              await status('success', 'No new Common presets');
+            } catch (error) {
+              await status('error', 'Could not complete the Common preset review');
+              throw error;
+            }

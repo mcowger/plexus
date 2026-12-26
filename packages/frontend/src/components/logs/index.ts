@@ -5,3 +5,6 @@ export { PaginationControls } from './PaginationControls';
 export * from './types';
 export * from './constants';
 export * from './helpers';
+export { LogViewOptions } from './LogViewOptions';
+export * from './viewPrefs';
+export * from './columnWidths';

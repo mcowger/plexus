@@ -119,7 +119,7 @@ This downloads staging data to `.dev-data/backup.tar.gz` (gitignored). Future ca
 
 ### Schema changes and migrations
 
-Tests run against a migrated test database built from the committed migrations (see [Test Architecture](#test-architecture)). If you change `packages/backend/drizzle/schema/**`, `bun run generate-migrations` creates the migration locally; leave it uncommitted. CI generates any missing migrations when the schema merges to `main`, and it is idempotent: with the migrations already committed (maintainer bypass: `ALLOW_MIGRATIONS=1`, or the `migrations-ok` PR label) it finds no schema changes and commits nothing. Tests that touch a new table need its migration present locally, so generate it before running them.
+Tests build the database from migrations on disk (see [Test Architecture](#test-architecture)). After changing `packages/backend/drizzle/schema/**`, run `bun run generate-migrations` before testing. Only `mcowger` can include the generated files in a PR. PR tests generate missing migrations locally on the runner. CI commits any missing migrations after merge to `main`.
 
 ## Test Architecture
 

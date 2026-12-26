@@ -151,7 +151,8 @@ export interface UsageRecord {
   isDescriptorRequest?: boolean;
   visionFallthroughModel?: string | null;
   // Provider-reported cost
-  providerReportedCost?: number;
+  providerReportedCost?: number | null;
+  kwhUsed?: number | null;
   responseBytes?: number | null;
   semanticBytes?: number | null;
 }

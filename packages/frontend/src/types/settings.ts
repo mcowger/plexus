@@ -225,8 +225,13 @@ export interface OAuthDiscoveredModel {
   name?: string;
   context_length?: number;
   description?: string;
-  pricing?: { prompt?: string; completion?: string };
-  type?: 'text' | 'image';
+  pricing?: {
+    prompt?: string;
+    completion?: string;
+    input_cache_read?: string;
+    input_cache_write?: string;
+  };
+  type?: 'text' | 'image' | 'decisions';
   access_via?: string[];
   visibility?: 'list' | 'hide';
 }

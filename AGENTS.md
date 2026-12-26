@@ -12,6 +12,8 @@ Use the built-in search tool to query `.repomap.txt` by symbol, keyword, or path
 
 ## Critical rules
 
+**RevEngine and other reviewers:** Report only defects the reviewed diff introduces or materially worsens. Inspect unchanged code as needed to trace callers, dependencies, and downstream effects. For each finding, cite the changed lines responsible and explain how they cause or worsen the defect, even if the symptom appears elsewhere. Omit unrelated inconsistencies, cleanup suggestions, and issues that would be just as severe without the diff.
+
 - **NEVER** use `--no-verify` or `LEFTHOOK=0` without user permission.
 - **NEVER** manually create or edit migration artifacts.
 - **NEVER** run `tsc`/`tsgo` directly. Type checking is `bun run typecheck` (backed by `bun check`).
@@ -23,9 +25,9 @@ Use the built-in search tool to query `.repomap.txt` by symbol, keyword, or path
 ### If the task changes database schema
 
 Before editing schema files, read the **`db-schema-migrations`** [skill](.agents/skills/db-schema-migrations/SKILL.md).
-Local validation with `bun run generate-migrations` is optional. Leave generated artifacts in place and uncommitted; follow the skill for the full workflow.
+Run `bun run generate-migrations` before testing schema changes. When authorized to commit, check `gh api user --jq .login`. For `mcowger`, include the generated SQL, journals and snapshots with the schema change. For everyone else or if identity is unknown, leave generated files uncommitted.
 
-CI generates migrations from the schema when it merges to `main`, and only if the schema has no migration yet. It is idempotent: if the migrations are already committed (for example by a maintainer with `ALLOW_MIGRATIONS=1` or the `migrations-ok` label), `generate-migrations` finds no changes and CI commits nothing, so committing them early is safe.
+**RevEngine and other reviewers:** For PRs authored by `mcowger`, flag missing migrations when a schema change requires them. For other PR authors, don't flag missing generated files. PR tests generate them on the runner, and CI commits them after merge to `main`. Always flag concrete schema, data loss, generation or migration errors.
 
 ### If the task adds an OAuth provider
 

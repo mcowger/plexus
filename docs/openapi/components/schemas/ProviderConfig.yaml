@@ -166,6 +166,12 @@ properties:
                 Builtin pi-ai model ID used to resolve registry metadata for
                 `auto_compat`. If omitted or not resolvable, auto-compat skips
                 this model without failing the request.
+            quota_cooldown_exempt:
+              type: boolean
+              description: >
+                Keep routing to this model while the provider is under a quota
+                cooldown (provider-wide or model-scoped), e.g. for free models.
+                Request-failure cooldowns still apply.
             adapter:
               oneOf:
                 - type: string

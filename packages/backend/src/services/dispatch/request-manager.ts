@@ -9,6 +9,7 @@ import type {
 import { logger } from '../../utils/logger';
 import { getGlobalStallConfig, resolveStallConfig } from '../../utils/stall';
 import { enforceContextLimit } from '../models/enforce-limits';
+import { isOAuthAuthenticationError } from '../oauth/oauth-auth-error';
 import { isClaudeMaskingApiKeyRoute } from '../oauth/oauth-dispatcher';
 import { genericOAuthApiType, nativeOAuthApiType } from '../oauth/oauth-native-request';
 import { DebugManager } from '../observability/debug-manager';
@@ -347,7 +348,11 @@ export class RequestManager {
         }
         return result.response;
       } catch (error: any) {
-        const effectiveError = attemptTimeout.isTimedOut() ? host.buildTimeoutError() : error;
+        // An account-level credential failure says nothing about this model, even
+        // if the attempt timer also expired while credentials were resolving.
+        const isOAuthAuthError = isOAuthAuthenticationError(error);
+        const effectiveError =
+          !isOAuthAuthError && attemptTimeout.isTimedOut() ? host.buildTimeoutError() : error;
         // A timeout rebuilds the error object; carry the capture the dispatch
         // boundary already attached across so the usage record still reflects
         // the final attempted request. Never reconstruct it from the payload
@@ -386,7 +391,7 @@ export class RequestManager {
         const isHttpError = effectiveError?.routingContext?.statusCode !== undefined;
         const isUpstreamTimeout = effectiveError?.routingContext?.code === 'upstream_timeout';
 
-        if (!isHttpError || isUpstreamTimeout) {
+        if (!isOAuthAuthError && (!isHttpError || isUpstreamTimeout)) {
           // Pure network/transport error — mark the provider as failed
           if (effectiveError.message?.includes('stalled')) {
             CooldownManager.getInstance().markProviderStallFailure(
@@ -403,16 +408,19 @@ export class RequestManager {
             );
           }
         }
-        await host.recordAttemptMetric(route, currentRequest.requestId, false, {
-          isVisionFallthrough: (currentRequest as any)._hasVisionFallthrough,
-          isDescriptorRequest: (currentRequest as any)._isVisionDescriptorRequest,
-          visionFallthroughModel: (currentRequest as any)._visionFallthroughModel,
-        });
+        if (!isOAuthAuthError) {
+          await host.recordAttemptMetric(route, currentRequest.requestId, false, {
+            isVisionFallthrough: (currentRequest as any)._hasVisionFallthrough,
+            isDescriptorRequest: (currentRequest as any)._isVisionDescriptorRequest,
+            visionFallthroughModel: (currentRequest as any)._visionFallthroughModel,
+          });
+        }
 
         const canRetryNetwork =
           failoverEnabled &&
           i < targets.length - 1 &&
-          (isUpstreamTimeout ||
+          (isOAuthAuthError ||
+            isUpstreamTimeout ||
             host.isRetryableNetworkError(effectiveError, failover?.retryableErrors || []) ||
             effectiveError.message?.includes('stalled'));
 

@@ -107,6 +107,7 @@ describe('BytesPerTokenCalibrator', () => {
       makeUsageRecord('req-bytes-1', {
         responseBytes: 12345,
         semanticBytes: 9876,
+        providerReportedCost: 0.0123,
       })
     );
     await storage.saveRequest(
@@ -130,11 +131,16 @@ describe('BytesPerTokenCalibrator', () => {
     try {
       const response = await fastify.inject({
         method: 'GET',
-        url: '/v0/management/usage?requestId=req-bytes-1&fields=requestId,responseBytes,semanticBytes',
+        url: '/v0/management/usage?requestId=req-bytes-1&fields=requestId,responseBytes,semanticBytes,providerReportedCost',
       });
       expect(response.statusCode).toBe(200);
       expect(response.json().data).toEqual([
-        { requestId: 'req-bytes-1', responseBytes: 12345, semanticBytes: 9876 },
+        {
+          requestId: 'req-bytes-1',
+          responseBytes: 12345,
+          semanticBytes: 9876,
+          providerReportedCost: 0.0123,
+        },
       ]);
     } finally {
       await fastify.close();

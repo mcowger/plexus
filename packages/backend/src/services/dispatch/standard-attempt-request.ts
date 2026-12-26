@@ -4,6 +4,7 @@ import type { UnifiedChatRequest, UnifiedChatResponse } from '../../types/unifie
 import { getApiBaseType } from '../../utils/api-format';
 import { logger } from '../../utils/logger';
 import type { StallConfig } from '../inspectors/stall-inspector';
+import { isOAuthAuthenticationError } from '../oauth/oauth-auth-error';
 import { isOAuthRoute } from '../oauth/oauth-dispatcher';
 import type { RouteResult } from '../routing/router';
 import { CooldownManager } from '../runtime/cooldown-manager';
@@ -428,7 +429,11 @@ async function runStandardAttempt(
             continue;
           }
         } catch (refreshErr: any) {
-          if (attemptTimeout.signal.aborted || signal?.aborted) {
+          if (
+            attemptTimeout.signal.aborted ||
+            signal?.aborted ||
+            isOAuthAuthenticationError(refreshErr)
+          ) {
             throw refreshErr;
           }
           logger.error(

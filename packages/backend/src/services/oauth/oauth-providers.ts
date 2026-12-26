@@ -22,6 +22,7 @@ import type { OAuthAuth } from '@earendil-works/pi-ai';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
 
 import { withCopyCodeLogin } from './anthropic';
+import { STENCIL_PROVIDER_ID, stencilOAuth } from './stencil';
 
 /** Provider id of an OAuth provider (e.g. 'anthropic', 'openai-codex'). */
 export type OAuthProvider = string;
@@ -62,15 +63,15 @@ const models = builtinModels();
  */
 const upstreamAnthropicOAuth = models.getProvider('anthropic')?.auth?.oauth;
 
-const CUSTOM_OAUTH_PROVIDERS: Readonly<Record<string, { name: string; oauth: OAuthAuth }>> =
-  upstreamAnthropicOAuth
-    ? {
-        anthropic: {
-          name: upstreamAnthropicOAuth.name,
-          oauth: withCopyCodeLogin(upstreamAnthropicOAuth),
-        },
-      }
-    : {};
+const CUSTOM_OAUTH_PROVIDERS: Readonly<Record<string, { name: string; oauth: OAuthAuth }>> = {
+  [STENCIL_PROVIDER_ID]: { name: stencilOAuth.name, oauth: stencilOAuth },
+  ...(upstreamAnthropicOAuth && {
+    anthropic: {
+      name: upstreamAnthropicOAuth.name,
+      oauth: withCopyCodeLogin(upstreamAnthropicOAuth),
+    },
+  }),
+};
 
 /** Providers whose login flow runs a local callback server. */
 // Anthropic only falls back to pi-ai's loopback login when the copy-code

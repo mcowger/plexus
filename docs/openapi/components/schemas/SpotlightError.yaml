@@ -1,0 +1,7 @@
+type: object
+properties:
+  error:
+    type: string
+    description: Error code.
+  message:
+    type: string

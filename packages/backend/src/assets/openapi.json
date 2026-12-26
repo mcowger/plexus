@@ -59,6 +59,10 @@
       "description": "Google Gemini `generateContent` / `streamGenerateContent` compatible."
     },
     {
+      "name": "Inference — Spotlight",
+      "description": "Stencil Cloud Spotlight ranking passthrough."
+    },
+    {
       "name": "Inference — Embeddings",
       "description": "OpenAI Embeddings compatible."
     },
@@ -730,6 +734,227 @@
           }
         },
         "operationId": "postV1betaModelsBymodelWithAction"
+      }
+    },
+    "/v1/spotlight": {
+      "get": {
+        "tags": [
+          "Inference — Spotlight"
+        ],
+        "summary": "Check Spotlight access",
+        "description": "Asks Stencil Cloud whether the gateway's Stencil account may use Spotlight.\nUses the first enabled `stencil` provider the API key may access. Records no\nusage.\n",
+        "responses": {
+          "204": {
+            "description": "Spotlight is available."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "402": {
+            "description": "Relayed from Stencil Cloud (plan or credits)."
+          },
+          "403": {
+            "description": "The key may not use any Stencil provider, or Stencil refused access.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No enabled Stencil provider is configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightError"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getV1Spotlight"
+      },
+      "post": {
+        "tags": [
+          "Inference — Spotlight"
+        ],
+        "summary": "Rank items with Stencil Spotlight",
+        "description": "Forwards the request bytes unchanged to Stencil Cloud's ranker and relays\nits status and body. Uses the first enabled `stencil` provider the API key\nmay access; there is no alias routing. The key's model allow and exclude\nlists and quotas apply to the requested `model`.\n\nThe body limit is 32 MiB, before and after decompression.\n",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Content-Encoding",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "identity",
+                "gzip",
+                "zstd"
+              ]
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Session-ID",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Forwarded to Stencil."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "description": "`whiskers-latest` (default) or `whiskers-1.0.0`."
+                  },
+                  "state": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "questions": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "properties": {
+                        "probe": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "thinking": {
+                    "type": "string"
+                  }
+                }
+              },
+              "examples": {
+                "basic": {
+                  "value": {
+                    "model": "whiskers-latest",
+                    "state": "find the parser",
+                    "source": "code",
+                    "items": [
+                      "function parse(){}",
+                      "const x = 1"
+                    ],
+                    "questions": {
+                      "q": {
+                        "probe": "parses input"
+                      }
+                    },
+                    "thinking": "low"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Scores per question, in item order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "answers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "scores": {
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "usage": {
+                      "type": "object",
+                      "properties": {
+                        "input_tokens": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or its requested model cannot be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "403": {
+            "description": "The key may not use a Stencil provider or the requested model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No enabled Stencil provider is configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotlightError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body too large."
+          },
+          "415": {
+            "description": "Unsupported content encoding."
+          },
+          "429": {
+            "description": "A Plexus quota is exhausted, or Stencil rate limited the request."
+          },
+          "502": {
+            "description": "Stencil Cloud could not be reached."
+          },
+          "504": {
+            "description": "Stencil Cloud timed out."
+          }
+        },
+        "operationId": "postV1Spotlight"
       }
     },
     "/v1/embeddings": {
@@ -4651,6 +4876,10 @@
                           },
                           "name": {
                             "type": "string"
+                          },
+                          "common": {
+                            "type": "boolean",
+                            "description": "Show this preset in the Common group at the top of the picker."
                           },
                           "description": {
                             "type": "string"
@@ -10267,13 +10496,124 @@
         "operationId": "getV0ManagementOauthCredentialsStatus"
       }
     },
+    "/v0/management/oauth/events": {
+      "get": {
+        "tags": [
+          "Management — OAuth"
+        ],
+        "summary": "List OAuth lifecycle events (admin only)",
+        "description": "Returns the stored history of OAuth logins, token refreshes, failures and\ndeletions, newest first. The newest 200 events are kept for each\nprovider/account pair. Events never include tokens or error messages.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "providerId",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only events for this OAuth provider."
+          },
+          {
+            "in": "query",
+            "name": "accountId",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only events for this account."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "accountId": {
+                            "type": "string"
+                          },
+                          "event": {
+                            "type": "string",
+                            "enum": [
+                              "login",
+                              "refresh",
+                              "refresh_failed",
+                              "persistence_failed",
+                              "persistence_recovered",
+                              "deleted"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "integer",
+                            "description": "Epoch ms."
+                          },
+                          "expiresAt": {
+                            "type": "integer",
+                            "description": "Access token expiry (epoch ms)."
+                          },
+                          "retryAt": {
+                            "type": "integer",
+                            "description": "Next retry time (epoch ms)."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "Short failure code."
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "Number of events returned."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "getV0ManagementOauthEvents"
+      }
+    },
     "/v0/management/oauth/models": {
       "get": {
         "tags": [
           "Management — OAuth"
         ],
         "summary": "List models known to an OAuth provider (admin only)",
-        "description": "Returns the list of models available from a specific OAuth provider.\n\n## Data source\n\nFor most providers this is the pi-ai static catalog. For `openai-codex` the\ngateway asks the ChatGPT backend for the models the signed-in account may\nactually use (the account-scoped list), then appends the Codex image models,\nwhich the backend never lists. If that call fails — no credentials, upstream\nerror, timeout — the response degrades to the static catalog plus the image\nmodels and carries a `warning`.\n\nIt's used to populate dropdowns in the UI when configuring provider targets.\n\n## Response fields\n\n- `data[].id` — Model identifier (e.g. `gpt-5.4`)\n- `data[].name` — Human-readable model name\n- `data[].context_length` — Maximum context window in tokens\n- `data[].pricing` — Token pricing (if available)\n- `data[].type` — `text` or `image` (image models cannot serve chat)\n- `data[].access_via` — Target protocols the model can be reached through\n  (e.g. `codex-images`)\n- `data[].visibility` — Upstream listing hint: `list` (advertised) or\n  `hide` (usable but not advertised)\n- `source` — `codex-backend` when the list came from the live Codex backend,\n  `catalog` when it came from the pi-ai static catalog\n- `warning` — Present only when live discovery was attempted and failed\n\n## Note\n\nApart from `openai-codex`, this is a static catalog — it doesn't query the\nprovider's live API. Use `/v1/openrouter/models` or `/v1/models` to get the\ncurrently configured model list.\n\n**Admin only** — limited principals receive 403.\n",
+        "description": "Returns the list of models available from a specific OAuth provider.\n\n## Data source\n\nFor most providers this is the pi-ai static catalog. For `openai-codex` the\ngateway asks the ChatGPT backend for the models the signed-in account may\nactually use (the account-scoped list), then appends the Codex image models,\nwhich the backend never lists. If that call fails — no credentials, upstream\nerror, timeout — the response degrades to the static catalog plus the image\nmodels and carries a `warning`.\n\nFor `stencil` the list is read live from Stencil Cloud for the signed-in\naccount, plus the decision judges when the account has paid models. There is\nno static fallback: a failed lookup returns `400`.\n\nIt's used to populate dropdowns in the UI when configuring provider targets.\n\n## Response fields\n\n- `data[].id` — Model identifier (e.g. `gpt-5.4`)\n- `data[].name` — Human-readable model name\n- `data[].context_length` — Maximum context window in tokens\n- `data[].pricing` — Token pricing (if available)\n- `data[].type` — `text`, `image` or `decisions` (image and decision models cannot serve chat)\n- `data[].access_via` — Target protocols the model can be reached through\n  (e.g. `codex-images`)\n- `data[].visibility` — Upstream listing hint: `list` (advertised) or\n  `hide` (usable but not advertised)\n- `source` — `codex-backend` when the list came from the live Codex backend,\n  `stencil-backend` when it came from Stencil Cloud, `catalog` when it came\n  from the pi-ai static catalog\n- `warning` — Present only when live discovery was attempted and failed\n\n## Note\n\nApart from `openai-codex` and `stencil`, this is a static catalog — it\ndoesn't query the provider's live API. Use `/v1/openrouter/models` or `/v1/models` to get the\ncurrently configured model list.\n\n**Admin only** — limited principals receive 403.\n",
         "security": [
           {
             "AdminKey": []
@@ -10296,12 +10636,12 @@
             "schema": {
               "type": "string"
             },
-            "description": "OAuth account whose entitlement should be used. Only honoured for\n`openai-codex` live discovery; omit to use the provider's default\naccount.\n"
+            "description": "OAuth account whose entitlement should be used. Only honoured for\n`openai-codex` and `stencil` live discovery; omit to use the provider's default\naccount.\n"
           }
         ],
         "responses": {
           "200": {
-            "description": "Model list (live Codex list or pi-ai static catalog).",
+            "description": "Model list (live Codex or Stencil list, or pi-ai static catalog).",
             "content": {
               "application/json": {
                 "schema": {
@@ -10328,7 +10668,8 @@
                             "type": "string",
                             "enum": [
                               "text",
-                              "image"
+                              "image",
+                              "decisions"
                             ]
                           },
                           "access_via": {
@@ -10352,6 +10693,12 @@
                               },
                               "completion": {
                                 "type": "string"
+                              },
+                              "input_cache_read": {
+                                "type": "string"
+                              },
+                              "input_cache_write": {
+                                "type": "string"
                               }
                             }
                           }
@@ -10362,6 +10709,7 @@
                       "type": "string",
                       "enum": [
                         "codex-backend",
+                        "stencil-backend",
                         "catalog"
                       ],
                       "description": "Where the list came from."
@@ -10374,6 +10722,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid query, or live Stencil discovery failed."
           },
           "401": {
             "description": "Authentication required or invalid credentials."
@@ -13831,6 +14182,18 @@
         "type": "object",
         "additionalProperties": true
       },
+      "SpotlightError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error code."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "EmbeddingsRequest": {
         "type": "object",
         "additionalProperties": true,
@@ -16168,6 +16531,10 @@
                       "type": "string",
                       "description": "Builtin pi-ai model ID used to resolve registry metadata for `auto_compat`. If omitted or not resolvable, auto-compat skips this model without failing the request.\n"
                     },
+                    "quota_cooldown_exempt": {
+                      "type": "boolean",
+                      "description": "Keep routing to this model while the provider is under a quota cooldown (provider-wide or model-scoped), e.g. for free models. Request-failure cooldowns still apply.\n"
+                    },
                     "adapter": {
                       "oneOf": [
                         {
@@ -18273,6 +18640,13 @@
             ],
             "description": "Measured energy consumption in kilowatt-hours reported by the provider (if available)."
           },
+          "providerReportedCost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Cost in USD as reported by the provider (if available)."
+          },
           "isStreamed": {
             "type": "boolean",
             "description": "Whether the response was streamed (SSE)."
@@ -18506,7 +18880,7 @@
       },
       "Cooldown": {
         "type": "object",
-        "description": "Provider cooldown entry indicating a provider/model pair is temporarily unavailable due to consecutive failures.\n",
+        "description": "A provider or model is temporarily unavailable because of request failures, quota exhaustion, or OAuth refresh backoff.\n",
         "properties": {
           "provider": {
             "type": "string",
@@ -18514,7 +18888,14 @@
           },
           "model": {
             "type": "string",
-            "description": "Model name or alias that is in cooldown."
+            "description": "Model name or alias. Empty for a provider-wide cooldown."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "oauth_auth"
+            ],
+            "description": "Present for OAuth cooldowns. All models using the account share the retry deadline."
           },
           "expiry": {
             "type": "integer",
@@ -18526,7 +18907,7 @@
           },
           "consecutiveFailures": {
             "type": "integer",
-            "description": "Number of consecutive failures that triggered this cooldown. Resets to 0 on any successful request.\n"
+            "description": "Number of consecutive failures that triggered this cooldown. OAuth cooldowns report 0 because the token refresh policy sets their expiry.\n"
           }
         }
       },
