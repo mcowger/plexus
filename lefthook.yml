@@ -17,20 +17,19 @@ pre-commit:
       skip:
         - CI: 'true'
       run: |
-        if [ "${ALLOW_MIGRATIONS:-}" = "1" ]; then exit 0; fi
-        migration_files=$(git diff --cached --name-only -- \
+        migration_files=$(git diff --cached --no-renames --name-only -- \
           'packages/backend/drizzle/migrations/' \
-          'packages/backend/drizzle/migrations_pg/' || true)
+          'packages/backend/drizzle/migrations_pg/') || exit 1
         if [ -n "$migration_files" ]; then
+          if [ "$(gh api user --jq .login)" = mcowger ]; then exit 0; fi
           echo ""
-          echo "[pre-commit] ERROR: Migration files should not be committed manually."
+          echo "[pre-commit] ERROR: Only the authenticated GitHub CLI account mcowger can commit migrations."
           echo "Migrations are auto-generated on main by CI after schema changes merge."
           echo ""
           echo "Blocked files:"
           echo "$migration_files" | sed 's/^/  /'
           echo ""
           echo "To remove them:  git reset HEAD -- packages/backend/drizzle/migrations/ packages/backend/drizzle/migrations_pg/"
-          echo "To bypass (maintainers only):  ALLOW_MIGRATIONS=1 git commit ..."
           echo ""
           exit 1
         fi

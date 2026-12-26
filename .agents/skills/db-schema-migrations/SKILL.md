@@ -29,10 +29,10 @@ Always edit the correct dialect subdirectory. When adding a new table, **update 
 ### The Only Correct Workflow
 
 1. Edit schema `.ts` files in `postgres/` or `sqlite/`.
-2. Validate locally (optional): run `bun run generate-migrations` from the repository root and inspect the generated SQL. Leave generated artifacts in place and uncommitted; do not delete them.
+2. Before testing, run `bun run generate-migrations` from the repository root and inspect the generated SQL.
 3. **Never run `drizzle-kit generate` directly.**
-4. When authorized to commit, include only the schema `.ts` changes, not generated SQL, journals, or snapshots. The pre-commit hook blocks migration artifacts.
-5. After the PR merges to `main`, CI auto-generates and commits the migrations if the schema needs them. The job is idempotent: it runs `generate-migrations` and commits only when that produces new files. Migrations already in the PR (a maintainer bypass) mean it finds "No schema changes" and commits nothing, so committing them early is safe and never duplicates them.
+4. When authorized to commit, check `gh api user --jq .login`. Only `mcowger` should include generated SQL, journals and snapshots with the schema change. Otherwise leave them in place and uncommitted, including when the account can't be verified.
+5. PR tests generate missing migrations without pushing them. CI commits any missing migrations on `main` after merge.
 
 ### Migration Naming
 
@@ -51,17 +51,13 @@ This produces files like `0044_add_quota_checkers.sql` or `0044_auto_issue_424.s
 - Auto-derived names use the `auto_` prefix.
 - Do **not** use random or meaningless names. The `lint:migrations` script rejects them.
 
-**Bypasses (maintainers only):**
-- Pre-commit hook: `ALLOW_MIGRATIONS=1 git commit`
-- PR check: add the `migrations-ok` label to the PR
-
 ## Adding a New Table — Checklist
 
 - [ ] Create the table definition in the appropriate dialect directory.
 - [ ] Export the new table from `drizzle/schema/index.ts`.
 - [ ] If Postgres, add any new enum values to `postgres/enums.ts` (e.g. `quotaCheckerTypeEnum`).
-- [ ] If validating locally, run `bun run generate-migrations --name <descriptive-name>` from the repository root and inspect the SQL.
-- [ ] Leave generated migration artifacts in place and uncommitted. When authorized to commit, include only the `.ts` schema changes.
+- [ ] Run `bun run generate-migrations --name <descriptive-name>` from the repository root and inspect the SQL.
+- [ ] Follow the account-specific commit rule above.
 
 ## Type Definitions
 
