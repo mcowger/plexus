@@ -105,7 +105,11 @@ describe('OAuthAuthManager', () => {
     });
   });
 
-  it('does not proactively refresh valid persisted credentials immediately after startup', async () => {
+  it('keeps a recently rotated persisted credential at startup', async () => {
+    mocks.configService.getOAuthCredentials.mockResolvedValue({
+      ...initialCredentials,
+      updatedAt: Date.now() - 60_000,
+    });
     const manager = await createManager();
 
     await expect(
@@ -137,19 +141,31 @@ describe('OAuthAuthManager', () => {
     await manager.reload();
     expect(manager.getCredentials('anthropic', 'personal')?.refresh).toBe('new-refresh');
     expect(await manager.getApiKey('anthropic', 'personal')).toBe('new-access');
+    expect(mocks.configService.setOAuthCredentials).toHaveBeenCalledTimes(1);
+    setSystemTime(new Date(Date.now() + 60_001));
+    const write = Promise.withResolvers<void>();
+    mocks.configService.setOAuthCredentials.mockReturnValueOnce(write.promise);
+    const callers = await Promise.all([
+      manager.getApiKey('anthropic', 'personal'),
+      manager.getApiKey('anthropic', 'personal'),
+    ]);
+    expect(callers).toEqual(['new-access', 'new-access']);
     expect(mocks.configService.setOAuthCredentials).toHaveBeenCalledTimes(2);
+    write.resolve();
+    await waitFor(() =>
+      expect(events.recordOAuthEvent).toHaveBeenCalledWith(
+        'anthropic',
+        'personal',
+        'persistence_recovered',
+        expect.anything()
+      )
+    );
     expect(mocks.configService.setOAuthCredentials).toHaveBeenLastCalledWith(
       'anthropic',
       'personal',
       expect.objectContaining({ refreshToken: 'new-refresh' })
     );
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
-    expect(events.recordOAuthEvent).toHaveBeenCalledWith(
-      'anthropic',
-      'personal',
-      'persistence_recovered',
-      expect.anything()
-    );
   });
 
   it('does not let a late refresh overwrite a newer login', async () => {
@@ -303,13 +319,9 @@ describe('OAuthAuthManager', () => {
     expect(mocks.refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('propagates caller cancellation instead of falling back to the old token', async () => {
-    mocks.refresh.mockImplementationOnce(
-      (_credentials: unknown, signal: AbortSignal) =>
-        new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-        })
-    );
+  it('cancels the caller but persists a late rotation shared with another waiter', async () => {
+    const pending = Promise.withResolvers<typeof refreshedCredentials>();
+    mocks.refresh.mockReturnValueOnce(pending.promise);
     const manager = await createManager();
     const controller = new AbortController();
 
@@ -321,7 +333,48 @@ describe('OAuthAuthManager', () => {
     controller.abort(new DOMException('Request aborted', 'AbortError'));
 
     await expect(apiKey).rejects.toMatchObject({ name: 'AbortError' });
-    expect(mocks.configService.setOAuthCredentials).not.toHaveBeenCalled();
+    expect(mocks.refresh.mock.calls[0]![1].aborted).toBe(false);
+    const joined = manager.forceRefresh('anthropic', 'personal');
+    pending.resolve(refreshedCredentials);
+    expect(await joined).toBe('new-access');
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.configService.setOAuthCredentials).toHaveBeenCalledWith(
+      'anthropic',
+      'personal',
+      expect.objectContaining({ refreshToken: 'new-refresh' })
+    );
+  });
+
+  for (const [detail, reason] of [
+    ['ENOTFOUND', 'dns_error'],
+    ['certificate expired', 'tls_error'],
+    ['ETIMEDOUT', 'timeout'],
+    ['ECONNRESET', 'connection_error'],
+    ['status=503', 'http_503'],
+  ] as const) {
+    it(`records a sanitized ${reason} when rotation fails`, async () => {
+      mocks.refresh.mockRejectedValueOnce(
+        new Error('request failed', { cause: new Error(`${detail} secret_value`) })
+      );
+      const manager = await createManager();
+      await expect(manager.forceRefresh('anthropic', 'personal')).rejects.toBeInstanceOf(
+        OAuthAuthenticationError
+      );
+      expect(events.recordOAuthEvent).toHaveBeenCalledWith(
+        'anthropic',
+        'personal',
+        'refresh_failed',
+        expect.objectContaining({ reason })
+      );
+    });
+  }
+
+  it('identifies incomplete credential responses', async () => {
+    mocks.refresh.mockResolvedValueOnce({ ...refreshedCredentials, access: '' });
+    const manager = await createManager();
+    await expect(manager.forceRefresh('anthropic', 'personal')).rejects.toThrow(
+      'incomplete_credentials'
+    );
   });
 
   it('keeps the existing refresh token when a refresh response omits rotation', async () => {

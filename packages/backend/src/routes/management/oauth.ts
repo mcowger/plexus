@@ -145,7 +145,9 @@ export async function registerOAuthRoutes(
   fastify.get('/v0/management/oauth/events', async (request, reply) => {
     const parsed = listEventsQuerySchema.safeParse(request.query);
     if (!parsed.success) {
-      return reply.code(400).send({ error: parsed.error.message });
+      return reply
+        .code(400)
+        .send({ error: 'Invalid query parameters', details: parsed.error.issues });
     }
     const { providerId, accountId, limit } = parsed.data;
     const events = await listOAuthEvents({ provider: providerId, accountId, limit });

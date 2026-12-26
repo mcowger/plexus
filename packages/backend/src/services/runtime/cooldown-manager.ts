@@ -36,7 +36,7 @@ const OAUTH_COOLDOWN_REASON = 'OAuth authentication unavailable';
 
 // Auth failures that used to be recorded as ordinary target cooldowns.
 const LEGACY_OAUTH_AUTH_ERROR =
-  /OAuth: (Not authenticated for provider |refresh for \S+ is backed off |could not derive an API key for provider |refresh returned incomplete credentials for )/;
+  /OAuth: (Not authenticated for provider |refresh for \S+ is backed off |could not derive an API key for provider |refresh returned incomplete credentials for )|\btoken refresh request failed\b|\binvalid_grant\b/i;
 
 export class CooldownManager {
   private static instance: CooldownManager;

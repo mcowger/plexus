@@ -10,6 +10,7 @@ import { recordOAuthEvent } from '../../../services/oauth/oauth-events';
 import { OAuthLoginSessionManager } from '../../../services/oauth/oauth-login-session';
 import type { OAuthProviderDescriptor } from '../../../services/oauth/oauth-providers';
 import { CODEX_IMAGE_MODELS } from '../../../services/providers/provider-model-discovery';
+import { registerConfigRoutes } from '../config';
 import { registerOAuthRoutes } from '../oauth';
 
 // @earendil-works/pi-ai is mocked globally in bun-test.setup.ts — do not add a
@@ -525,6 +526,40 @@ describe('OAuth management routes', () => {
       ConfigService.resetInstance();
     });
 
+    it('reports a cascade deletion even if the account was not cached', async () => {
+      const app = Fastify();
+      registerSpy(ConfigService.getInstance(), 'deleteProvider').mockResolvedValue({
+        providerType: 'anthropic',
+        accountId: 'cascade-account',
+      });
+      await registerConfigRoutes(app);
+      try {
+        const deleted = await app.inject({
+          method: 'DELETE',
+          url: '/v0/management/providers/cascade-account?cascade=true',
+        });
+        expect(deleted.statusCode).toBe(200);
+        const history = await fastify.inject({
+          method: 'GET',
+          url: '/v0/management/oauth/events?providerId=anthropic&accountId=cascade-account',
+        });
+        expect(history.json().data[0].event).toBe('deleted');
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('returns structured query errors for invalid event limits', async () => {
+      const response = await fastify.inject({
+        method: 'GET',
+        url: '/v0/management/oauth/events?limit=201',
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        error: 'Invalid query parameters',
+        details: [{ path: ['limit'] }],
+      });
+    });
     it('returns only the requested account’s most recent sanitized OAuth event', async () => {
       await recordOAuthEvent('anthropic', 'event-route', 'login');
       await recordOAuthEvent('anthropic', 'event-route', 'refresh_failed', {

@@ -100,6 +100,13 @@ describe('CooldownManager', () => {
       const cm = CooldownManager.getInstance();
       const legacy = "OAuth: Not authenticated for provider 'anthropic' and account 'work'.";
       await cm.markProviderFailure('claude', 'legacy', 60_000, legacy);
+      await cm.markProviderFailure(
+        'claude',
+        'raw',
+        60_000,
+        'Anthropic token refresh request failed. status=400'
+      );
+      await cm.markProviderFailure('claude', 'grant', 60_000, '{"error":"invalid_grant"}');
       await cm.markProviderFailure('claude', 'limited', 60_000, 'rate limited');
       await cm.markProviderFailure('other', 'legacy', 60_000, legacy);
       await cm.setOAuthCooldown('anthropic', 'work', Date.now() + 60_000);
