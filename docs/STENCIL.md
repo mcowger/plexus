@@ -47,19 +47,8 @@ by `/v1/models`; Plexus seeds them as `decisions` models with access
 `systemone`, only when the roster has at least one non-free model:
 `jev-latest`, `jev-1.16.0`, `jev-1.14.0`, `jev-1.13.0`, `gemini-decision-2`.
 
-For image-capable judges, send a top-level `assets` map on `/v1/systemone` or
-`/v1/decisions`. Use each key as a reference in `state`, `instructions`, or
-`criteria`. Set `data_base64` to the file's base64 data without a `data:`
-prefix. Plexus detects the format from the bytes. `type: "image"` and `format`
-are optional. Multipart uploads aren't supported.
-
-Plexus passes PNG and JPEG files through unchanged when both sides are 280 to
-1568 pixels. It scales smaller or larger images proportionally to the nearest
-limit and adds white padding if the aspect ratio prevents both sides from
-fitting. Resized images and other supported formats (including WebP, BMP, and
-the first frame of a GIF) go upstream as PNG. Each input image must fit within
-16 MiB and 16,777,216 pixels. Plexus sends `TypeSafe-Danger-Zone-Images: true`
-upstream for requests with assets.
+For image-capable judges, see [Decisions and image assets](CONFIGURATION.md#decisions-and-image-assets)
+for the `assets` format, resizing rules, and per-image and request limits.
 
 ## Spotlight
 

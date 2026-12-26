@@ -1819,9 +1819,9 @@ export class MediaDispatcher {
   /**
    * Dispatches buffered Jev-style Decisions requests.
    *
-   * Same failover/timeout/admission machinery as the image loop, but the
-   * payload is forwarded nearly verbatim: `{model, state, questions}` on the
-   * single System One protocol every upstream serves.
+   * Uses the image loop's failover, timeout and admission rules. Sends the
+   * routed model, state, questions and optional normalized assets over System
+   * One, adding TypeSafe-Danger-Zone-Images: true when assets are present.
    */
   async dispatchDecisions(
     request: UnifiedDecisionsRequest,
