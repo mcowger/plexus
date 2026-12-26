@@ -120,7 +120,8 @@ const isTurnEnd = (finish: string | null) =>
 export const requestTokens = (r: SessionRequest) =>
   r.tokIn + r.tokOut + r.tokCached + r.tokCacheWrite;
 
-function parseToolNames(raw: string | null | undefined): string[] {
+/** Tool names are stored as a JSON array in call order. */
+export function parseToolNames(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
