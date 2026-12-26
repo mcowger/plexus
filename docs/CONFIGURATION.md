@@ -410,8 +410,9 @@ uses camelCase (`piAiProvider` or `piAiQuirks`) and publishes an
 profile is saved into the provider config, so later remote catalog edits do not
 change configured behavior. Model discovery and model-listing URLs are separate work.
 
-Set `"common": true` on a catalog entry to show it in the **Common** group at the
-top of the preset picker. Both groups sort by name. Search matches names and preset IDs.
+The preset picker lists entries marked `"common": true` in the **Common** group first.
+Both groups sort by name. Search matches names and preset IDs. Only `mcowger` may
+add `"common": true` in a pull request. Leave it off new contributions.
 
 `reasoning_rewrite` remains a manual escape hatch but overlaps with auto-compat.
 Avoid enabling both for the same model and field.

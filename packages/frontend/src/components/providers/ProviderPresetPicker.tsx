@@ -181,9 +181,9 @@ export function ProviderPresetPicker({
     const others: PresetOption[] = [];
     for (const preset of presets) (preset.common ? common : others).push(preset);
     const groups = [
-      { label: '', items: [custom] },
-      { label: 'Common', items: common },
-      { label: common.length ? 'Other presets' : '', items: others },
+      { id: 'custom', label: '', items: [custom] },
+      { id: 'common', label: 'Common', items: common },
+      { id: 'others', label: common.length ? 'Other presets' : '', items: others },
     ].filter((group) => group.items.length);
     return { custom, groups };
   }, [customLabel, presets]);
@@ -332,6 +332,7 @@ export function ProviderPresetPicker({
           itemToStringValue={(option) => option.id}
           filter={(option, query) => {
             const text = query.trim().toLowerCase();
+            if (!option.id) return !text;
             return (
               option.name.toLowerCase().includes(text) || option.id.toLowerCase().includes(text)
             );
@@ -347,7 +348,7 @@ export function ProviderPresetPicker({
             <ComboboxEmpty>No presets found.</ComboboxEmpty>
             <ComboboxList>
               {(group: (typeof groups)[number]) => (
-                <ComboboxGroup key={group.label} items={group.items}>
+                <ComboboxGroup key={group.id} items={group.items}>
                   {group.label && <ComboboxLabel>{group.label}</ComboboxLabel>}
                   <ComboboxCollection>
                     {(option: PresetOption) => (

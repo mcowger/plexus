@@ -63,7 +63,27 @@ describe('provider form dropdown order', () => {
   const labels = (select: HTMLSelectElement) =>
     [...select.options].map((option) => option.textContent);
 
-  it('lists common presets first and sorts each group A-Z after Custom', async () => {
+  async function openPresets() {
+    await act(async () => {
+      container
+        .querySelector('button')!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    return document.querySelector<HTMLInputElement>('input[aria-label="Search presets"]')!;
+  }
+
+  async function search(input: HTMLInputElement, query: string) {
+    await act(async () => {
+      input.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, query);
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+      input.dispatchEvent(new KeyboardEvent('keyup', { key: query.at(-1), bubbles: true }));
+    });
+  }
+
+  const presetOptions = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+
+  async function mountPresets(common: boolean) {
     const preset = (id: string, name: string): ProviderPreset => ({
       id,
       name,
@@ -75,23 +95,48 @@ describe('provider form dropdown order', () => {
       autoCompat: false,
     });
     spyOn(api, 'getProviderPresets').mockResolvedValue([
-      { ...preset('openai', 'OpenAI'), common: true },
+      { ...preset('openai', 'OpenAI'), common },
       preset('zai', 'Z.ai'),
       preset('llmbuzz', 'llm.buzz'),
       preset('cloudgpu', 'CloudGPU'),
       preset('cheapaimodel', 'cheapaimodel'),
-      { ...preset('anthropic', 'Anthropic'), common: true },
+      { ...preset('claude-api', 'Anthropic'), common },
     ]);
 
     // Base UI detects DOM support when its portal module loads.
     const { ProviderPresetPicker } = await import('../ProviderPresetPicker');
     await mount((props) => <ProviderPresetPicker {...props} onSelectionChange={() => {}} />);
+    return openPresets();
+  }
+
+  it('searches names and IDs without matching Custom when no presets are common', async () => {
+    const input = await mountPresets(false);
+    await search(input, 'cu');
+    expect(document.body.textContent).toContain('No presets found.');
+    await search(input, 'CLAUDE-API');
+    expect(presetOptions().map((option) => option.textContent)).toEqual(['Anthropic']);
+  });
+
+  it('applies Anthropic on Enter for "an" and restores the draft on Custom', async () => {
+    const input = await mountPresets(true);
+    await search(input, 'an');
+    expect(presetOptions().map((option) => option.textContent)).toEqual(['Anthropic']);
     await act(async () => {
-      container
-        .querySelector('button')!
-        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
-    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(latest).toMatchObject({ id: 'claude-api', name: 'Anthropic' });
+    await openPresets();
+    await act(async () =>
+      presetOptions()
+        .find((option) => option.textContent === 'Custom (blank)')!
+        .click()
+    );
+    expect(latest).toMatchObject({ id: '', name: '' });
+  });
+
+  it('lists common presets first and sorts each group A-Z after Custom', async () => {
+    await mountPresets(true);
+    const options = presetOptions();
     expect(options.map((option) => option.textContent)).toEqual([
       'Custom (blank)',
       'Anthropic',
