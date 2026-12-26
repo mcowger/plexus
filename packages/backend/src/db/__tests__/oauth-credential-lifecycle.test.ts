@@ -9,7 +9,7 @@
  *     (connected once, refreshed on every save) or null when absent;
  */
 
-import { afterEach, beforeEach, describe, expect, it, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, setSystemTime, test } from 'bun:test';
 
 import {
   creds,
@@ -17,6 +17,7 @@ import {
   resetOAuthDatabase,
   rotated,
 } from '../../../test/oauth-credential-test-utils';
+import { getAnthropicLoginAlerts, recordOAuthEvent } from '../../services/oauth/oauth-events';
 import { closeDatabase } from '../client';
 import { ConfigRepository } from '../config-repository';
 
@@ -29,6 +30,36 @@ describe('ConfigRepository OAuth credential upsert', () => {
 
   afterEach(async () => {
     await closeDatabase();
+  });
+
+  it('warns by login age, escalates refresh failures and clears on re-login', async () => {
+    const start = Date.now();
+    const warning = start + 27 * 86_400_000;
+    try {
+      setSystemTime(new Date(start));
+      await repo.setOAuthCredentials('anthropic', 'seat', creds);
+      await repo.setOAuthCredentials('meta', 'seat', creds);
+      await recordOAuthEvent('meta', 'seat', 'refresh_failed');
+      await recordOAuthEvent('anthropic', 'seat', 'login');
+      setSystemTime(new Date(warning - 1));
+      await recordOAuthEvent('anthropic', 'seat', 'refresh');
+      expect(await getAnthropicLoginAlerts()).toEqual([]);
+      setSystemTime(new Date(warning));
+      const soon = [{ accountId: 'seat', refreshFailed: false }];
+      expect(await getAnthropicLoginAlerts()).toEqual(soon);
+      await recordOAuthEvent('anthropic', 'seat', 'refresh_failed');
+      expect(await getAnthropicLoginAlerts()).toEqual([{ accountId: 'seat', refreshFailed: true }]);
+      await recordOAuthEvent('anthropic', 'seat', 'refresh');
+      expect(await getAnthropicLoginAlerts()).toEqual(soon);
+      await recordOAuthEvent('anthropic', 'seat', 'login');
+      expect(await getAnthropicLoginAlerts()).toEqual([]);
+      await recordOAuthEvent('anthropic', 'seat', 'refresh_failed');
+      expect(await getAnthropicLoginAlerts()).toEqual([{ accountId: 'seat', refreshFailed: true }]);
+      await repo.deleteOAuthCredentials('anthropic', 'seat');
+      expect(await getAnthropicLoginAlerts()).toEqual([]);
+    } finally {
+      setSystemTime();
+    }
   });
 
   it('reports a first login and the unlinked provider it backfilled', async () => {

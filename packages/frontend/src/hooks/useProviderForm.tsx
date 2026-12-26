@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { formatMeterValue } from '../components/quota/MeterValue';
 import { Badge } from '../components/ui/Badge';
+import { useRefreshAnthropicAlerts } from '../contexts/AnthropicAlerts';
 import { useToast } from '../contexts/ToastContext';
 import { api, fetchQuotaCheckers, OAuthProviderInfo, OAuthSession, Provider } from '../lib/api';
 import {
@@ -272,6 +273,10 @@ export function useProviderForm() {
       : '';
 
   const oauthStatus = oauthSession?.status;
+  const refreshAlerts = useRefreshAnthropicAlerts();
+  useEffect(() => {
+    if (oauthStatus === 'success' && editingProvider.oauthProvider === 'anthropic') refreshAlerts();
+  }, [oauthStatus, editingProvider.oauthProvider, refreshAlerts]);
   const oauthIsTerminal = oauthStatus
     ? ['success', 'error', 'cancelled'].includes(oauthStatus)
     : false;

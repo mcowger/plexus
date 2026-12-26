@@ -1,4 +1,4 @@
-import { and, desc, eq, notInArray } from 'drizzle-orm';
+import { and, desc, eq, gte, notInArray, sql } from 'drizzle-orm';
 
 import type { oauthEvents as sqliteOAuthEvents } from '../../../drizzle/schema/sqlite/oauth-events';
 import { getDatabase, getSchema } from '../../db/client';
@@ -73,6 +73,41 @@ export async function recordOAuthEvent(
     // The underlying error carries the bound query parameters, so it is not logged.
     logger.warn(`Failed to record OAuth '${event}' event for ${provider}/${accountId}`);
   }
+}
+
+// A possible 30-day refresh limit is not a guaranteed expiry. Give three days' notice.
+const ANTHROPIC_LOGIN_WARNING_MS = 27 * 24 * 60 * 60 * 1000;
+
+export async function getAnthropicLoginAlerts(now = Date.now()) {
+  const db = getDatabase();
+  const { oauthCredentials: c, oauthEvents: e } = getSchema();
+  const rows: { accountId: string; loginAt: number; failed: number; succeeded: number }[] = await db
+    .select({
+      accountId: c.accountId,
+      loginAt: sql`coalesce(max(case when ${e.event} = 'login' then ${e.createdAt} end), ${c.createdAt})`,
+      failed: sql`max(case when ${e.event} = 'refresh_failed' then ${e.id} else 0 end)`,
+      succeeded: sql`max(case when ${e.event} in ('login', 'refresh', 'persistence_recovered') then ${e.id} else 0 end)`,
+    })
+    .from(c)
+    .leftJoin(
+      e,
+      and(
+        eq(e.provider, c.oauthProviderType),
+        eq(e.accountId, c.accountId),
+        gte(e.createdAt, c.createdAt)
+      )
+    )
+    .where(eq(c.oauthProviderType, 'anthropic'))
+    .groupBy(c.accountId, c.createdAt);
+
+  const alerts: { accountId: string; refreshFailed: boolean }[] = [];
+  for (const row of rows) {
+    const refreshFailed = Number(row.failed) > Number(row.succeeded);
+    if (refreshFailed || now - Number(row.loginAt) >= ANTHROPIC_LOGIN_WARNING_MS) {
+      alerts.push({ accountId: row.accountId, refreshFailed });
+    }
+  }
+  return alerts;
 }
 
 /** Newest first. */

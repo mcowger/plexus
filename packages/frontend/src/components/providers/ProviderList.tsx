@@ -1,5 +1,6 @@
 import { Edit2, Trash2 } from 'lucide-react';
 
+import { AnthropicLoginAlert } from '../../contexts/AnthropicAlerts';
 import type { Provider } from '../../lib/api';
 import { ActionMenu } from '../ui/ActionMenu';
 import { Button } from '../ui/Button';
@@ -54,6 +55,9 @@ export function ProviderList({
                     >
                       {p.id}
                     </span>
+                    {p.oauthProvider === 'anthropic' && (
+                      <AnthropicLoginAlert accountId={p.oauthAccount || p.id} />
+                    )}
                     {p.name && p.name !== p.id && (
                       <span className="text-text-secondary truncate text-xs">{p.name}</span>
                     )}
@@ -132,6 +136,9 @@ export function ProviderList({
                       ( {p.name} )
                     </div>
                   </div>
+                  {p.oauthProvider === 'anthropic' && (
+                    <AnthropicLoginAlert accountId={p.oauthAccount || p.id} />
+                  )}
                 </td>
                 <td className="border-border-glass text-text border-b px-4 py-3 text-left">
                   <div onClick={(e) => e.stopPropagation()}>

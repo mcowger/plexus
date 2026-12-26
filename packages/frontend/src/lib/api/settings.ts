@@ -1009,6 +1009,14 @@ export const deleteOAuthCredentials = async (
   }
 };
 
+export async function getAnthropicLoginAlerts(): Promise<
+  { accountId: string; refreshFailed: boolean }[]
+> {
+  const res = await fetchWithAuth(`${API_BASE}/v0/management/oauth/anthropic/alerts`);
+  if (!res.ok) throw new Error('Failed to fetch Anthropic login alerts');
+  return (await res.json()).data;
+}
+
 export const getOAuthCredentialStatus = async (
   providerId: string,
   accountId: string

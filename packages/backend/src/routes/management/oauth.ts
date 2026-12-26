@@ -3,7 +3,11 @@ import { z } from 'zod';
 
 import { ConfigService } from '../../services/configuration/config-service';
 import { OAuthAuthManager } from '../../services/oauth/oauth-auth-manager';
-import { listOAuthEvents, OAUTH_EVENTS_PER_ACCOUNT } from '../../services/oauth/oauth-events';
+import {
+  getAnthropicLoginAlerts,
+  listOAuthEvents,
+  OAUTH_EVENTS_PER_ACCOUNT,
+} from '../../services/oauth/oauth-events';
 import { OAuthLoginSessionManager } from '../../services/oauth/oauth-login-session';
 import type { OAuthProvider, OAuthProviderId } from '../../services/oauth/oauth-providers';
 import {
@@ -141,6 +145,10 @@ export async function registerOAuthRoutes(
       },
     });
   });
+
+  fastify.get('/v0/management/oauth/anthropic/alerts', async () => ({
+    data: await getAnthropicLoginAlerts(),
+  }));
 
   fastify.get('/v0/management/oauth/events', async (request, reply) => {
     const parsed = listEventsQuerySchema.safeParse(request.query);
