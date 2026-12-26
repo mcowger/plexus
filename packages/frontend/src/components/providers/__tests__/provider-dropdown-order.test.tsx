@@ -6,7 +6,6 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { useHappyDom } from '../../../../test/happydom';
 import { api, type Provider } from '../../../lib/api';
-import { ProviderPresetPicker } from '../ProviderPresetPicker';
 import { ProviderQuotaEditor } from '../ProviderQuotaEditor';
 
 useHappyDom();
@@ -64,7 +63,7 @@ describe('provider form dropdown order', () => {
   const labels = (select: HTMLSelectElement) =>
     [...select.options].map((option) => option.textContent);
 
-  it('lists presets A-Z by name, ignoring case, after the blank option', async () => {
+  it('lists common presets first and sorts each group A-Z after Custom', async () => {
     const preset = (id: string, name: string): ProviderPreset => ({
       id,
       name,
@@ -76,29 +75,34 @@ describe('provider form dropdown order', () => {
       autoCompat: false,
     });
     spyOn(api, 'getProviderPresets').mockResolvedValue([
-      preset('openai', 'OpenAI'),
+      { ...preset('openai', 'OpenAI'), common: true },
       preset('zai', 'Z.ai'),
       preset('llmbuzz', 'llm.buzz'),
       preset('cloudgpu', 'CloudGPU'),
       preset('cheapaimodel', 'cheapaimodel'),
-      preset('anthropic', 'Anthropic'),
+      { ...preset('anthropic', 'Anthropic'), common: true },
     ]);
 
-    const select = await mount((props) => (
-      <ProviderPresetPicker {...props} onSelectionChange={() => {}} />
-    ));
-
-    expect(labels(select)).toEqual([
+    // Base UI detects DOM support when its portal module loads.
+    const { ProviderPresetPicker } = await import('../ProviderPresetPicker');
+    await mount((props) => <ProviderPresetPicker {...props} onSelectionChange={() => {}} />);
+    await act(async () => {
+      container
+        .querySelector('button')!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    });
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((option) => option.textContent)).toEqual([
       'Custom (blank)',
       'Anthropic',
+      'OpenAI',
       'cheapaimodel',
       'CloudGPU',
       'llm.buzz',
-      'OpenAI',
       'Z.ai',
     ]);
 
-    await choose(select, 'cloudgpu');
+    await act(async () => options.find((option) => option.textContent === 'CloudGPU')!.click());
     expect(latest).toMatchObject({
       id: 'cloudgpu',
       apiBaseUrl: { chat: 'https://cloudgpu.example.test/v1' },

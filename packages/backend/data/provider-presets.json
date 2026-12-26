@@ -5,6 +5,7 @@
     {
       "id": "openai",
       "name": "OpenAI",
+      "common": true,
       "description": "OpenAI platform API — chat, responses, and media endpoints.",
       "docsUrl": "https://developers.openai.com/api/reference/overview",
       "suggestedProviderId": "openai",
@@ -460,6 +461,7 @@
     {
       "id": "anthropic",
       "name": "Anthropic",
+      "common": true,
       "description": "Anthropic Messages API.",
       "docsUrl": "https://docs.anthropic.com/en/api",
       "suggestedProviderId": "anthropic",
@@ -506,6 +508,7 @@
     {
       "id": "openrouter",
       "name": "OpenRouter",
+      "common": true,
       "description": "OpenRouter unified gateway — all protocols plus System One.",
       "docsUrl": "https://openrouter.ai/docs/api-reference/overview",
       "suggestedProviderId": "openrouter",

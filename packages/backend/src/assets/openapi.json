@@ -4877,6 +4877,10 @@
                           "name": {
                             "type": "string"
                           },
+                          "common": {
+                            "type": "boolean",
+                            "description": "Show this preset in the Common group at the top of the picker."
+                          },
                           "description": {
                             "type": "string"
                           },

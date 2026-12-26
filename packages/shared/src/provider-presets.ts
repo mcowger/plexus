@@ -206,6 +206,7 @@ export const ProviderPresetSchema = z
     id: z.string().trim().min(1),
     /** Display label for the preset picker. */
     name: z.string().trim().min(1),
+    common: z.boolean().optional(),
     description: z.string().optional(),
     docsUrl: z
       .string()
