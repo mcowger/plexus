@@ -2,9 +2,34 @@ import type { OAuthAuth, OAuthCredential, OAuthCredentials } from '@earendil-wor
 
 import { logger } from '../../utils/logger';
 import { ConfigService } from '../configuration/config-service';
+import { CooldownManager } from '../runtime/cooldown-manager';
+import { OAuthAuthenticationError } from './oauth-auth-error';
+import { recordOAuthEvent } from './oauth-events';
 import { getOAuthProviderAuth, LEGACY_ACCOUNT_ID, type OAuthProvider } from './oauth-providers';
 const REFRESH_RETRY_BACKOFF_INITIAL_MS = 60 * 1000;
 const REFRESH_RETRY_BACKOFF_MAX_MS = 15 * 60 * 1000;
+const ROTATION_TIMEOUT_MS = 30_000;
+const PERSISTENCE_RETRY_MS = 60_000;
+
+// Only allow known diagnostic categories across the log and history boundaries.
+function refreshFailureReason(error: unknown): string {
+  for (let depth = 0; depth < 4 && error instanceof Error; depth++, error = error.cause) {
+    const message = error.message;
+    if (/\binvalid_grant\b/i.test(message)) return 'invalid_grant';
+    if (message.startsWith('OAuth: refresh returned incomplete credentials'))
+      return 'incomplete_credentials';
+    const status = message.match(/(?:HTTP |status=)(\d{3})\b/i)?.[1];
+    if (status) return `http_${status}`;
+    const code = 'code' in error ? String(error.code) : '';
+    const diagnostic = `${error.name} ${code} ${message}`;
+    if (/ENOTFOUND|EAI_AGAIN|DNSException/i.test(diagnostic)) return 'dns_error';
+    if (/ETIMEDOUT|timeout|timed out/i.test(diagnostic)) return 'timeout';
+    if (/TLS|SSL|certificate|CERT_/i.test(diagnostic)) return 'tls_error';
+    if (/ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH/i.test(diagnostic))
+      return 'connection_error';
+  }
+  return 'refresh_error';
+}
 
 // Anthropic rate-limits its shared OAuth token endpoint independently of the
 // account being refreshed. Keep pooled-seat rotations out of the same burst.
@@ -69,6 +94,18 @@ export class OAuthAuthManager {
   private authData: Record<string, { accounts: Record<string, OAuthCredentials> }> = {};
   private initPromise: Promise<void>;
   private readonly lastRefreshAt = new Map<string, number>();
+  private readonly pendingWrites = new Map<string, number>();
+  private storageTail = Promise.resolve();
+
+  // Serialize DB snapshots and writes, never the upstream token request.
+  private withStorage<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.storageTail.then(operation);
+    this.storageTail = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
+  }
   private readonly refreshPromises = new Map<string, Promise<OAuthCredentials>>();
   private readonly providerRefreshTails = new Map<string, Promise<void>>();
   private readonly lastProviderRefreshAttemptAt = new Map<string, number>();
@@ -78,7 +115,7 @@ export class OAuthAuthManager {
   >();
 
   private constructor() {
-    this.initPromise = this.loadFromDatabaseAsync();
+    this.initPromise = this.reload();
   }
 
   static getInstance(): OAuthAuthManager {
@@ -101,7 +138,7 @@ export class OAuthAuthManager {
       const configService = ConfigService.getInstance();
       const providers = await configService.getAllOAuthProviders();
       const newAuthData: Record<string, { accounts: Record<string, OAuthCredentials> }> = {};
-      const loadedAt = Date.now();
+      const timestamps = new Map<string, number>();
 
       for (const { providerType, accountId } of providers) {
         const creds = await configService.getOAuthCredentials(providerType, accountId);
@@ -115,22 +152,43 @@ export class OAuthAuthManager {
               `refresh=${creds.refreshToken ? `present(${creds.refreshToken.length} chars)` : 'MISSING'}, ` +
               `expires=${creds.expiresAt} (${creds.expiresAt > Date.now() ? 'valid' : 'EXPIRED'})`
           );
-          newAuthData[providerType].accounts[accountId] = {
-            type: 'oauth',
-            access: creds.accessToken,
-            refresh: creds.refreshToken,
-            enterpriseUrl: creds.enterpriseUrl,
-            expires: creds.expiresAt,
-          } as OAuthCredentials;
-          // Loading a valid persisted credential must not count as "never
-          // refreshed". Otherwise process startup rotates every pooled account
-          // as soon as synchronized quota checkers run.
-          this.lastRefreshAt.set(`${providerType}/${accountId}`, loadedAt);
+          const key = `${providerType}/${accountId}`;
+          const cached = this.authData[providerType]?.accounts[accountId];
+          const unchanged =
+            cached &&
+            cached.access === creds.accessToken &&
+            cached.refresh === creds.refreshToken &&
+            cached.expires === creds.expiresAt &&
+            cached.enterpriseUrl === creds.enterpriseUrl;
+          newAuthData[providerType].accounts[accountId] = unchanged
+            ? cached
+            : ({
+                type: 'oauth',
+                access: creds.accessToken,
+                refresh: creds.refreshToken,
+                enterpriseUrl: creds.enterpriseUrl,
+                expires: creds.expiresAt,
+              } as OAuthCredentials);
+          timestamps.set(
+            key,
+            creds.updatedAt ?? (unchanged ? this.lastRefreshAt.get(key) : undefined) ?? Date.now()
+          );
         } else {
           logger.warn(`OAuth: No credentials found in DB for ${providerType}/${accountId}`);
         }
       }
 
+      // A rotated refresh token may already have invalidated the stored one.
+      for (const key of this.pendingWrites.keys()) {
+        const separator = key.indexOf('/');
+        const provider = key.slice(0, separator);
+        const id = key.slice(separator + 1);
+        (newAuthData[provider] ??= { accounts: {} }).accounts[id] =
+          this.authData[provider]!.accounts[id]!;
+        timestamps.set(key, this.lastRefreshAt.get(key)!);
+      }
+      this.lastRefreshAt.clear();
+      for (const [key, at] of timestamps) this.lastRefreshAt.set(key, at);
       this.authData = newAuthData;
 
       const totalAccounts = Object.values(newAuthData).reduce(
@@ -155,8 +213,7 @@ export class OAuthAuthManager {
   private async saveToDatabase(
     provider: OAuthProvider,
     accountId: string,
-    credentials: OAuthCredentials,
-    requirePersistence = false
+    credentials: OAuthCredentials
   ): Promise<void> {
     try {
       const configService = ConfigService.getInstance();
@@ -173,9 +230,30 @@ export class OAuthAuthManager {
         expiresAt: credentials.expires,
       });
     } catch (error: any) {
-      logger.error('OAuth: Failed to save credentials to database:', error);
-      if (requirePersistence) throw error;
+      logger.error(`OAuth: Failed to save credentials for ${provider}/${accountId}`);
+      await recordOAuthEvent(provider, accountId, 'persistence_failed', {
+        expiresAt: credentials.expires,
+      });
+      throw error;
     }
+  }
+
+  private async persistRotation(
+    provider: OAuthProvider,
+    accountId: string,
+    credentials: OAuthCredentials
+  ): Promise<void> {
+    const key = `${provider}/${accountId}`;
+    try {
+      await this.saveToDatabase(provider, accountId, credentials);
+    } catch {
+      this.pendingWrites.set(key, Date.now() + PERSISTENCE_RETRY_MS);
+      return;
+    }
+    const recovered = this.pendingWrites.delete(key);
+    await recordOAuthEvent(provider, accountId, recovered ? 'persistence_recovered' : 'refresh', {
+      expiresAt: credentials.expires,
+    });
   }
 
   private resolveAccountId(provider: OAuthProvider, accountId?: string | null): string | null {
@@ -212,19 +290,25 @@ export class OAuthAuthManager {
 
     // A completed login must survive a restart before the account becomes
     // visible in memory (and before the session reports success).
-    await this.saveToDatabase(provider, accountId, credentials, true);
+    await this.withStorage(async () => {
+      await this.saveToDatabase(provider, accountId, credentials);
 
-    if (!this.authData[provider]) {
-      this.authData[provider] = { accounts: {} };
-    }
+      if (!this.authData[provider]) {
+        this.authData[provider] = { accounts: {} };
+      }
 
-    this.authData[provider].accounts[accountId] = {
-      type: 'oauth',
-      ...credentials,
-    } as OAuthCredentials;
-    const refreshKey = `${provider}/${accountId}`;
-    this.lastRefreshAt.set(refreshKey, Date.now());
-    this.refreshBackoffs.delete(refreshKey);
+      this.authData[provider].accounts[accountId] = {
+        type: 'oauth',
+        ...credentials,
+      } as OAuthCredentials;
+      const refreshKey = `${provider}/${accountId}`;
+      this.lastRefreshAt.set(refreshKey, Date.now());
+      this.pendingWrites.delete(refreshKey);
+      this.refreshBackoffs.delete(refreshKey);
+      this.refreshPromises.delete(refreshKey);
+      await CooldownManager.getInstance().clearOAuthCooldown(provider, accountId);
+      await recordOAuthEvent(provider, accountId, 'login', { expiresAt: credentials.expires });
+    });
   }
 
   async getApiKey(
@@ -234,23 +318,26 @@ export class OAuthAuthManager {
   ): Promise<string> {
     const providerRecord = this.authData[provider];
     if (!providerRecord) {
-      throw new Error(
-        `OAuth: Not authenticated for provider '${provider}'. Please run OAuth login for this provider.`
+      throw new OAuthAuthenticationError(
+        `OAuth: Not authenticated for provider '${provider}'. Please run OAuth login for this provider.`,
+        0
       );
     }
 
     const resolvedAccountId = this.resolveAccountId(provider, accountId);
     if (!resolvedAccountId) {
-      throw new Error(
-        `OAuth: accountId is required to resolve credentials for provider '${provider}'.`
+      throw new OAuthAuthenticationError(
+        `OAuth: accountId is required to resolve credentials for provider '${provider}'.`,
+        0
       );
     }
 
     const credentials = providerRecord.accounts?.[resolvedAccountId];
     if (!credentials) {
-      throw new Error(
+      throw new OAuthAuthenticationError(
         `OAuth: Not authenticated for provider '${provider}' and account '${resolvedAccountId}'. ` +
-          `Please run OAuth login for this account.`
+          `Please run OAuth login for this account.`,
+        0
       );
     }
 
@@ -260,6 +347,16 @@ export class OAuthAuthManager {
     }
 
     const refreshKey = `${provider}/${resolvedAccountId}`;
+    const repairAt = this.pendingWrites.get(refreshKey);
+    if (repairAt !== undefined && Date.now() >= repairAt) {
+      // Claim the retry before yielding so concurrent requests keep using the rotated token.
+      this.pendingWrites.set(refreshKey, Infinity);
+      void this.withStorage(async () => {
+        if (this.getCredentials(provider, resolvedAccountId) === credentials) {
+          await this.persistRotation(provider, resolvedAccountId, credentials);
+        }
+      });
+    }
     const now = Date.now();
     let current = credentials;
     const lastRefresh = this.lastRefreshAt.get(refreshKey);
@@ -279,9 +376,15 @@ export class OAuthAuthManager {
       const backoff = this.refreshBackoffs.get(refreshKey);
       if (backoff && backoff.retryAt > now) {
         if (options.forceRefresh || current.expires <= now) {
-          throw new Error(
+          await CooldownManager.getInstance().setOAuthCooldown(
+            provider,
+            resolvedAccountId,
+            backoff.retryAt
+          );
+          throw new OAuthAuthenticationError(
             `OAuth: refresh for ${provider}/${resolvedAccountId} is backed off until ` +
-              `${new Date(backoff.retryAt).toISOString()} after a previous failure.`
+              `${new Date(backoff.retryAt).toISOString()} after a previous failure.`,
+            backoff.retryAt
           );
         }
         logger.warn(
@@ -290,11 +393,9 @@ export class OAuthAuthManager {
         );
       } else {
         try {
-          const existingRefresh = this.refreshPromises.get(refreshKey);
-          if (existingRefresh) {
-            current = await waitForPromise(existingRefresh, signal);
-          } else {
-            const refreshPromise = this.refreshCredentials(
+          let refreshPromise = this.refreshPromises.get(refreshKey);
+          if (!refreshPromise) {
+            refreshPromise = this.refreshCredentials(
               provider,
               resolvedAccountId,
               descriptor.oauth.refresh,
@@ -303,14 +404,14 @@ export class OAuthAuthManager {
               signal
             );
             this.refreshPromises.set(refreshKey, refreshPromise);
-            try {
-              current = await refreshPromise;
-            } finally {
+            const release = () => {
               if (this.refreshPromises.get(refreshKey) === refreshPromise) {
                 this.refreshPromises.delete(refreshKey);
               }
-            }
+            };
+            void refreshPromise.then(release, release);
           }
+          current = await waitForPromise(refreshPromise, signal);
         } catch (error) {
           // Cancellation belongs to the caller and must not be converted into a
           // successful auth lookup using the old token.
@@ -319,7 +420,19 @@ export class OAuthAuthManager {
           // Proactive rotation is best-effort. If the access token is still
           // valid, keep serving instead of turning a transient token-endpoint
           // failure into an immediate provider outage.
-          if (options.forceRefresh || current.expires <= Date.now()) throw error;
+          if (options.forceRefresh || current.expires <= Date.now()) {
+            if (
+              error instanceof OAuthAuthenticationError &&
+              this.refreshBackoffs.get(refreshKey)?.retryAt === error.retryAt
+            ) {
+              await CooldownManager.getInstance().setOAuthCooldown(
+                provider,
+                resolvedAccountId,
+                error.retryAt
+              );
+            }
+            throw error;
+          }
           logger.warn(
             `OAuth: Proactive refresh failed for ${provider}/${resolvedAccountId}; ` +
               `continuing with the still-valid access token.`
@@ -334,8 +447,9 @@ export class OAuthAuthManager {
 
     const auth = await descriptor.oauth.toAuth({ ...current, type: 'oauth' } as OAuthCredential);
     if (!auth.apiKey) {
-      throw new Error(
-        `OAuth: could not derive an API key for provider '${provider}' and account '${resolvedAccountId}'.`
+      throw new OAuthAuthenticationError(
+        `OAuth: could not derive an API key for provider '${provider}' and account '${resolvedAccountId}'.`,
+        0
       );
     }
 
@@ -373,10 +487,18 @@ export class OAuthAuthManager {
     refreshKey: string,
     signal: AbortSignal
   ): Promise<OAuthCredentials> {
+    let started = false;
     try {
       const refreshed = await this.runProviderRefresh(
         provider,
-        () => refresh({ ...credentials, type: 'oauth' } as OAuthCredential, signal),
+        () => {
+          // Once sent, rotation belongs to the account, not the initiating request.
+          started = true;
+          return refresh(
+            { ...credentials, type: 'oauth' } as OAuthCredential,
+            AbortSignal.timeout(ROTATION_TIMEOUT_MS)
+          );
+        },
         signal
       );
       if (!refreshed.access || !Number.isFinite(refreshed.expires)) {
@@ -392,13 +514,24 @@ export class OAuthAuthManager {
         `OAuth: getApiKey for ${provider}/${accountId} — token WAS refreshed. ` +
           `new_refresh=${current.refresh ? `present(${current.refresh.length} chars)` : 'MISSING'}`
       );
-      this.authData[provider]!.accounts[accountId] = current;
-      this.lastRefreshAt.set(refreshKey, Date.now());
-      this.refreshBackoffs.delete(refreshKey);
-      await this.saveToDatabase(provider, accountId, current);
-      return current;
+      return this.withStorage(async () => {
+        const active = this.getCredentials(provider, accountId);
+        if (!active)
+          throw new OAuthAuthenticationError('OAuth credentials removed during refresh', 0);
+        if (active !== credentials) return active;
+        this.authData[provider]!.accounts[accountId] = current;
+        this.lastRefreshAt.set(refreshKey, Date.now());
+        this.refreshBackoffs.delete(refreshKey);
+        await this.persistRotation(provider, accountId, current);
+        await CooldownManager.getInstance().clearOAuthCooldown(provider, accountId);
+        return current;
+      });
     } catch (error) {
-      if (signal.aborted) throw error;
+      if (!started && signal.aborted) throw error;
+      const active = this.getCredentials(provider, accountId);
+      if (!active)
+        throw new OAuthAuthenticationError('OAuth credentials removed during refresh', 0);
+      if (active !== credentials) return active;
 
       const previousFailures = this.refreshBackoffs.get(refreshKey)?.consecutiveFailures ?? 0;
       const consecutiveFailures = previousFailures + 1;
@@ -406,15 +539,22 @@ export class OAuthAuthManager {
         REFRESH_RETRY_BACKOFF_INITIAL_MS * 2 ** (consecutiveFailures - 1),
         REFRESH_RETRY_BACKOFF_MAX_MS
       );
-      this.refreshBackoffs.set(refreshKey, {
-        consecutiveFailures,
-        retryAt: Date.now() + delayMs,
+      const retryAt = Date.now() + delayMs;
+      this.refreshBackoffs.set(refreshKey, { consecutiveFailures, retryAt });
+      const reason = refreshFailureReason(error);
+      await recordOAuthEvent(provider, accountId, 'refresh_failed', {
+        retryAt,
+        reason,
+        expiresAt: credentials.expires,
       });
       logger.warn(
-        `OAuth: Refresh failed for ${provider}/${accountId}; backing off for ` +
+        `OAuth: Refresh failed for ${provider}/${accountId} (${reason}); backing off for ` +
           `${Math.round(delayMs / 1000)}s before another token-endpoint attempt.`
       );
-      throw error;
+      throw new OAuthAuthenticationError(
+        `OAuth: refresh failed for ${provider}/${accountId}: ${reason.replace(/^http_/, 'HTTP ')}`,
+        retryAt
+      );
     }
   }
 
@@ -453,7 +593,7 @@ export class OAuthAuthManager {
       }
     });
 
-    return waitForPromise(refresh, signal);
+    return refresh;
   }
 
   getCredentials(provider: OAuthProvider, accountId?: string | null): OAuthCredentials | null {
@@ -483,15 +623,19 @@ export class OAuthAuthManager {
       return false;
     }
 
-    try {
-      await ConfigService.getInstance().deleteOAuthCredentials(provider, accountId);
-    } catch (error: any) {
-      if (!error?.message?.includes('no such table')) {
-        throw error;
+    return this.withStorage(async () => {
+      try {
+        await ConfigService.getInstance().deleteOAuthCredentials(provider, accountId);
+      } catch (error: any) {
+        if (!error?.message?.includes('no such table')) {
+          throw error;
+        }
       }
-    }
 
-    return this.evictCredentials(provider, accountId);
+      const removed = this.evictCredentials(provider, accountId);
+      if (removed) await recordOAuthEvent(provider, accountId, 'deleted');
+      return removed;
+    });
   }
 
   /**
@@ -513,6 +657,7 @@ export class OAuthAuthManager {
     delete providerRecord.accounts[id];
     const refreshKey = `${provider}/${id}`;
     this.lastRefreshAt.delete(refreshKey);
+    this.pendingWrites.delete(refreshKey);
     this.refreshPromises.delete(refreshKey);
     this.refreshBackoffs.delete(refreshKey);
     if (Object.keys(providerRecord.accounts).length === 0) {
@@ -523,6 +668,6 @@ export class OAuthAuthManager {
   }
 
   async reload(): Promise<void> {
-    await this.loadFromDatabaseAsync();
+    await this.withStorage(() => this.loadFromDatabaseAsync());
   }
 }

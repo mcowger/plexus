@@ -10492,6 +10492,117 @@
         "operationId": "getV0ManagementOauthCredentialsStatus"
       }
     },
+    "/v0/management/oauth/events": {
+      "get": {
+        "tags": [
+          "Management — OAuth"
+        ],
+        "summary": "List OAuth lifecycle events (admin only)",
+        "description": "Returns the stored history of OAuth logins, token refreshes, failures and\ndeletions, newest first. The newest 200 events are kept for each\nprovider/account pair. Events never include tokens or error messages.\n\n**Admin only** — limited principals receive 403.\n",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "providerId",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only events for this OAuth provider."
+          },
+          {
+            "in": "query",
+            "name": "accountId",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only events for this account."
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "accountId": {
+                            "type": "string"
+                          },
+                          "event": {
+                            "type": "string",
+                            "enum": [
+                              "login",
+                              "refresh",
+                              "refresh_failed",
+                              "persistence_failed",
+                              "persistence_recovered",
+                              "deleted"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "integer",
+                            "description": "Epoch ms."
+                          },
+                          "expiresAt": {
+                            "type": "integer",
+                            "description": "Access token expiry (epoch ms)."
+                          },
+                          "retryAt": {
+                            "type": "integer",
+                            "description": "Next retry time (epoch ms)."
+                          },
+                          "reason": {
+                            "type": "string",
+                            "description": "Short failure code."
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "Number of events returned."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "getV0ManagementOauthEvents"
+      }
+    },
     "/v0/management/oauth/models": {
       "get": {
         "tags": [
@@ -18765,7 +18876,7 @@
       },
       "Cooldown": {
         "type": "object",
-        "description": "Provider cooldown entry indicating a provider/model pair is temporarily unavailable due to consecutive failures.\n",
+        "description": "A provider or model is temporarily unavailable because of request failures, quota exhaustion, or OAuth refresh backoff.\n",
         "properties": {
           "provider": {
             "type": "string",
@@ -18773,7 +18884,14 @@
           },
           "model": {
             "type": "string",
-            "description": "Model name or alias that is in cooldown."
+            "description": "Model name or alias. Empty for a provider-wide cooldown."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "oauth_auth"
+            ],
+            "description": "Present for OAuth cooldowns. All models using the account share the retry deadline."
           },
           "expiry": {
             "type": "integer",
@@ -18785,7 +18903,7 @@
           },
           "consecutiveFailures": {
             "type": "integer",
-            "description": "Number of consecutive failures that triggered this cooldown. Resets to 0 on any successful request.\n"
+            "description": "Number of consecutive failures that triggered this cooldown. OAuth cooldowns report 0 because the token refresh policy sets their expiry.\n"
           }
         }
       },

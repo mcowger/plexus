@@ -17,10 +17,16 @@ describe('CooldownManager', () => {
 
   test('quota-exempt models ignore quota cooldowns but not request-failure cooldowns', async () => {
     setConfigForTesting({
-      providers: { p: { models: { free: { quota_cooldown_exempt: true }, paid: {} } } },
+      providers: {
+        p: { models: { free: { quota_cooldown_exempt: true }, paid: {} } },
+      },
       models: {},
       keys: {},
-      failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+      failover: {
+        enabled: false,
+        retryableStatusCodes: [],
+        retryableErrors: [],
+      },
       quotas: [],
     } as unknown as PlexusConfig);
     const cm = CooldownManager.getInstance();
@@ -34,13 +40,97 @@ describe('CooldownManager', () => {
     expect(await cm.isProviderHealthy('p', 'free')).toBe(false);
   });
 
+  describe('OAuth auth cooldown', () => {
+    const useOAuthProviders = () =>
+      setConfigForTesting({
+        providers: {
+          claude: {
+            api_base_url: 'oauth://',
+            oauth_provider: 'anthropic',
+            oauth_account: 'work',
+            models: { free: { quota_cooldown_exempt: true } },
+          },
+          sibling: {
+            api_base_url: 'oauth://',
+            oauth_provider: 'anthropic',
+            oauth_account: 'work',
+          },
+          other: {
+            api_base_url: 'oauth://',
+            oauth_provider: 'openai-codex',
+            oauth_account: 'work',
+          },
+        },
+        models: {},
+        keys: {},
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
+        quotas: [],
+      } as unknown as PlexusConfig);
+
+    test('blocks the account, including exempt models, until exactly retryAt', async () => {
+      useOAuthProviders();
+      const cm = CooldownManager.getInstance();
+      const retryAt = Date.now() + 60_000;
+      await cm.setOAuthCooldown('anthropic', 'work', retryAt);
+      await cm.markProviderSuccess('claude', '');
+
+      expect(await cm.isProviderHealthy('claude', 'free')).toBe(false);
+      expect(await cm.isProviderHealthy('sibling', 'any')).toBe(false);
+      expect(await cm.isProviderHealthy('other', 'any')).toBe(true);
+      expect(cm.getCooldowns().map((c) => [c.provider, c.expiry])).toEqual([
+        ['claude', retryAt],
+        ['sibling', retryAt],
+      ]);
+
+      CooldownManager.resetInstance();
+      const reloaded = CooldownManager.getInstance();
+      await reloaded.loadFromStorage();
+      setSystemTime(new Date(retryAt - 1));
+      expect(await reloaded.isProviderHealthy('claude', 'free')).toBe(false);
+      setSystemTime(new Date(retryAt));
+      expect(await reloaded.isProviderHealthy('claude', 'free')).toBe(true);
+    });
+
+    test('recovery clears legacy auth cooldowns but keeps unrelated ones', async () => {
+      useOAuthProviders();
+      const cm = CooldownManager.getInstance();
+      const legacy = "OAuth: Not authenticated for provider 'anthropic' and account 'work'.";
+      await cm.markProviderFailure('claude', 'legacy', 60_000, legacy);
+      await cm.markProviderFailure(
+        'claude',
+        'raw',
+        60_000,
+        'Anthropic token refresh request failed. status=400'
+      );
+      await cm.markProviderFailure('claude', 'grant', 60_000, '{"error":"invalid_grant"}');
+      await cm.markProviderFailure('claude', 'limited', 60_000, 'rate limited');
+      await cm.markProviderFailure('other', 'legacy', 60_000, legacy);
+      await cm.setOAuthCooldown('anthropic', 'work', Date.now() + 60_000);
+
+      await cm.clearOAuthCooldown('anthropic', 'work');
+
+      expect(cm.getCooldowns().map((c) => `${c.provider}/${c.model}`)).toEqual([
+        'claude/limited',
+        'other/legacy',
+      ]);
+    });
+  });
+
   describe('exponential backoff', () => {
     test('first failure uses initial duration (2 minutes default)', async () => {
       setConfigForTesting({
         providers: {},
         models: {},
         keys: {},
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -65,7 +155,11 @@ describe('CooldownManager', () => {
         providers: {},
         models: {},
         keys: {},
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -95,7 +189,11 @@ describe('CooldownManager', () => {
         models: {},
         keys: {},
         cooldown: { initialMinutes: 1, maxMinutes: 60 },
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -131,7 +229,11 @@ describe('CooldownManager', () => {
         models: {},
         keys: {},
         cooldown: { initialMinutes: 2, maxMinutes: 10 }, // 10 minute cap
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -160,7 +262,11 @@ describe('CooldownManager', () => {
         providers: {},
         models: {},
         keys: {},
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -206,7 +312,11 @@ describe('CooldownManager', () => {
         providers: {},
         models: {},
         keys: {},
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -236,7 +346,11 @@ describe('CooldownManager', () => {
         },
         models: {},
         keys: {},
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -273,7 +387,11 @@ describe('CooldownManager', () => {
         },
         models: {},
         keys: {},
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -290,7 +408,11 @@ describe('CooldownManager', () => {
         },
         models: {},
         keys: {},
-        failover: { enabled: false, retryableStatusCodes: [], retryableErrors: [] },
+        failover: {
+          enabled: false,
+          retryableStatusCodes: [],
+          retryableErrors: [],
+        },
         quotas: [],
       } as any);
 
@@ -367,7 +489,11 @@ describe('CooldownManager', () => {
         setConfigForTesting({
           ...originalConfig,
           providers: {
-            claude: { api_base_url: 'oauth://', api_key: 'oauth', oauth_provider: 'anthropic' },
+            claude: {
+              api_base_url: 'oauth://',
+              api_key: 'oauth',
+              oauth_provider: 'anthropic',
+            },
           },
         } as any);
 
@@ -437,7 +563,10 @@ describe('CooldownManager', () => {
         expect.objectContaining({ provider: 'ollama', model: 'llama3:8b' })
       );
       expect(cooldowns).toContainEqual(
-        expect.objectContaining({ provider: 'claude', model: 'claude-fable-5-1:high' })
+        expect.objectContaining({
+          provider: 'claude',
+          model: 'claude-fable-5-1:high',
+        })
       );
     });
   });

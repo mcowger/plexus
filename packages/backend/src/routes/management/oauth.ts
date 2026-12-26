@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { ConfigService } from '../../services/configuration/config-service';
 import { OAuthAuthManager } from '../../services/oauth/oauth-auth-manager';
+import { listOAuthEvents, OAUTH_EVENTS_PER_ACCOUNT } from '../../services/oauth/oauth-events';
 import { OAuthLoginSessionManager } from '../../services/oauth/oauth-login-session';
 import type { OAuthProvider, OAuthProviderId } from '../../services/oauth/oauth-providers';
 import {
@@ -36,6 +37,12 @@ const getModelsQuerySchema = z.object({
   // Which OAuth account to ask. Only Codex and Muse Code live discovery use
   // it; a blank value means "the provider's default account".
   accountId: z.string().optional(),
+});
+
+const listEventsQuerySchema = z.object({
+  providerId: z.string().optional(),
+  accountId: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(OAUTH_EVENTS_PER_ACCOUNT).default(50),
 });
 
 const toProviderResponse = (provider: {
@@ -133,6 +140,18 @@ export async function registerOAuthRoutes(
         ...(typeof expiresAt === 'number' && expiresAt > 0 ? { expiresAt } : {}),
       },
     });
+  });
+
+  fastify.get('/v0/management/oauth/events', async (request, reply) => {
+    const parsed = listEventsQuerySchema.safeParse(request.query);
+    if (!parsed.success) {
+      return reply
+        .code(400)
+        .send({ error: 'Invalid query parameters', details: parsed.error.issues });
+    }
+    const { providerId, accountId, limit } = parsed.data;
+    const events = await listOAuthEvents({ provider: providerId, accountId, limit });
+    return reply.send({ data: events, total: events.length });
   });
 
   fastify.get('/v0/management/oauth/sessions/:id', async (request, reply) => {

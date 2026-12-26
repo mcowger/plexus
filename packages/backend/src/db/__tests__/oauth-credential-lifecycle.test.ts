@@ -77,6 +77,7 @@ describe('ConfigRepository OAuth credential upsert', () => {
       accessToken: 'access-2',
       refreshToken: 'refresh-2',
       expiresAt: 2100000000,
+      updatedAt: expect.any(Number),
     });
   });
 

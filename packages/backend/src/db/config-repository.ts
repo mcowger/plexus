@@ -40,7 +40,8 @@ export interface OAuthCredentialsData {
   accessToken: string;
   refreshToken: string;
   enterpriseUrl?: string;
-  expiresAt: number; // epoch seconds
+  expiresAt: number; // epoch milliseconds
+  updatedAt?: number;
 }
 
 export interface McpKeyConfig {
@@ -773,6 +774,7 @@ export class ConfigRepository {
       refreshToken: decrypt(row.refreshToken),
       enterpriseUrl: row.enterpriseUrl ?? undefined,
       expiresAt: row.expiresAt,
+      updatedAt: Number(row.updatedAt),
     };
   }
 
