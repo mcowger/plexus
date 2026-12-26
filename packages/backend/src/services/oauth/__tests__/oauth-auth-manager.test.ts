@@ -181,6 +181,11 @@ describe('OAuthAuthManager', () => {
     pending.resolve(refreshedCredentials);
     expect(await request).toBe('login');
     expect(mocks.configService.setOAuthCredentials).toHaveBeenCalledTimes(1);
+    expect(mocks.configService.setOAuthCredentials).toHaveBeenCalledWith(
+      'anthropic',
+      'personal',
+      expect.objectContaining({ lastLoginAt: expect.any(Number) })
+    );
   });
 
   it('blocks only after access expires, until the original retry deadline, then clears auth on login', async () => {
@@ -351,6 +356,8 @@ describe('OAuthAuthManager', () => {
     ['ETIMEDOUT', 'timeout'],
     ['ECONNRESET', 'connection_error'],
     ['status=503', 'http_503'],
+    ['status=400 invalid_refresh_token', 'invalid_refresh_token'],
+    ['status=401', 'http_401'],
   ] as const) {
     it(`records a sanitized ${reason} when rotation fails`, async () => {
       mocks.refresh.mockRejectedValueOnce(

@@ -108,6 +108,7 @@ export const api = {
   getOAuthProviders: settingsApi.getOAuthProviders,
   startOAuthSession: settingsApi.startOAuthSession,
   deleteOAuthCredentials: settingsApi.deleteOAuthCredentials,
+  getAnthropicLoginAlerts: settingsApi.getAnthropicLoginAlerts,
   getOAuthCredentialStatus: settingsApi.getOAuthCredentialStatus,
   getOAuthSession: settingsApi.getOAuthSession,
   submitOAuthPrompt: settingsApi.submitOAuthPrompt,

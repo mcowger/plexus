@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { AnthropicLoginAlert } from '../../contexts/AnthropicAlerts';
 import type { Meter, QuotaCheckerInfo } from '../../types/quota';
 import { AllowanceMeterRow } from './AllowanceMeterRow';
 import {
@@ -61,6 +62,9 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
               <div className="text-text-secondary break-words" title={providerName}>
                 {providerName}
               </div>
+            )}
+            {quota.oauthProvider === 'anthropic' && (
+              <AnthropicLoginAlert accountId={quota.oauthAccountId || providerName} />
             )}
           </div>
         );

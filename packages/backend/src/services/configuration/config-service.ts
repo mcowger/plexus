@@ -91,6 +91,7 @@ export class ConfigService {
    * Must be called once during startup, after DB is initialized.
    */
   async initialize(): Promise<void> {
+    await this.repo.backfillOAuthLoginTimes();
     await this.executeRebuild();
     logger.debug('ConfigService initialized from database');
   }
