@@ -39,13 +39,8 @@ import { formatLargeNumber } from '../../lib/api';
 import { formatApiTypeLabel } from '../../lib/apiFormats';
 import { copyToClipboard, isClipboardAvailable } from '../../lib/clipboard';
 import { useCurrency } from '../../lib/CurrencyContext';
-import {
-  formatBytes,
-  formatCostIn,
-  formatMs,
-  formatTPS,
-  resolveProgressBytesPerToken,
-} from '../../lib/format';
+import { formatBytes, formatMs, formatTPS, resolveProgressBytesPerToken } from '../../lib/format';
+import { parseToolNames } from '../../lib/sessions';
 import { CostToolTip } from '../ui/CostToolTip';
 import { PerformanceToolTip } from '../ui/PerformanceToolTip';
 import { ApiTypeIcon } from './ApiTypeIcon';
@@ -59,7 +54,6 @@ import {
   getEffectiveTokensPerSec,
   getServiceTierDisplay,
   hasUpstreamRewrite,
-  parseToolNames,
 } from './helpers';
 import { ServiceTierIndicator } from './ServiceTierIndicator';
 import type { DesktopLogRowProps } from './types';
@@ -80,26 +74,16 @@ export const DesktopLogRow = React.memo(
   }: DesktopLogRowProps) => {
     const shows = (id: LogViewId) => showsLogItem(hidden, id);
     const { currency, rate, symbol } = useCurrency();
-    const costBreakdown = {
-      input:
-        log.costInput === 0
-          ? `${symbol}-.----`
-          : formatCostIn(log.costInput || 0, { currency, rate, symbol, decimals: 4 }),
-      output:
-        log.costOutput === 0
-          ? `${symbol}-.----`
-          : formatCostIn(log.costOutput || 0, { currency, rate, symbol, decimals: 4 }),
-      cached:
-        log.costCached === 0
-          ? `${symbol}-.----`
-          : formatCostIn(log.costCached || 0, { currency, rate, symbol, decimals: 4 }),
-      cacheWrite:
-        log.costCacheWrite === 0
-          ? `${symbol}-.----`
-          : formatCostIn(log.costCacheWrite || 0, { currency, rate, symbol, decimals: 4 }),
-    };
     const formatCost = (cost: number, decimals: number) =>
       formatLogCost(cost, { currency, rate, symbol, decimals }, costDecimals);
+    const formatBreakdown = (cost: number | null | undefined) =>
+      cost === 0 ? `${symbol}-.----` : formatCost(cost || 0, 4);
+    const costBreakdown = {
+      input: formatBreakdown(log.costInput),
+      output: formatBreakdown(log.costOutput),
+      cached: formatBreakdown(log.costCached),
+      cacheWrite: formatBreakdown(log.costCacheWrite),
+    };
     const costParts = [
       { id: 'cost.input', label: 'Input', value: log.costInput, Icon: CloudUpload },
       { id: 'cost.output', label: 'Output', value: log.costOutput, Icon: CloudDownload },
@@ -291,7 +275,7 @@ export const DesktopLogRow = React.memo(
                   />
                 </div>
               </div>
-              <div className="hidden min-[1150px]:block">
+              <div>
                 {(shows('api.stream') || shows('api.translation')) && (
                   <div
                     style={{
@@ -789,7 +773,7 @@ export const DesktopLogRow = React.memo(
           </td>
         )}
         {shows('meta') && (
-          <td className="border-border-glass text-text hidden min-w-0 overflow-hidden border-b px-2 py-1.5 text-center align-middle min-[1150px]:table-cell">
+          <td className="border-border-glass text-text min-w-0 overflow-hidden border-b px-2 py-1.5 text-center align-middle">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
               {/* Row 1: Messages and Tool calls */}
               <div style={{ display: 'flex', gap: '6px' }}>

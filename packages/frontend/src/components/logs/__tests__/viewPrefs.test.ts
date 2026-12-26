@@ -26,7 +26,6 @@ describe('parseHiddenLogItems', () => {
   it('adds the identifier column only once one of its values is shown', () => {
     expect(showsIdColumn(parseHiddenLogItems(null))).toBe(false);
     expect(showsIdColumn(parseHiddenLogItems('["ids.sourceIp"]'))).toBe(true);
-    expect(showsIdColumn(parseHiddenLogItems('["ids.sourceIp","ids"]'))).toBe(false);
   });
 });
 

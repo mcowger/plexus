@@ -85,6 +85,7 @@ export const LOG_VIEW_GROUPS = [
   {
     id: 'ids',
     label: 'Identifiers',
+    headingOnly: true,
     items: [
       { id: 'ids.request', label: 'Request ID', defaultHidden: true },
       { id: 'ids.clientRequest', label: 'Client request ID', defaultHidden: true },
@@ -97,12 +98,12 @@ export const LOG_VIEW_GROUPS = [
 ] as const;
 
 type LogViewGroup = (typeof LOG_VIEW_GROUPS)[number];
-export type LogColumnId = Exclude<LogViewGroup, { locked: true }>['id'];
+export type LogColumnId = Exclude<LogViewGroup, { locked: true } | { headingOnly: true }>['id'];
 export type LogViewId = LogColumnId | LogViewGroup['items'][number]['id'];
 
 const KNOWN_IDS = new Set<string>(
   LOG_VIEW_GROUPS.flatMap((group) => [
-    ...('locked' in group ? [] : [group.id]),
+    ...('locked' in group || 'headingOnly' in group ? [] : [group.id]),
     ...group.items.map((item) => item.id),
   ])
 );
@@ -116,6 +117,20 @@ export const DEFAULT_HIDDEN_LOG_ITEMS: ReadonlySet<LogViewId> = new Set(
 /** IDs in exactly one of the two sets. Converts between hidden items and user toggles. */
 const difference = (a: ReadonlySet<LogViewId>, b: ReadonlySet<LogViewId>) =>
   new Set([...[...a].filter((id) => !b.has(id)), ...[...b].filter((id) => !a.has(id))]);
+
+/** Toggles that change the mobile cards. Their details popup always shows everything. */
+export const MOBILE_LOG_ITEMS: ReadonlySet<LogViewId> = new Set<LogViewId>([
+  'date',
+  'date.time',
+  'model.route',
+  'model.effort',
+  'cost',
+  'cost.total',
+  'perf',
+  'perf.duration',
+  'perf.tps',
+  'perf.e2e',
+]);
 
 /** A value is shown only when neither it nor its column is hidden. */
 export const showsLogItem = (hidden: ReadonlySet<LogViewId>, id: LogViewId): boolean =>
@@ -142,8 +157,17 @@ export const parseHiddenLogItems = (stored: string | null): ReadonlySet<LogViewI
 export const parseCostDecimals = (stored: string | null): number | null =>
   COST_ROUND_UP_DECIMALS.find((decimals) => String(decimals) === stored) ?? null;
 
+export interface LogViewPrefs {
+  hidden: ReadonlySet<LogViewId>;
+  costDecimals: number | null;
+  setCostDecimals: (decimals: number | null) => void;
+  isDefault: boolean;
+  setVisible: (id: LogViewId, visible: boolean) => void;
+  reset: () => void;
+}
+
 /** Only toggles are stored, so anything added later gets its own default. */
-export const useLogViewPrefs = () => {
+export const useLogViewPrefs = (): LogViewPrefs => {
   const [hidden, setHidden] = useState<ReadonlySet<LogViewId>>(() =>
     parseHiddenLogItems(localStorage.getItem(LOG_VIEW_STORAGE_KEY))
   );

@@ -154,7 +154,7 @@ export const Logs = () => {
   // progressTick is incremented to trigger re-renders when progress data changes.
   // The value itself is intentionally unused; only the setter is called.
   const [, setProgressTick] = useState(0);
-  const [liveTick, setLiveTick] = useState(0);
+  const [, setLiveTick] = useState(0);
   const hasUnfrozenPendingLogs = logs.some(
     (log) => log.responseStatus === 'pending' && log.durationMs == null
   );
@@ -173,13 +173,13 @@ export const Logs = () => {
   const columnCount =
     1 +
     LOG_VIEW_GROUPS.filter((group) =>
-      group.id === 'ids' ? showsIds : 'locked' in group || !hidden.has(group.id)
+      'headingOnly' in group ? showsIds : 'locked' in group || !hidden.has(group.id)
     ).length;
   const { currency, rate } = useCurrency();
   const tableRef = useLockedColumnWidths({
     loading,
     resetKey: [...hidden, costDecimals, currency, rate].join(),
-    content: [logs, liveTick],
+    content: [logs],
   });
 
   useEffect(() => {
@@ -620,7 +620,8 @@ export const Logs = () => {
   const handleViewChange = (id: LogViewId, visible: boolean) => {
     setVisible(id, visible);
     // A hidden sort column would silently pause live updates.
-    if (!visible && id === SORT_FIELD_COLUMNS[sortBy]) {
+    const isDefaultSort = sortBy === 'date' && sortDir === 'desc';
+    if (!visible && !isDefaultSort && id === SORT_FIELD_COLUMNS[sortBy]) {
       updateOffset(0);
       setSortBy('date');
       setSortDir('desc');
@@ -647,6 +648,7 @@ export const Logs = () => {
         actions={
           <>
             <LogViewOptions
+              mobile={!isDesktop}
               hidden={hidden}
               onChange={handleViewChange}
               onReset={resetView}
@@ -970,7 +972,7 @@ export const Logs = () => {
                   {shows('tokens') && <col />}
                   {shows('cost') && <col />}
                   {shows('perf') && <col />}
-                  {shows('meta') && <col className="hidden min-[1150px]:table-column" />}
+                  {shows('meta') && <col />}
                   {showsIds && <col />}
                   {shows('delete') && <col />}
                 </colgroup>
@@ -1015,7 +1017,7 @@ export const Logs = () => {
                       </th>
                     )}
                     {shows('meta') && (
-                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary hidden border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase min-[1150px]:table-cell">
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
                         Meta
                       </th>
                     )}

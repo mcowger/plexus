@@ -41,7 +41,7 @@ export const useLockedColumnWidths = ({
 
   const fit = useCallback(() => {
     const container = table?.parentElement;
-    const headers = table?.tHead?.rows[0]?.cells;
+    const headers = table?.querySelectorAll('thead th');
     if (!table || !container || !headers) return;
 
     const cols = Array.from(table.querySelectorAll('col'));

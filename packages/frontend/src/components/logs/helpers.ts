@@ -184,13 +184,3 @@ export const formatLogCost = (
   const rounded = Math.ceil(Number((costUsd * options.rate * scale).toPrecision(12))) / scale;
   return formatCostIn(rounded, { ...options, rate: 1, decimals: roundUpDecimals });
 };
-
-/** Tool names are stored as a JSON array in call order. */
-export const parseToolNames = (stored: string | null | undefined): string[] => {
-  try {
-    const parsed: unknown = JSON.parse(stored ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((name) => typeof name === 'string') : [];
-  } catch {
-    return [];
-  }
-};

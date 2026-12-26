@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
+import { parseToolNames } from '../../../lib/sessions';
 import {
   formatReasoningEffort,
   getAttemptIndicatorLabel,
@@ -271,5 +272,14 @@ describe('hasUpstreamRewrite', () => {
         upstreamModel: 'route-model',
       })
     ).toBe(false);
+  });
+});
+
+describe('parseToolNames', () => {
+  it('keeps only string names and tolerates bad stored values', () => {
+    expect(parseToolNames('["read",1,null,"bash"]')).toEqual(['read', 'bash']);
+    for (const stored of [null, undefined, '', '{oops', '{"a":1}']) {
+      expect(parseToolNames(stored)).toEqual([]);
+    }
   });
 });

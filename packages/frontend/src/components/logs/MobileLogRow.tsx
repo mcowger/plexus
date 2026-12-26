@@ -15,6 +15,7 @@ import React, { useRef, useState } from 'react';
 import { formatApiTypeLabel } from '../../lib/apiFormats';
 import { useCurrency } from '../../lib/CurrencyContext';
 import { formatMs, formatTPS, resolveProgressBytesPerToken } from '../../lib/format';
+import { parseToolNames } from '../../lib/sessions';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import {
@@ -23,7 +24,6 @@ import {
   formatReasoningEffort,
   getServiceTierDisplay,
   hasUpstreamRewrite,
-  parseToolNames,
 } from './helpers';
 import type { LogRowProps } from './types';
 import { type LogViewId, showsLogItem } from './viewPrefs';
@@ -190,6 +190,12 @@ export const MobileLogRow = React.memo(
     const badge = Object.hasOwn(STATUS_BADGES, status) ? STATUS_BADGES[status] : undefined;
     const { Icon: StatusIcon, color: statusColor } = badge ?? ERROR_STATUS_BADGE;
 
+    const hasTimingOrCost =
+      shows('date.time') ||
+      (shows('perf.duration') && !!duration) ||
+      (shows('cost.total') && !!cost);
+    const showsProvider = shows('model.route') && !!provider;
+
     return (
       <article
         className={clsx(
@@ -207,7 +213,7 @@ export const MobileLogRow = React.memo(
         >
           <span className="flex w-full min-w-0 items-center gap-1.5">
             <span className="text-text min-w-0 flex-1 truncate text-sm font-medium">{alias}</span>
-            {shows('perf.e2e') && throughput && (
+            {shows(status === 'pending' ? 'perf.tps' : 'perf.e2e') && throughput && (
               <span className="text-text-secondary shrink-0 text-xs tabular-nums">
                 <span className="sr-only">
                   {status === 'pending' ? 'Estimated throughput: ' : 'End-to-end throughput: '}
@@ -263,20 +269,24 @@ export const MobileLogRow = React.memo(
                 </span>
               </>
             )}
-            {shows('model.route') && provider && (
+            {showsProvider && (
               <span className="min-w-0 truncate" title={provider}>
-                <span className="mr-1.5" aria-hidden="true">
-                  ·
-                </span>
+                {hasTimingOrCost && (
+                  <span className="mr-1.5" aria-hidden="true">
+                    ·
+                  </span>
+                )}
                 <span className="sr-only">Provider: </span>
                 {provider}
               </span>
             )}
             {attemptCount > 1 && (
               <span className="hidden shrink-0 @min-[22rem]:inline">
-                <span className="mr-1.5" aria-hidden="true">
-                  ·
-                </span>
+                {(hasTimingOrCost || showsProvider) && (
+                  <span className="mr-1.5" aria-hidden="true">
+                    ·
+                  </span>
+                )}
                 {attemptCount} attempts
               </span>
             )}
