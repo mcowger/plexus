@@ -771,6 +771,13 @@
       "when": 1798256178801,
       "tag": "0109_add_oauth_events",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1798265712274,
+      "tag": "0110_auto_schema_update",
+      "breakpoints": true
     }
   ]
 }

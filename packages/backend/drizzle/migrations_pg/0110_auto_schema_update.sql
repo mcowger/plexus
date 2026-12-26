@@ -1,0 +1,1 @@
+ALTER TABLE "oauth_credentials" ADD COLUMN "last_login_at" bigint;
