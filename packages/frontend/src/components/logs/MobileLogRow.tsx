@@ -14,16 +14,19 @@ import React, { useRef, useState } from 'react';
 
 import { formatApiTypeLabel } from '../../lib/apiFormats';
 import { useCurrency } from '../../lib/CurrencyContext';
-import { formatCostIn, formatMs, formatTPS, resolveProgressBytesPerToken } from '../../lib/format';
+import { formatMs, formatTPS, resolveProgressBytesPerToken } from '../../lib/format';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import {
   formatDateSafely,
+  formatLogCost,
   formatReasoningEffort,
   getServiceTierDisplay,
   hasUpstreamRewrite,
+  parseToolNames,
 } from './helpers';
 import type { LogRowProps } from './types';
+import { type LogViewId, showsLogItem } from './viewPrefs';
 
 const COMPACT_EFFORTS: Partial<Record<string, string>> = {
   minimal: 'Min',
@@ -76,6 +79,7 @@ const MobileLogDetails = ({
   effort,
   duration,
   cost,
+  costParts,
   throughput,
 }: Pick<LogRowProps, 'log'> & {
   timestamp: string;
@@ -83,6 +87,7 @@ const MobileLogDetails = ({
   effort: string | null;
   duration: string | null;
   cost: string | null;
+  costParts: [string, string | null][];
   throughput: string | null;
 }) => {
   const provider = log.finalAttemptProvider ?? log.provider;
@@ -95,6 +100,7 @@ const MobileLogDetails = ({
     ['Timestamp', timestamp],
     [status === 'pending' ? 'Elapsed' : 'Duration', duration],
     ['Cost', cost],
+    ...costParts,
     ['Reasoning effort', effort],
     ['Route', [provider, routeModel].filter(Boolean).join(' / ')],
     ['Upstream model', hasUpstreamRewrite(log) ? log.upstreamModel : null],
@@ -104,6 +110,10 @@ const MobileLogDetails = ({
       log.requestPath && [log.requestMethod, log.requestPath].filter(Boolean).join(' '),
     ],
     ['Request ID', log.requestId],
+    ['Client request ID', log.clientRequestId],
+    ['Session ID', log.sessionId],
+    ['Sub-agent session ID', log.agentSessionId],
+    ['Source IP', log.sourceIp],
     ['Key name', log.apiKey],
     ['Incoming API', log.incomingApiType && formatApiTypeLabel(log.incomingApiType)],
     ['Outgoing API', log.outgoingApiType && formatApiTypeLabel(log.outgoingApiType)],
@@ -115,6 +125,8 @@ const MobileLogDetails = ({
     [status === 'pending' ? 'Estimated throughput' : 'End-to-end throughput', throughput],
     ['Messages', log.messageCount],
     ['Tool calls', log.toolCallsCount],
+    ['Tool names', parseToolNames(log.toolNames).join(', ')],
+    ['Energy', log.kwhUsed != null ? `${log.kwhUsed.toFixed(6)} kWh` : null],
   ];
 
   return (
@@ -140,7 +152,14 @@ export const MobileLogRow = React.memo(
     onError,
     onDebug,
     onRetryDetails,
-  }: LogRowProps & { onRetryDetails?: (log: LogRowProps['log']) => void }) => {
+    hidden,
+    costDecimals,
+  }: LogRowProps & {
+    costDecimals: number | null;
+    onRetryDetails?: (log: LogRowProps['log']) => void;
+    hidden: ReadonlySet<LogViewId>;
+  }) => {
+    const shows = (id: LogViewId) => showsLogItem(hidden, id);
     const { currency, rate, symbol } = useCurrency();
     const [detailsOpen, setDetailsOpen] = useState(false);
     const detailsButton = useRef<HTMLButtonElement>(null);
@@ -163,7 +182,9 @@ export const MobileLogRow = React.memo(
     const duration = durationMs === null ? null : formatMs(Math.max(0, durationMs));
     const throughput = getThroughput(log, status, progress);
     const costTotal = log.costTotal ?? null;
-    const cost = costTotal === null ? null : formatCostIn(costTotal, { currency, rate, symbol });
+    const formatCost = (value: number | null | undefined) =>
+      value == null ? null : formatLogCost(value, { currency, rate, symbol }, costDecimals);
+    const cost = formatCost(costTotal);
     const provider = log.finalAttemptProvider ?? log.provider;
     const attemptCount = log.attemptCount ?? 0;
     const badge = Object.hasOwn(STATUS_BADGES, status) ? STATUS_BADGES[status] : undefined;
@@ -186,7 +207,7 @@ export const MobileLogRow = React.memo(
         >
           <span className="flex w-full min-w-0 items-center gap-1.5">
             <span className="text-text min-w-0 flex-1 truncate text-sm font-medium">{alias}</span>
-            {throughput && (
+            {shows('perf.e2e') && throughput && (
               <span className="text-text-secondary shrink-0 text-xs tabular-nums">
                 <span className="sr-only">
                   {status === 'pending' ? 'Estimated throughput: ' : 'End-to-end throughput: '}
@@ -194,7 +215,7 @@ export const MobileLogRow = React.memo(
                 {throughput}
               </span>
             )}
-            {shortEffort && (
+            {shows('model.effort') && shortEffort && (
               <span className="inline-flex max-w-20 shrink-0 items-center gap-1 rounded bg-purple-500/15 px-1.5 py-0.5 text-xs font-medium text-purple-300">
                 <BrainCog size={12} className="shrink-0" aria-hidden="true" />
                 <span className="sr-only">Reasoning effort: {effort}</span>
@@ -215,12 +236,14 @@ export const MobileLogRow = React.memo(
             </span>
           </span>
           <span className="text-text-secondary flex w-full min-w-0 items-center gap-1.5 text-xs tabular-nums">
-            <time className="shrink-0" dateTime={log.date}>
-              {time}
-            </time>
-            {duration && (
+            {shows('date.time') && (
+              <time className="shrink-0" dateTime={log.date}>
+                {time}
+              </time>
+            )}
+            {shows('perf.duration') && duration && (
               <>
-                <span aria-hidden="true">·</span>
+                {shows('date.time') && <span aria-hidden="true">·</span>}
                 <span className="shrink-0">
                   <span className="sr-only">
                     {status === 'pending' ? 'Elapsed: ' : 'Duration: '}
@@ -229,16 +252,18 @@ export const MobileLogRow = React.memo(
                 </span>
               </>
             )}
-            {cost && (
+            {shows('cost.total') && cost && (
               <>
-                <span aria-hidden="true">·</span>
+                {(shows('date.time') || (shows('perf.duration') && duration)) && (
+                  <span aria-hidden="true">·</span>
+                )}
                 <span className="shrink-0">
                   <span className="sr-only">Cost: </span>
                   {cost}
                 </span>
               </>
             )}
-            {provider && (
+            {shows('model.route') && provider && (
               <span className="min-w-0 truncate" title={provider}>
                 <span className="mr-1.5" aria-hidden="true">
                   ·
@@ -309,6 +334,13 @@ export const MobileLogRow = React.memo(
               effort={effort}
               duration={duration}
               cost={cost}
+              costParts={[
+                ['Input cost', formatCost(log.costInput)],
+                ['Output cost', formatCost(log.costOutput)],
+                ['Cached cost', formatCost(log.costCached)],
+                ['Cache write cost', formatCost(log.costCacheWrite)],
+                ['Provider-reported cost', formatCost(log.providerReportedCost)],
+              ]}
             />
           </Modal>
         )}

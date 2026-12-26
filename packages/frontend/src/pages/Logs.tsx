@@ -17,18 +17,18 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
 import {
-  DESKTOP_API_COLUMN_WIDTH,
-  DESKTOP_COST_COLUMN_WIDTH,
-  DESKTOP_DATE_COLUMN_WIDTH,
-  DESKTOP_DELETE_COLUMN_WIDTH,
-  DESKTOP_PERF_COLUMN_WIDTH,
-  DESKTOP_STATUS_COLUMN_WIDTH,
-  DESKTOP_TABLE_MIN_WIDTH,
-  DESKTOP_TOKENS_COLUMN_WIDTH,
   DesktopLogRow,
+  LOG_VIEW_GROUPS,
+  type LogColumnId,
+  type LogViewId,
+  LogViewOptions,
   MobileLogRow,
   PaginationControls,
   type ProgressUpdate,
+  showsIdColumn,
+  showsLogItem,
+  useLockedColumnWidths,
+  useLogViewPrefs,
 } from '../components/logs';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -41,10 +41,20 @@ import { Select } from '../components/ui/Select';
 import { useAuth } from '../contexts/AuthContext';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import { api, UsageRecord, type UsageSortDirection, type UsageSortField } from '../lib/api';
+import { useCurrency } from '../lib/CurrencyContext';
 
 const SSE_HEARTBEAT_TIMEOUT_MS = 30_000;
 const LIVE_DURATION_UPDATE_INTERVAL_MS = 500;
 const DESKTOP_LOGS_MEDIA_QUERY = '(min-width: 1024px)';
+
+const SORT_FIELD_COLUMNS: Record<UsageSortField, LogColumnId | null> = {
+  date: 'date',
+  apiKey: 'key',
+  incomingModelAlias: null,
+  provider: null,
+  costTotal: 'cost',
+  durationMs: 'perf',
+};
 
 const EMPTY_LOG_FILTERS = {
   apiKey: '',
@@ -144,11 +154,33 @@ export const Logs = () => {
   // progressTick is incremented to trigger re-renders when progress data changes.
   // The value itself is intentionally unused; only the setter is called.
   const [, setProgressTick] = useState(0);
-  const [, setLiveTick] = useState(0);
+  const [liveTick, setLiveTick] = useState(0);
   const hasUnfrozenPendingLogs = logs.some(
     (log) => log.responseStatus === 'pending' && log.durationMs == null
   );
   const isDesktop = useMediaQuery(DESKTOP_LOGS_MEDIA_QUERY);
+  const {
+    hidden,
+    costDecimals,
+    setCostDecimals,
+    setVisible,
+    reset: resetView,
+    isDefault: isDefaultView,
+  } = useLogViewPrefs();
+  const shows = (id: LogViewId) => showsLogItem(hidden, id);
+  const showsIds = showsIdColumn(hidden);
+  // The status column is always present and has no toggle.
+  const columnCount =
+    1 +
+    LOG_VIEW_GROUPS.filter((group) =>
+      group.id === 'ids' ? showsIds : 'locked' in group || !hidden.has(group.id)
+    ).length;
+  const { currency, rate } = useCurrency();
+  const tableRef = useLockedColumnWidths({
+    loading,
+    resetKey: [...hidden, costDecimals, currency, rate].join(),
+    content: [logs, liveTick],
+  });
 
   useEffect(() => {
     if (sseStatus !== 'connected' || !hasUnfrozenPendingLogs) return;
@@ -585,6 +617,16 @@ export const Logs = () => {
     );
   };
 
+  const handleViewChange = (id: LogViewId, visible: boolean) => {
+    setVisible(id, visible);
+    // A hidden sort column would silently pause live updates.
+    if (!visible && id === SORT_FIELD_COLUMNS[sortBy]) {
+      updateOffset(0);
+      setSortBy('date');
+      setSortDir('desc');
+    }
+  };
+
   const totalPages = Math.ceil(total / limit);
   const currentPage = Math.floor(offset / limit) + 1;
   const liveNow = hasUnfrozenPendingLogs ? Date.now() : undefined;
@@ -604,6 +646,14 @@ export const Logs = () => {
         className="py-2.5 sm:py-4"
         actions={
           <>
+            <LogViewOptions
+              hidden={hidden}
+              onChange={handleViewChange}
+              onReset={resetView}
+              isDefault={isDefaultView}
+              costDecimals={costDecimals}
+              onCostDecimalsChange={setCostDecimals}
+            />
             {/* SSE live-update connection status — only visible when on page 1, sorted by date desc */}
             {showLiveStatus && (
               <span
@@ -896,6 +946,8 @@ export const Logs = () => {
                       onError={handleError}
                       onDebug={handleDebug}
                       onRetryDetails={handleRetryDetailsMemo}
+                      hidden={hidden}
+                      costDecimals={costDecimals}
                     />
                   );
                 })
@@ -906,93 +958,91 @@ export const Logs = () => {
           {isDesktop && (
             <div className="app-log-results overflow-x-auto">
               <table
-                className="font-body w-full table-fixed border-collapse text-[13px]"
-                style={{ minWidth: DESKTOP_TABLE_MIN_WIDTH }}
+                ref={tableRef}
+                className="font-body group/logs w-full table-fixed border-collapse text-[13px]"
               >
                 <colgroup>
-                  <col style={{ width: DESKTOP_STATUS_COLUMN_WIDTH }} />
-                  <col style={{ width: DESKTOP_DATE_COLUMN_WIDTH }} />
                   <col />
-                  <col style={{ width: DESKTOP_API_COLUMN_WIDTH }} />
-                  <col />
-                  <col style={{ width: DESKTOP_TOKENS_COLUMN_WIDTH }} />
-                  <col style={{ width: DESKTOP_COST_COLUMN_WIDTH }} />
-                  <col style={{ width: DESKTOP_PERF_COLUMN_WIDTH }} />
-                  <col className="hidden min-[1150px]:table-column" />
-                  <col style={{ width: DESKTOP_DELETE_COLUMN_WIDTH }} />
+                  {shows('date') && <col />}
+                  {shows('key') && <col data-flex />}
+                  {shows('api') && <col />}
+                  <col data-flex />
+                  {shows('tokens') && <col />}
+                  {shows('cost') && <col />}
+                  {shows('perf') && <col />}
+                  {shows('meta') && <col className="hidden min-[1150px]:table-column" />}
+                  {showsIds && <col />}
+                  {shows('delete') && <col />}
                 </colgroup>
                 <thead>
                   <tr className="border-border border-b text-center">
-                    <th
-                      className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                      style={{ width: DESKTOP_STATUS_COLUMN_WIDTH }}
-                    >
+                    <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
                       <span className="sr-only">Status</span>
                       <Circle size={12} className="mx-auto" aria-hidden="true" />
                     </th>
-                    <th
-                      className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                      style={{ width: DESKTOP_DATE_COLUMN_WIDTH }}
-                    >
-                      {renderSortableHeader('Date', 'date')}
-                    </th>
-                    <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
-                      {renderSortableHeader('Key', 'apiKey')}
-                    </th>
-                    <th
-                      className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                      style={{ width: DESKTOP_API_COLUMN_WIDTH }}
-                    >
-                      API
-                    </th>
-                    <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                    {shows('date') && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        {renderSortableHeader('Date', 'date')}
+                      </th>
+                    )}
+                    {shows('key') && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        {renderSortableHeader('Key', 'apiKey')}
+                      </th>
+                    )}
+                    {shows('api') && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        API
+                      </th>
+                    )}
+                    <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
                       {renderSortableHeader('Model', 'incomingModelAlias')}
                     </th>
                     {/* <th style={{ padding: '6px' }}>Provider</th> */}
-                    <th
-                      className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                      style={{ width: DESKTOP_TOKENS_COLUMN_WIDTH }}
-                    >
-                      Tokens
-                    </th>
-                    <th
-                      className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                      style={{ width: DESKTOP_COST_COLUMN_WIDTH }}
-                    >
-                      {renderSortableHeader('Cost', 'costTotal')}
-                    </th>
-                    <th
-                      className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                      style={{
-                        width: DESKTOP_PERF_COLUMN_WIDTH,
-                        minWidth: DESKTOP_PERF_COLUMN_WIDTH,
-                      }}
-                    >
-                      {renderSortableHeader('Perf', 'durationMs')}
-                    </th>
-                    <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary hidden border-r border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase min-[1150px]:table-cell">
-                      Meta
-                    </th>
-                    <th
-                      className="border-border-glass bg-bg-hover text-text-secondary border-b px-1 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                      style={{ width: DESKTOP_DELETE_COLUMN_WIDTH }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'center' }}>
-                        <Trash2 size={12} />
-                      </div>
-                    </th>
+                    {shows('tokens') && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        Tokens
+                      </th>
+                    )}
+                    {shows('cost') && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        {renderSortableHeader('Cost', 'costTotal')}
+                      </th>
+                    )}
+                    {shows('perf') && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        {renderSortableHeader('Perf', 'durationMs')}
+                      </th>
+                    )}
+                    {shows('meta') && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary hidden border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase min-[1150px]:table-cell">
+                        Meta
+                      </th>
+                    )}
+                    {showsIds && (
+                      <th className="border-border-glass border-r-border-glass bg-bg-hover text-text-secondary border-r border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        IDs
+                      </th>
+                    )}
+                    {shows('delete') && (
+                      <th className="border-border-glass bg-bg-hover text-text-secondary border-b px-2 py-1.5 text-center text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase">
+                        <div style={{ display: 'flex', justifyContent: 'center' }}>
+                          <Trash2 size={12} />
+                        </div>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={10} className="p-5 text-center">
+                      <td colSpan={columnCount} className="p-5 text-center">
                         Loading...
                       </td>
                     </tr>
                   ) : logs.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="p-5 text-center">
+                      <td colSpan={columnCount} className="p-5 text-center">
                         No logs found
                       </td>
                     </tr>
@@ -1016,6 +1066,8 @@ export const Logs = () => {
                         onDebug={handleDebug}
                         onRetryDetails={handleRetryDetailsMemo}
                         onDelete={handleDeleteMemo}
+                        hidden={hidden}
+                        costDecimals={costDecimals}
                       />
                     ))
                   )}

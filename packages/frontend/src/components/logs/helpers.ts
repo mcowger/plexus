@@ -1,4 +1,5 @@
 import { getApiBaseType, isDecisionsTargetAccess } from '../../lib/apiFormats';
+import { formatCostIn, type FormatCostInOptions } from '../../lib/format';
 import type { UsageRecord } from '../../types/usage';
 
 const AGY_PROVIDER_SLUG = 'antigravity';
@@ -168,5 +169,28 @@ export const formatDateSafely = (dateStr: string | undefined | null) => {
     };
   } catch {
     return { time: 'Error', date: 'Date' };
+  }
+};
+
+/** Formats a USD cost, optionally rounding up in the display currency. */
+export const formatLogCost = (
+  costUsd: number,
+  options: FormatCostInOptions,
+  roundUpDecimals: number | null
+): string => {
+  if (roundUpDecimals === null) return formatCostIn(costUsd, options);
+  const scale = 10 ** roundUpDecimals;
+  // toPrecision drops float noise so exact values are not bumped up a step.
+  const rounded = Math.ceil(Number((costUsd * options.rate * scale).toPrecision(12))) / scale;
+  return formatCostIn(rounded, { ...options, rate: 1, decimals: roundUpDecimals });
+};
+
+/** Tool names are stored as a JSON array in call order. */
+export const parseToolNames = (stored: string | null | undefined): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(stored ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((name) => typeof name === 'string') : [];
+  } catch {
+    return [];
   }
 };
