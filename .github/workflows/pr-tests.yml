@@ -75,6 +75,8 @@ jobs:
       - name: Lint application and scripts
         run: bun run lint --quiet
 
+      - name: Generate missing migrations for the test databases
+        run: bun run generate-migrations --name auto_schema_update
       - name: Run tests
         run: bun test --parallel
 
