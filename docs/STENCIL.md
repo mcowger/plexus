@@ -47,6 +47,9 @@ by `/v1/models`; Plexus seeds them as `decisions` models with access
 `systemone`, only when the roster has at least one non-free model:
 `jev-latest`, `jev-1.16.0`, `jev-1.14.0`, `jev-1.13.0`, `gemini-decision-2`.
 
+For image-capable judges, see [Decisions and image assets](CONFIGURATION.md#decisions-and-image-assets)
+for the `assets` format, resizing rules, and per-image and request limits.
+
 ## Spotlight
 
 `GET /v1/spotlight` is an access check (204 when allowed). `POST /v1/spotlight`

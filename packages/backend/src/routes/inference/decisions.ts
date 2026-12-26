@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 
+import { normalizeDecisionsAssets } from '../../services/decisions-assets';
 import { Dispatcher } from '../../services/dispatch/dispatcher';
 import { applyRequestedServiceTierFromError } from '../../services/dispatch/service-tier-metadata';
 import { DebugManager } from '../../services/observability/debug-manager';
@@ -32,7 +33,7 @@ export async function registerDecisionsRoute(
   /**
    * POST /v1/decisions (alias: POST /v1/systemone)
    * Buffered Jev-style Decisions endpoint (questions and answers).
-   * Accepts `{model, state, questions}` on the System One protocol.
+   * Accepts `{model, state, questions, assets?}` on the System One protocol.
    */
   const handler = async (request: any, reply: any) => {
     const requestId = crypto.randomUUID();
@@ -87,6 +88,7 @@ export async function registerDecisionsRoute(
         model: parsed.data.model,
         state: parsed.data.state,
         questions: parsed.data.questions,
+        assets: parsed.data.assets,
         requestId,
         incomingApiType: 'decisions',
         originalBody: body,
@@ -110,6 +112,8 @@ export async function registerDecisionsRoute(
         }
         unifiedRequest = attachQuotaContext(unifiedRequest, quotaCheck.context);
       }
+
+      if (unifiedRequest.assets) await normalizeDecisionsAssets(unifiedRequest.assets, signal);
 
       const unifiedResponse = await dispatcher.dispatchDecisions(
         unifiedRequest,

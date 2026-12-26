@@ -1,5 +1,5 @@
 // Unified Message Types
-import type { DecisionsAnswer, DecisionsQuestion } from './decisions';
+import type { DecisionsAnswer, DecisionsIngress, DecisionsQuestion } from './decisions';
 
 export interface TextContent {
   type: 'text';
@@ -616,6 +616,7 @@ export interface UnifiedDecisionsRequest {
   model: string;
   state: string | Record<string, any> | any[];
   questions: Record<string, DecisionsQuestion>;
+  assets?: DecisionsIngress['assets'];
   // Internal tracking
   incomingApiType?: string;
   originalBody?: any;

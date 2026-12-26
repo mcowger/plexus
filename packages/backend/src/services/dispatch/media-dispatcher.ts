@@ -150,9 +150,8 @@ function decisionsEndpointForTarget(targetApiType: string | undefined): string {
 }
 
 /**
- * Builds the upstream Decisions body. Only the core fields (`model`,
- * `state`, `questions`) are sent: every upstream serves the same System One
- * protocol. The routed model always wins: neither the client body nor
+ * Builds the System One body from the routed model and caller's evaluation
+ * inputs, including optional image assets. Neither the client body nor
  * operator `extraBody` may override it, and the legacy OpenRouter-only
  * routing/observability fields (`provider`, `session_id`, `trace`, `user`)
  * are stripped even when an operator extra introduces them.
@@ -166,6 +165,7 @@ function buildDecisionsUpstreamPayload(
     state: request.state,
     questions: request.questions,
   };
+  if (request.assets) payload.assets = request.assets;
 
   const extraBodies = [
     route.config.extraBody,
@@ -184,6 +184,7 @@ function buildDecisionsUpstreamPayload(
       provider: _provider,
       state: _state,
       questions: _questions,
+      assets: _assets,
       session_id: _sessionId,
       trace: _trace,
       user: _user,
@@ -192,11 +193,6 @@ function buildDecisionsUpstreamPayload(
     Object.assign(payload, rest);
   }
 
-  // The routed model and the caller's evaluation input always win over
-  // operator extras.
-  payload.model = route.model;
-  payload.state = request.state;
-  payload.questions = request.questions;
   return payload;
 }
 
@@ -1823,9 +1819,9 @@ export class MediaDispatcher {
   /**
    * Dispatches buffered Jev-style Decisions requests.
    *
-   * Same failover/timeout/admission machinery as the image loop, but the
-   * payload is forwarded nearly verbatim: `{model, state, questions}` on the
-   * single System One protocol every upstream serves.
+   * Uses the image loop's failover, timeout and admission rules. Sends the
+   * routed model, state, questions and optional normalized assets over System
+   * One, adding TypeSafe-Danger-Zone-Images: true when assets are present.
    */
   async dispatchDecisions(
     request: UnifiedDecisionsRequest,
@@ -1900,13 +1896,16 @@ export class MediaDispatcher {
         }
 
         const attemptSignal = attemptTimeout.signal;
-        const send = () =>
-          fetchWithSession(url, {
+        const body = JSON.stringify(payload);
+        const send = () => {
+          if (request.assets) headers['TypeSafe-Danger-Zone-Images'] = 'true';
+          return fetchWithSession(url, {
             method: 'POST',
             signal: attemptSignal,
             headers,
-            body: JSON.stringify(payload),
+            body,
           });
+        };
         let response = await send();
         if (response.status === 401 && isOAuthRoute(route, targetApiType)) {
           // Revoked upstream before its local expiry: refresh once and retry.

@@ -148,6 +148,7 @@ Some providers support multiple API formats (OpenAI chat, Anthropic messages, em
 | `chat`              | OpenAI-compatible chat completions                                                        |
 | `messages`          | Anthropic Claude Messages API                                                             |
 | `embeddings`        | OpenAI-compatible embeddings (Gemini providers auto-transformed)                          |
+| `systemone`         | Decisions requests with typed questions and optional image assets                         |
 | `openai-images`     | OpenAI-compatible image generation and edits (`/images/generations`, `/images/edits`)     |
 | `openrouter-images` | Dedicated OpenRouter image endpoint (`/images`)                                           |
 | `codex-images`      | ChatGPT-subscription Codex Images backend; only valid on an `openai-codex` OAuth provider |
@@ -163,6 +164,36 @@ An incoming `/v1/images` request can also be served by a `chat` or `gemini` targ
 model declares it through `access_via` — Plexus picks the image transformer from the resolved target
 API type, not from the incoming request shape. The `api_base_url` map form must hold real URLs; an
 OAuth provider declares `oauth://` through the string form instead.
+
+### Decisions and image assets
+
+Send JSON to `POST /v1/decisions` or `POST /v1/systemone` with `model`, `state`, and `questions`.
+For image-capable models, add an `assets` object keyed by reference strings. For example, set
+`state` to `"photo-1"` and put the image in `assets["photo-1"].data_base64` as standard base64
+without a `data:` prefix. Plexus accepts JSON assets only, not multipart uploads.
+
+Reference every asset at least once. Jev accepts references in `state`, question `instructions`,
+and `criteria`, including inside longer strings. For other models on OpenRouter, use each
+reference as a separate string in the top-level `state` array.
+
+Plexus detects the format from the bytes. `type: "image"` and `format` are optional.
+PNG and JPEG files pass through unchanged when both sides are 280 to 1568 pixels, inclusive.
+Plexus scales other sizes proportionally to the nearest limit, adding white padding only when
+both sides can't fit otherwise. It sends resized images and other supported formats (including
+WebP, BMP, and the first frame of a GIF) as PNG. Requests with assets include the upstream
+header `TypeSafe-Danger-Zone-Images: true`.
+
+| Plexus limit                                                      | Maximum    | If exceeded                          |
+| ----------------------------------------------------------------- | ---------- | ------------------------------------ |
+| Incoming JSON body, including base64 and questions                | 30 MiB     | HTTP 413 (`context_length_exceeded`) |
+| Each image file after base64 decoding                             | 16 MiB     | HTTP 400                             |
+| Pixels per input image, before resizing                           | 16,777,216 | HTTP 400                             |
+| Combined base64 data for all assets after conversion and resizing | 32 MiB     | HTTP 400                             |
+
+PNG conversion can make a small upload exceed the combined limit. Plexus sets no fixed image
+count. [OpenRouter's System One API](https://openrouter.ai/docs/api/api-reference/systemone/submit-a-system-one-request)
+doesn't specify one. [TypeSafe's image limits](https://docs.typesafe.ai/images) also depend on
+context length and expanded request size. Each reuse of a reference counts again toward that size.
 
 ### OAuth Providers
 
