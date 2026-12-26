@@ -25,6 +25,7 @@ export * from './mcp-keys';
 export * from './mcp-server-sets';
 export * from './system-settings';
 export * from './oauth-credentials';
+export * from './oauth-events';
 export * from './pi-ai-custom-providers';
 export * from './pi-ai-custom-models';
 export * from './custom-checkers';

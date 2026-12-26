@@ -23,9 +23,25 @@ interface CooldownEntry {
   lastError?: string;
 }
 
+interface OAuthCooldownEntry {
+  providerType: string;
+  accountId: string;
+  retryAt: number;
+}
+
+// Storage-only provider value for OAuth auth rows; their model column holds the
+// [providerType, accountId] pair, so they never collide with provider cooldowns.
+const OAUTH_COOLDOWN_PROVIDER = '@oauth-auth';
+const OAUTH_COOLDOWN_REASON = 'OAuth authentication unavailable';
+
+// Auth failures that used to be recorded as ordinary target cooldowns.
+const LEGACY_OAUTH_AUTH_ERROR =
+  /OAuth: (Not authenticated for provider |refresh for \S+ is backed off |could not derive an API key for provider |refresh returned incomplete credentials for )/;
+
 export class CooldownManager {
   private static instance: CooldownManager;
   private cooldowns: Map<string, CooldownEntry> = new Map();
+  private oauthCooldowns: Map<string, OAuthCooldownEntry> = new Map();
   private db: ReturnType<typeof getDatabase> | null = null;
   private schema: any = null;
 
@@ -67,6 +83,18 @@ export class CooldownManager {
 
       this.cooldowns.clear();
       for (const row of rows) {
+        if (row.provider === OAUTH_COOLDOWN_PROVIDER) {
+          // A value set in memory during startup is newer than the stored one.
+          if (!this.oauthCooldowns.has(row.model)) {
+            const [providerType, accountId] = JSON.parse(row.model) as [string, string];
+            this.oauthCooldowns.set(row.model, {
+              providerType,
+              accountId,
+              retryAt: row.expiry,
+            });
+          }
+          continue;
+        }
         const key = CooldownManager.makeCooldownKey(row.provider, row.model || '');
         this.cooldowns.set(key, {
           expiry: row.expiry,
@@ -85,10 +113,131 @@ export class CooldownManager {
     return `${provider}:${model}`;
   }
 
-  private static parseCooldownKey(key: string): { provider: string; model: string } {
+  private static parseCooldownKey(key: string): {
+    provider: string;
+    model: string;
+  } {
     const sep = key.indexOf(':');
     if (sep === -1) return { provider: key, model: '' };
     return { provider: key.slice(0, sep), model: key.slice(sep + 1) };
+  }
+
+  /** The OAuth account a configured provider authenticates with, if it is an OAuth provider. */
+  private getOAuthKey(provider: string): string | undefined {
+    try {
+      const config = getConfig().providers?.[provider];
+      if (!config) return undefined;
+      const baseUrl = config.api_base_url;
+      if (
+        !config.oauth_provider &&
+        !(typeof baseUrl === 'string' && baseUrl.startsWith('oauth://'))
+      ) {
+        return undefined;
+      }
+      return JSON.stringify([
+        config.oauth_provider || provider,
+        config.oauth_account?.trim() || provider,
+      ]);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private getConfiguredProviders(): string[] {
+    try {
+      return Object.keys(getConfig().providers ?? {});
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Blocks every provider using this OAuth account until `retryAt`, including
+   * quota-exempt models. Independent of quota and request-failure cooldowns.
+   */
+  public async setOAuthCooldown(
+    providerType: string,
+    accountId: string,
+    retryAt: number
+  ): Promise<void> {
+    const key = JSON.stringify([providerType, accountId]);
+    if (this.oauthCooldowns.get(key)?.retryAt === retryAt) return;
+    this.oauthCooldowns.set(key, { providerType, accountId, retryAt });
+    logger.warn(
+      `OAuth ${providerType} account '${accountId}' unavailable until ${new Date(retryAt).toISOString()}`
+    );
+
+    try {
+      const db = this.ensureDb();
+      await db
+        .insert(this.schema.providerCooldowns)
+        .values({
+          provider: OAUTH_COOLDOWN_PROVIDER,
+          model: key,
+          expiry: retryAt,
+          consecutiveFailures: 0,
+          createdAt: Date.now(),
+          lastError: OAUTH_COOLDOWN_REASON,
+        })
+        .onConflictDoUpdate({
+          target: [this.schema.providerCooldowns.provider, this.schema.providerCooldowns.model],
+          set: { expiry: retryAt },
+        });
+    } catch (e) {
+      logger.error(
+        `Failed to persist OAuth cooldown for ${providerType} account '${accountId}'`,
+        e
+      );
+    }
+  }
+
+  /**
+   * Lifts the auth cooldown after recovery, along with target cooldowns that
+   * older releases recorded for the same auth failure. Other cooldowns remain.
+   */
+  public async clearOAuthCooldown(providerType: string, accountId: string): Promise<void> {
+    const oauthKey = JSON.stringify([providerType, accountId]);
+    await this.deleteOAuthCooldown(oauthKey);
+
+    for (const [key, entry] of this.cooldowns) {
+      if (!entry.lastError || !LEGACY_OAUTH_AUTH_ERROR.test(entry.lastError)) continue;
+      const { provider, model } = CooldownManager.parseCooldownKey(key);
+      if (this.getOAuthKey(provider) === oauthKey) await this.clearCooldownEntry(provider, model);
+    }
+  }
+
+  private async deleteOAuthCooldown(key: string): Promise<void> {
+    if (!this.oauthCooldowns.delete(key)) return;
+    try {
+      const db = this.ensureDb();
+      await db
+        .delete(this.schema.providerCooldowns)
+        .where(
+          and(
+            eq(this.schema.providerCooldowns.provider, OAUTH_COOLDOWN_PROVIDER),
+            eq(this.schema.providerCooldowns.model, key)
+          )
+        );
+    } catch (e) {
+      logger.error('Failed to clear OAuth cooldown', e);
+    }
+  }
+
+  private async clearCooldownEntry(provider: string, model: string): Promise<void> {
+    this.cooldowns.delete(CooldownManager.makeCooldownKey(provider, model));
+    try {
+      const db = this.ensureDb();
+      await db
+        .delete(this.schema.providerCooldowns)
+        .where(
+          and(
+            eq(this.schema.providerCooldowns.provider, provider),
+            eq(this.schema.providerCooldowns.model, model)
+          )
+        );
+    } catch (e) {
+      logger.error(`Failed to delete cooldowns for ${provider}:${model}`, e);
+    }
   }
 
   public getModelScopeCooldownKeys(provider: string): string[] {
@@ -334,7 +483,10 @@ export class CooldownManager {
     const key = CooldownManager.makeCooldownKey(provider, model);
     // Cooldown just expired — keep the failure count so the next failure escalates correctly,
     // but mark expiry as 0 so we stop treating it as actively cooling down.
-    this.cooldowns.set(key, { expiry: 0, consecutiveFailures: entry.consecutiveFailures });
+    this.cooldowns.set(key, {
+      expiry: 0,
+      consecutiveFailures: entry.consecutiveFailures,
+    });
 
     try {
       const db = this.ensureDb();
@@ -354,6 +506,13 @@ export class CooldownManager {
   }
 
   public async isProviderHealthy(provider: string, model: string): Promise<boolean> {
+    const oauthKey = this.oauthCooldowns.size > 0 ? this.getOAuthKey(provider) : undefined;
+    const oauth = oauthKey ? this.oauthCooldowns.get(oauthKey) : undefined;
+    if (oauth && !this.isCooldownDisabledForProvider(provider)) {
+      if (Date.now() < oauth.retryAt) return false;
+      await this.deleteOAuthCooldown(oauthKey!);
+    }
+
     // Quota-exempt models ignore quota cooldowns (provider-wide and model-scoped)
     // but still honor their own request-failure cooldown.
     const quotaExempt = this.isQuotaCooldownExemptTarget(provider, model);
@@ -423,6 +582,7 @@ export class CooldownManager {
     timeRemainingMs: number;
     consecutiveFailures: number;
     lastError?: string;
+    kind?: 'oauth_auth';
   }[] {
     const now = Date.now();
     let providerConfig: Record<string, any> = {};
@@ -432,7 +592,7 @@ export class CooldownManager {
       // ignore — treat all providers as enabled
     }
 
-    const results = [];
+    const results: ReturnType<CooldownManager['getCooldowns']> = [];
     for (const [key, entry] of this.cooldowns.entries()) {
       if (entry.expiry > now) {
         const { provider, model } = CooldownManager.parseCooldownKey(key);
@@ -449,30 +609,32 @@ export class CooldownManager {
         });
       }
     }
+    if (this.oauthCooldowns.size > 0) {
+      for (const provider of this.getConfiguredProviders()) {
+        if (providerConfig[provider]?.disable_cooldown === true) continue;
+        const oauthKey = this.getOAuthKey(provider);
+        const oauth = oauthKey ? this.oauthCooldowns.get(oauthKey) : undefined;
+        if (!oauth || oauth.retryAt <= now) continue;
+        results.push({
+          provider,
+          model: '',
+          expiry: oauth.retryAt,
+          timeRemainingMs: oauth.retryAt - now,
+          consecutiveFailures: 0,
+          lastError: OAUTH_COOLDOWN_REASON,
+          kind: 'oauth_auth',
+        });
+      }
+    }
     return results;
   }
 
   public async clearCooldown(provider?: string, model?: string): Promise<void> {
     if (provider && model) {
-      const exactKey = CooldownManager.makeCooldownKey(provider, model);
-      const deleted = this.cooldowns.delete(exactKey) ? 1 : 0;
-      logger.info(
-        `Manually cleared all cooldowns for provider '${provider}' model '${model}' (${deleted} total)`
-      );
-      try {
-        const db = this.ensureDb();
-        await db
-          .delete(this.schema.providerCooldowns)
-          .where(
-            and(
-              eq(this.schema.providerCooldowns.provider, provider),
-              eq(this.schema.providerCooldowns.model, model)
-            )
-          );
-      } catch (e) {
-        logger.error(`Failed to delete cooldowns for ${provider}:${model}`, e);
-      }
+      logger.info(`Manually cleared cooldown for provider '${provider}' model '${model}'`);
+      await this.clearCooldownEntry(provider, model);
     } else if (provider) {
+      const oauthKey = this.getOAuthKey(provider);
       const keysToDelete = Array.from(this.cooldowns.keys()).filter((key) =>
         key.startsWith(`${provider}:`)
       );
@@ -488,8 +650,10 @@ export class CooldownManager {
       } catch (e) {
         logger.error(`Failed to delete cooldowns for ${provider}`, e);
       }
+      if (oauthKey) await this.deleteOAuthCooldown(oauthKey);
     } else {
       this.cooldowns.clear();
+      this.oauthCooldowns.clear();
       logger.info('Manually cleared all cooldowns');
       try {
         const db = this.ensureDb();

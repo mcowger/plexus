@@ -6,6 +6,7 @@ import { registerSpy } from '../../../../test/test-utils';
 import { ConfigService } from '../../../services/configuration/config-service';
 import { CodexVersionService } from '../../../services/oauth/codex-version-service';
 import { OAuthAuthManager } from '../../../services/oauth/oauth-auth-manager';
+import { recordOAuthEvent } from '../../../services/oauth/oauth-events';
 import { OAuthLoginSessionManager } from '../../../services/oauth/oauth-login-session';
 import type { OAuthProviderDescriptor } from '../../../services/oauth/oauth-providers';
 import { CODEX_IMAGE_MODELS } from '../../../services/providers/provider-model-discovery';
@@ -524,6 +525,25 @@ describe('OAuth management routes', () => {
       ConfigService.resetInstance();
     });
 
+    it('returns only the requested account’s most recent sanitized OAuth event', async () => {
+      await recordOAuthEvent('anthropic', 'event-route', 'login');
+      await recordOAuthEvent('anthropic', 'event-route', 'refresh_failed', {
+        reason: 'invalid_grant',
+      });
+      await recordOAuthEvent('anthropic', 'another-route', 'login');
+      const response = await fastify.inject({
+        method: 'GET',
+        url: '/v0/management/oauth/events?providerId=anthropic&accountId=event-route&limit=1',
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data).toEqual([
+        expect.objectContaining({
+          accountId: 'event-route',
+          event: 'refresh_failed',
+          reason: 'invalid_grant',
+        }),
+      ]);
+    });
     it('reports credential age and expiry when ready', async () => {
       const authManager = OAuthAuthManager.getInstance();
       const hasProvider = registerSpy(authManager, 'hasProvider').mockReturnValue(true);

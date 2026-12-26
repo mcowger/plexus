@@ -592,6 +592,8 @@ paths:
     $ref: paths/v0_management_oauth_credentials.yaml
   /v0/management/oauth/credentials/status:
     $ref: paths/v0_management_oauth_credentials_status.yaml
+  /v0/management/oauth/events:
+    $ref: paths/v0_management_oauth_events.yaml
   /v0/management/oauth/models:
     $ref: paths/v0_management_oauth_models.yaml
   /v0/management/quotas:

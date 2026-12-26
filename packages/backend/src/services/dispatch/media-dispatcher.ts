@@ -33,6 +33,7 @@ import {
 import { getApiBaseType } from '../../utils/api-format';
 import { fetchWithSession } from '../../utils/fetch-sessions';
 import { logger } from '../../utils/logger';
+import { isOAuthAuthenticationError } from '../oauth/oauth-auth-error';
 import { OAuthAuthManager } from '../oauth/oauth-auth-manager';
 import { isOAuthRoute } from '../oauth/oauth-dispatcher';
 import { prepareCodexImagesDispatch } from '../oauth/oauth-native-request';
@@ -1628,11 +1629,16 @@ export class MediaDispatcher {
         return unifiedResponse;
       } catch (caught: any) {
         if (signal?.aborted) throw host.buildCancelledError(signal);
-        const error = attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
+        const isOAuthAuthError = isOAuthAuthenticationError(caught);
+        const error =
+          !isOAuthAuthError && attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
         lastError = error;
         // handleProviderError already called markProviderFailure for HTTP errors.
         // Only call it here for pure network/transport errors (no statusCode).
-        if (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined) {
+        if (
+          !isOAuthAuthError &&
+          (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined)
+        ) {
           CooldownManager.getInstance().markProviderFailure(
             route.provider,
             route.model,
@@ -1640,17 +1646,20 @@ export class MediaDispatcher {
             host.formatFailureReason(error)
           );
         }
-        await host.recordAttemptMetric(route, request.requestId, false);
+        if (!isOAuthAuthError) {
+          await host.recordAttemptMetric(route, request.requestId, false);
+        }
 
         const canRetry =
           failoverEnabled &&
           i < targets.length - 1 &&
-          (error?.routingContext?.statusCode !== undefined
-            ? host.isRetryableStatus(
-                error.routingContext.statusCode,
-                failover?.retryableStatusCodes || []
-              )
-            : host.isRetryableNetworkError(error, failover?.retryableErrors || []));
+          (isOAuthAuthError ||
+            (error?.routingContext?.statusCode !== undefined
+              ? host.isRetryableStatus(
+                  error.routingContext.statusCode,
+                  failover?.retryableStatusCodes || []
+                )
+              : host.isRetryableNetworkError(error, failover?.retryableErrors || [])));
 
         host.appendFailureAttempt(retryHistory, route, error, 'images', canRetry);
 
@@ -1976,9 +1985,14 @@ export class MediaDispatcher {
         return unifiedResponse;
       } catch (caught: any) {
         if (signal?.aborted) throw host.buildCancelledError(signal);
-        const error = attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
+        const isOAuthAuthError = isOAuthAuthenticationError(caught);
+        const error =
+          !isOAuthAuthError && attemptTimeout?.isTimedOut() ? host.buildTimeoutError() : caught;
         lastError = error;
-        if (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined) {
+        if (
+          !isOAuthAuthError &&
+          (attemptTimeout?.isTimedOut() || error?.routingContext?.statusCode === undefined)
+        ) {
           CooldownManager.getInstance().markProviderFailure(
             route.provider,
             route.model,
@@ -1986,17 +2000,20 @@ export class MediaDispatcher {
             host.formatFailureReason(error)
           );
         }
-        await host.recordAttemptMetric(route, request.requestId, false);
+        if (!isOAuthAuthError) {
+          await host.recordAttemptMetric(route, request.requestId, false);
+        }
 
         const canRetry =
           failoverEnabled &&
           i < targets.length - 1 &&
-          (error?.routingContext?.statusCode !== undefined
-            ? host.isRetryableStatus(
-                error.routingContext.statusCode,
-                failover?.retryableStatusCodes || []
-              )
-            : host.isRetryableNetworkError(error, failover?.retryableErrors || []));
+          (isOAuthAuthError ||
+            (error?.routingContext?.statusCode !== undefined
+              ? host.isRetryableStatus(
+                  error.routingContext.statusCode,
+                  failover?.retryableStatusCodes || []
+                )
+              : host.isRetryableNetworkError(error, failover?.retryableErrors || [])));
 
         host.appendFailureAttempt(retryHistory, route, error, 'decisions', canRetry);
 
