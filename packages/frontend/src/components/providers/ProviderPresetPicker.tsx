@@ -9,12 +9,23 @@ import {
   substitutePresetVars,
 } from '@plexus/shared';
 import { AlertTriangle, ExternalLink, Wand2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 
 import { api, type Provider } from '../../lib/api';
+import {
+  Combobox,
+  ComboboxCollection,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxGroup,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxLabel,
+  ComboboxList,
+  ComboboxTrigger,
+} from '../ui/Combobox';
 
-const SELECT_CLASS =
-  'w-full h-[27px] py-0 px-2 font-body text-[12px] leading-none text-text bg-bg-glass border border-border-glass rounded-sm outline-none focus:border-primary';
+type PresetOption = Pick<ProviderPreset, 'id' | 'name'>;
 const INPUT_CLASS =
   'w-full h-[27px] py-0 px-2 font-body text-[12px] leading-none text-text bg-bg-glass border border-border-glass rounded-sm outline-none focus:border-primary';
 
@@ -162,6 +173,21 @@ export function ProviderPresetPicker({
     };
   }, []);
 
+  const triggerId = useId();
+  const customLabel = isEditing ? 'Custom (keep current)' : 'Custom (blank)';
+  const { custom, groups } = useMemo(() => {
+    const custom = { id: '', name: customLabel };
+    const common: PresetOption[] = [];
+    const others: PresetOption[] = [];
+    for (const preset of presets) (preset.common ? common : others).push(preset);
+    const groups = [
+      { id: 'custom', label: '', items: [custom] },
+      { id: 'common', label: 'Common', items: common },
+      { id: 'others', label: common.length ? 'Other presets' : '', items: others },
+    ].filter((group) => group.items.length);
+    return { custom, groups };
+  }, [customLabel, presets]);
+
   const selectedPreset: ProviderPreset | undefined = selectedPresetId
     ? findProviderPreset(presets, selectedPresetId)
     : undefined;
@@ -283,9 +309,6 @@ export function ProviderPresetPicker({
     return null;
   }
 
-  let blankOptionLabel = isEditing ? 'Custom (keep current)' : 'Custom (blank)';
-  if (isLoading) blankOptionLabel = 'Loading presets…';
-
   return (
     <div className="border-border-glass flex flex-col gap-2 border-t pt-3">
       {isEditing && (
@@ -295,22 +318,50 @@ export function ProviderPresetPicker({
         </span>
       )}
       <div className="flex flex-col gap-1">
-        <label className="font-body text-text-secondary text-[13px] font-medium">
+        <label
+          htmlFor={triggerId}
+          className="font-body text-text-secondary text-[13px] font-medium"
+        >
           {isEditing ? 'Apply a preset' : 'Start from a preset'}
         </label>
-        <select
-          className={SELECT_CLASS}
-          value={selectedPresetId}
-          onChange={(e) => handleSelect(e.target.value)}
+        <Combobox<PresetOption>
+          items={groups}
+          value={selectedPreset ?? custom}
+          onValueChange={(option) => handleSelect(option?.id ?? '')}
+          itemToStringLabel={(option) => option.name}
+          itemToStringValue={(option) => option.id}
+          filter={(option, query) => {
+            const text = query.trim().toLowerCase();
+            if (!option.id) return !text;
+            return (
+              option.name.toLowerCase().includes(text) || option.id.toLowerCase().includes(text)
+            );
+          }}
+          autoHighlight
           disabled={isLoading}
         >
-          <option value="">{blankOptionLabel}</option>
-          {presets.map((preset) => (
-            <option key={preset.id} value={preset.id}>
-              {preset.name}
-            </option>
-          ))}
-        </select>
+          <ComboboxTrigger id={triggerId}>
+            {isLoading ? 'Loading presets…' : (selectedPreset?.name ?? customLabel)}
+          </ComboboxTrigger>
+          <ComboboxContent>
+            <ComboboxInput aria-label="Search presets" placeholder="Search presets…" />
+            <ComboboxEmpty>No presets found.</ComboboxEmpty>
+            <ComboboxList>
+              {(group: (typeof groups)[number]) => (
+                <ComboboxGroup key={group.id} items={group.items}>
+                  {group.label && <ComboboxLabel>{group.label}</ComboboxLabel>}
+                  <ComboboxCollection>
+                    {(option: PresetOption) => (
+                      <ComboboxItem key={option.id} value={option}>
+                        {option.name}
+                      </ComboboxItem>
+                    )}
+                  </ComboboxCollection>
+                </ComboboxGroup>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
         {loadError && (
           <div className="text-text-secondary text-[11px]" style={{ fontStyle: 'italic' }}>
             Couldn&apos;t load provider presets ({loadError}). You can still configure a provider
