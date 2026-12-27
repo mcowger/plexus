@@ -1107,7 +1107,7 @@
       "apiBaseUrl": {
         "chat": "https://api.gmi-serving.com/v1"
       },
-      "notes": "Create a key at https://console.gmicloud.ai (Settings, then API Keys) and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek-ai/DeepSeek-V4-Flash or zai-org/GLM-5.3; Fetch Models reads GET /v1/models on the same base with your key. Chat requests keep the client's own output-limit field, except that Plexus's built-in GPT-5 handling removes max_completion_tokens and temperature for openai/gpt-5.x ids. No pi-ai quirk source is declared, so auto-compat is off."
+      "notes": "Create a key at https://console.gmicloud.ai (Settings, then API Keys) and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek-ai/DeepSeek-V4-Flash or zai-org/GLM-5.3; Fetch Models reads GET /v1/models on the same base with your key. Chat requests keep the client's own output-limit field, except that Plexus's built-in GPT-5 handling removes max_completion_tokens, temperature, top_p, logprobs, penalties and other options for openai/gpt-5 family ids; the adapter entry { name: 'suppress_unsupported_gpt5_options', enabled: false } on the provider or model turns that off. No pi-ai quirk source is declared, so auto-compat is off."
     },
     {
       "id": "meta",
