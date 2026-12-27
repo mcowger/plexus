@@ -47,6 +47,10 @@
       "description": "OpenAI Chat Completions compatible.\nRequests are dispatched through the transformer pipeline: the `model` field is resolved against configured aliases, the request is transformed to the target provider format, the upstream call is made, and the response is transformed back.\nWhen an upstream provider fails, Plexus retries across alternate targets per the failover policy. Providers that return consecutive errors are placed on exponential-backoff cooldown (see the `Management — Cooldowns` tag)."
     },
     {
+      "name": "Inference — Decisions",
+      "description": "Buffered question-and-answer (System One) endpoint."
+    },
+    {
       "name": "Inference — Messages",
       "description": "Anthropic Messages compatible."
     },
@@ -159,11 +163,1276 @@
       "description": "Server-Sent Event streams."
     },
     {
+      "name": "Management — MCP OAuth",
+      "description": "Manage MCP OAuth clients and tokens."
+    },
+    {
       "name": "MCP Proxy",
       "description": "JSON-RPC/SSE proxy for configured MCP servers plus OAuth discovery.\n### Header forwarding rules\n- Client `Authorization` header is **stripped** — not forwarded to\n  upstream servers.\n- Client `x-api-key` header is **stripped** — not forwarded. - Static `headers` from the server's config are forwarded to the\n  upstream.\n\n### Redaction\nSensitive headers are removed from requests flowing through the proxy. Only configured static headers from `mcp_servers` are used.\n### Session semantics\nEach proxy connection maintains a session with the upstream MCP server. Sessions are per-connection and terminate when the client disconnects or `DELETE` is called.\n### OAuth discovery endpoints\nThe OAuth discovery, authorization, token, and dynamic client-registration endpoints expose the MCP OAuth flow when enabled. Each `/mcp/:name` server has a route-specific protected-resource metadata document and resource identifier. OAuth endpoints return `404` with `oauth_disabled` when `mcpOAuth.enabled` is false."
     }
   ],
   "paths": {
+    "/v1/decisions": {
+      "post": {
+        "tags": [
+          "Inference — Decisions"
+        ],
+        "summary": "Answer questions about a state (Decisions)",
+        "description": "Buffered Jev-style Decisions endpoint on the System One protocol. `stream` is rejected.",
+        "security": [
+          {
+            "PlexusApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "state",
+                  "questions"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "state": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "array",
+                        "items": {}
+                      }
+                    ]
+                  },
+                  "questions": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "instructions"
+                      ],
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "noul",
+                            "choice",
+                            "score"
+                          ]
+                        },
+                        "instructions": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "array",
+                              "items": {}
+                            }
+                          ]
+                        },
+                        "criteria": {
+                          "description": "`noul`: optional `{true, false}` pair. `choice`: required map of 1-255 options. `score`: required array of 2-10 levels."
+                        }
+                      }
+                    }
+                  },
+                  "assets": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": [
+                        "data_base64"
+                      ],
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "image"
+                          ],
+                          "default": "image"
+                        },
+                        "format": {
+                          "type": "string"
+                        },
+                        "data_base64": {
+                          "type": "string",
+                          "contentEncoding": "base64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One typed answer per question id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "model",
+                    "answers",
+                    "usage"
+                  ],
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    },
+                    "answers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": true,
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "noul",
+                              "choice",
+                              "score"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "usage": {
+                      "type": "object",
+                      "required": [
+                        "input_tokens",
+                        "output_tokens"
+                      ],
+                      "properties": {
+                        "input_tokens": {
+                          "type": "number"
+                        },
+                        "output_tokens": {
+                          "type": "number"
+                        },
+                        "cost": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "429": {
+            "description": "Quota exceeded."
+          }
+        },
+        "operationId": "createDecisions"
+      }
+    },
+    "/v1/systemone": {
+      "post": {
+        "tags": [
+          "Inference — Decisions"
+        ],
+        "summary": "Alias of POST /v1/decisions",
+        "description": "Buffered Jev-style Decisions endpoint on the System One protocol. `stream` is rejected.",
+        "security": [
+          {
+            "PlexusApiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "model",
+                  "state",
+                  "questions"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "state": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "array",
+                        "items": {}
+                      }
+                    ]
+                  },
+                  "questions": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": [
+                        "type",
+                        "instructions"
+                      ],
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "noul",
+                            "choice",
+                            "score"
+                          ]
+                        },
+                        "instructions": {
+                          "oneOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "array",
+                              "items": {}
+                            }
+                          ]
+                        },
+                        "criteria": {
+                          "description": "`noul`: optional `{true, false}` pair. `choice`: required map of 1-255 options. `score`: required array of 2-10 levels."
+                        }
+                      }
+                    }
+                  },
+                  "assets": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": [
+                        "data_base64"
+                      ],
+                      "properties": {
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "image"
+                          ],
+                          "default": "image"
+                        },
+                        "format": {
+                          "type": "string"
+                        },
+                        "data_base64": {
+                          "type": "string",
+                          "contentEncoding": "base64"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One typed answer per question id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "model",
+                    "answers",
+                    "usage"
+                  ],
+                  "properties": {
+                    "model": {
+                      "type": "string"
+                    },
+                    "answers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "type"
+                        ],
+                        "additionalProperties": true,
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "noul",
+                              "choice",
+                              "score"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "usage": {
+                      "type": "object",
+                      "required": [
+                        "input_tokens",
+                        "output_tokens"
+                      ],
+                      "properties": {
+                        "input_tokens": {
+                          "type": "number"
+                        },
+                        "output_tokens": {
+                          "type": "number"
+                        },
+                        "cost": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "429": {
+            "description": "Quota exceeded."
+          }
+        },
+        "operationId": "createSystemOne"
+      }
+    },
+    "/v1/muse-code/models": {
+      "get": {
+        "tags": [
+          "Inference — Models"
+        ],
+        "summary": "List models in Muse CLI catalog format",
+        "description": "Configured aliases visible to the API key, with `muse-code` metadata.",
+        "security": [
+          {
+            "PlexusApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "enum": [
+                        "list"
+                      ]
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "object": {
+                            "type": "string",
+                            "enum": [
+                              "model"
+                            ]
+                          },
+                          "created": {
+                            "type": "integer"
+                          },
+                          "owned_by": {
+                            "type": "string"
+                          },
+                          "metadata": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "listMuseCodeModelsV1"
+      }
+    },
+    "/muse-code/models": {
+      "get": {
+        "tags": [
+          "Inference — Models"
+        ],
+        "summary": "Alias of GET /v1/muse-code/models",
+        "description": "Configured aliases visible to the API key, with `muse-code` metadata.",
+        "security": [
+          {
+            "PlexusApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model list.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "enum": [
+                        "list"
+                      ]
+                    },
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "object": {
+                            "type": "string",
+                            "enum": [
+                              "model"
+                            ]
+                          },
+                          "created": {
+                            "type": "integer"
+                          },
+                          "owned_by": {
+                            "type": "string"
+                          },
+                          "metadata": {
+                            "type": "object",
+                            "additionalProperties": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "listMuseCodeModels"
+      }
+    },
+    "/v0/management/aliases/recalculate-auto-targets": {
+      "post": {
+        "tags": [
+          "Management — Aliases"
+        ],
+        "summary": "Rebuild auto-mapped target groups",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Number of aliases with auto targets enabled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recalculated": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "500": {
+            "description": "Rebuild failed."
+          }
+        },
+        "operationId": "recalculateAutoTargets"
+      }
+    },
+    "/v0/management/custom-checkers/{id}/test": {
+      "post": {
+        "tags": [
+          "Management — Quotas (Provider)"
+        ],
+        "summary": "Test a custom quota checker without persisting a snapshot",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomCheckerId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomQuotaCheckerTestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Meters returned by the checker.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "checkerId": {
+                      "type": "string"
+                    },
+                    "meters": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation or checker execution failed."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "Custom checker not found."
+          }
+        },
+        "operationId": "testCustomChecker"
+      }
+    },
+    "/v0/management/custom-checkers/{id}/check": {
+      "post": {
+        "tags": [
+          "Management — Quotas (Provider)"
+        ],
+        "summary": "Run a quota checker now",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomCheckerId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Check result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "Quota checker not found."
+          }
+        },
+        "operationId": "runCustomCheckerNow"
+      }
+    },
+    "/v0/management/mcp-oauth/clients": {
+      "get": {
+        "tags": [
+          "Management — MCP OAuth"
+        ],
+        "summary": "List MCP OAuth clients and their active tokens",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Clients. Token secrets are omitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "clients": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "clientId": {
+                            "type": "string"
+                          },
+                          "clientName": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "redirectUris": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "grantTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "responseTypes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "scope": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "tokenEndpointAuthMethod": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "disabled"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "integer"
+                          },
+                          "tokens": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "additionalProperties": true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "listMcpOAuthClients"
+      }
+    },
+    "/v0/management/mcp-oauth/clients/{clientId}": {
+      "patch": {
+        "tags": [
+          "Management — MCP OAuth"
+        ],
+        "summary": "Enable or disable an MCP OAuth client",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "disabled"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Status updated.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid client id or status."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "OAuth client not found."
+          }
+        },
+        "operationId": "updateMcpOAuthClient"
+      },
+      "delete": {
+        "tags": [
+          "Management — MCP OAuth"
+        ],
+        "summary": "Revoke tokens and delete an MCP OAuth client",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tokens revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "revokedCount": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "OAuth client not found."
+          }
+        },
+        "operationId": "deleteMcpOAuthClient"
+      }
+    },
+    "/v0/management/mcp-oauth/clients/{clientId}/revoke": {
+      "post": {
+        "tags": [
+          "Management — MCP OAuth"
+        ],
+        "summary": "Revoke all of a client's tokens",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tokens revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "revokedCount": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "OAuth client not found."
+          }
+        },
+        "operationId": "revokeMcpOAuthClientTokens"
+      }
+    },
+    "/v0/management/mcp-oauth/tokens/{id}/revoke": {
+      "post": {
+        "tags": [
+          "Management — MCP OAuth"
+        ],
+        "summary": "Revoke one MCP OAuth token",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Token revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "revokedCount": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid token id."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          },
+          "404": {
+            "description": "Active OAuth token not found."
+          }
+        },
+        "operationId": "revokeMcpOAuthToken"
+      }
+    },
+    "/v0/management/catalog/status": {
+      "get": {
+        "tags": [
+          "Management — Models"
+        ],
+        "summary": "Get refresh cadence and state of fetched catalogs",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog status.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "intervals": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "versions": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "piCatalog": {
+                      "type": "object",
+                      "properties": {
+                        "modelCount": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "getCatalogStatus"
+      }
+    },
+    "/v0/management/catalog/refresh-all": {
+      "post": {
+        "tags": [
+          "Management — Models"
+        ],
+        "summary": "Force a reload of all fetched catalogs and CLI versions",
+        "description": "Per-source failures are reported in the body with `success: false`.\n\n**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Refresh outcome.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "trigger": {
+                      "type": "string"
+                    },
+                    "refreshedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "durationMs": {
+                      "type": "integer"
+                    },
+                    "hadErrors": {
+                      "type": "boolean"
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "piCatalog": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "versions": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "refreshAllCatalogs"
+      }
+    },
+    "/v0/management/oauth/anthropic/alerts": {
+      "get": {
+        "tags": [
+          "Management — OAuth"
+        ],
+        "summary": "List Anthropic accounts needing attention",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Alerts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "type": "string"
+                          },
+                          "refreshFailed": {
+                            "type": "boolean"
+                          },
+                          "reauthRequired": {
+                            "type": "boolean"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "getAnthropicLoginAlerts"
+      }
+    },
+    "/v0/management/oauth/sessions/{id}/select": {
+      "post": {
+        "tags": [
+          "Management — OAuth"
+        ],
+        "summary": "Submit a selection for an OAuth session",
+        "description": "**Admin only** — limited principals receive 403.",
+        "security": [
+          {
+            "AdminKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "value"
+                ],
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/OAuthSession"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or session state."
+          },
+          "401": {
+            "description": "Authentication required or invalid credentials."
+          }
+        },
+        "operationId": "selectOauthSessionOption"
+      }
+    },
+    "/mcp/plexus/results/{id}": {
+      "get": {
+        "tags": [
+          "MCP Proxy"
+        ],
+        "summary": "Download an oversized Plexus MCP tool result",
+        "description": "The `token` query parameter from the tool result grants access to that result only; no admin key is needed. Results expire after 15 minutes. Returns 418 when the Management MCP is disabled.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored tool result.",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Result not found or expired."
+          },
+          "418": {
+            "description": "Management MCP is disabled."
+          }
+        },
+        "operationId": "getPlexusMcpResult"
+      }
+    },
     "/.well-known/plexus/openapi.json": {
       "get": {
         "tags": [
@@ -13740,6 +15009,96 @@
           }
         }
       },
+      "CustomQuotaCheckerTestInput": {
+        "type": "object",
+        "required": [
+          "provider"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "code": {
+            "type": "string",
+            "description": "Optional unsaved code to execute instead of the persisted code."
+          }
+        }
+      },
+      "OAuthSession": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "OAuth onboarding session state.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique session identifier (UUID)."
+          },
+          "providerId": {
+            "type": "string",
+            "description": "Provider identifier (e.g. `openai-codex`, `anthropic-claude-code`). Matches a provider from `/v0/management/oauth/providers`.\n"
+          },
+          "accountId": {
+            "type": "string",
+            "description": "User-chosen identifier for this account. Enables multi-account support — you can have multiple credential sets for the same provider with different account IDs.\n"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "prompt",
+              "manual-code",
+              "complete",
+              "failed",
+              "cancelled"
+            ],
+            "description": "Session lifecycle state.\n- **waiting** — Session created; the user should open the auth URL from\n  `authInfo.url`.\n- **prompt** — Provider requires a user confirmation (e.g. typing\n  \"yes\"). Submit via the `prompt` endpoint.\n- **manual-code** — Provider requires a manually pasted authorization\n  code (Codex CLI, Claude Code). Submit via the `manual-code` endpoint.\n- **complete** — Credentials stored on disk, provider ready. - **failed** — Authentication error occurred. - **cancelled** — User cancelled the session.\n"
+          },
+          "authInfo": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Authorization URL and instructions. Populated when status is `waiting`. Contains `url` (the OAuth consent page) and optionally `instructions` (human-readable guidance).\n",
+            "properties": {
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "The OAuth consent URL the user must visit."
+              },
+              "instructions": {
+                "type": "string",
+                "description": "Human-readable instructions for completing auth."
+              }
+            }
+          },
+          "prompt": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "Prompt response from the provider. Populated when status is `prompt` — contains the question or confirmation the user must answer.\n"
+          },
+          "progress": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "description": "Array of status updates/messages from the auth flow. Useful for debugging and showing progress to the user.\n"
+          },
+          "createdAt": {
+            "type": "integer",
+            "description": "Unix timestamp (ms) when the session was created."
+          },
+          "updatedAt": {
+            "type": "integer",
+            "description": "Unix timestamp (ms) when the session was last updated."
+          }
+        }
+      },
       "ChatCompletionRequest": {
         "description": "OpenAI Chat Completions request (pass-through; full OpenAI schema accepted).",
         "type": "object",
@@ -18314,25 +19673,6 @@
           }
         }
       },
-      "CustomQuotaCheckerTestInput": {
-        "type": "object",
-        "required": [
-          "provider"
-        ],
-        "properties": {
-          "provider": {
-            "type": "string"
-          },
-          "options": {
-            "type": "object",
-            "additionalProperties": true
-          },
-          "code": {
-            "type": "string",
-            "description": "Optional unsaved code to execute instead of the persisted code."
-          }
-        }
-      },
       "CustomQuotaCheckerPatch": {
         "type": "object",
         "properties": {
@@ -19024,77 +20364,6 @@
           }
         }
       },
-      "OAuthSession": {
-        "type": "object",
-        "additionalProperties": true,
-        "description": "OAuth onboarding session state.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Unique session identifier (UUID)."
-          },
-          "providerId": {
-            "type": "string",
-            "description": "Provider identifier (e.g. `openai-codex`, `anthropic-claude-code`). Matches a provider from `/v0/management/oauth/providers`.\n"
-          },
-          "accountId": {
-            "type": "string",
-            "description": "User-chosen identifier for this account. Enables multi-account support — you can have multiple credential sets for the same provider with different account IDs.\n"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "waiting",
-              "prompt",
-              "manual-code",
-              "complete",
-              "failed",
-              "cancelled"
-            ],
-            "description": "Session lifecycle state.\n- **waiting** — Session created; the user should open the auth URL from\n  `authInfo.url`.\n- **prompt** — Provider requires a user confirmation (e.g. typing\n  \"yes\"). Submit via the `prompt` endpoint.\n- **manual-code** — Provider requires a manually pasted authorization\n  code (Codex CLI, Claude Code). Submit via the `manual-code` endpoint.\n- **complete** — Credentials stored on disk, provider ready. - **failed** — Authentication error occurred. - **cancelled** — User cancelled the session.\n"
-          },
-          "authInfo": {
-            "type": "object",
-            "additionalProperties": true,
-            "description": "Authorization URL and instructions. Populated when status is `waiting`. Contains `url` (the OAuth consent page) and optionally `instructions` (human-readable guidance).\n",
-            "properties": {
-              "url": {
-                "type": "string",
-                "format": "uri",
-                "description": "The OAuth consent URL the user must visit."
-              },
-              "instructions": {
-                "type": "string",
-                "description": "Human-readable instructions for completing auth."
-              }
-            }
-          },
-          "prompt": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "additionalProperties": true,
-            "description": "Prompt response from the provider. Populated when status is `prompt` — contains the question or confirmation the user must answer.\n"
-          },
-          "progress": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": true
-            },
-            "description": "Array of status updates/messages from the auth flow. Useful for debugging and showing progress to the user.\n"
-          },
-          "createdAt": {
-            "type": "integer",
-            "description": "Unix timestamp (ms) when the session was created."
-          },
-          "updatedAt": {
-            "type": "integer",
-            "description": "Unix timestamp (ms) when the session was last updated."
-          }
-        }
-      },
       "QuotaCheckerSnapshot": {
         "type": "object",
         "description": "Latest quota snapshot for a single provider checker, returned by `GET /v0/management/quotas` and `GET /v0/management/quotas/{checkerId}`.\n\nA checker reports readings as an array of `Meter` objects (one per quota dimension). If a check fails after a successful reading is available, the response includes that last successful reading with `success: true`, `stale: true`, and the failed check's message in `error`. In that case, `checkedAt` is the timestamp of the returned reading, not the failed attempt. If there is no successful reading to reuse, `success` is false, `meters` is empty, and `error` carries the failure message.\n",
@@ -19481,6 +20750,37 @@
         "description": "The server's `ADMIN_KEY` sent as `Authorization: Bearer <ADMIN_KEY>`. An\nalias for the `x-admin-key` header, accepted only by the admin-only\nPlexus Management MCP (`/mcp/plexus`). Inference API keys are rejected\nwith 403 there. A non-empty `x-admin-key` header takes precedence over\nthe bearer token.\n"
       }
     },
+    "parameters": {
+      "CustomCheckerId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Custom quota checker type identifier.",
+        "schema": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
+        }
+      },
+      "ResponseId": {
+        "in": "path",
+        "name": "response_id",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "example": "resp_01HXYZ..."
+        }
+      },
+      "VideoId": {
+        "in": "path",
+        "name": "id",
+        "required": true,
+        "description": "Plexus video job ID, prefixed `video_`.",
+        "schema": {
+          "type": "string",
+          "example": "video_0b6f2c1e-8d7a-4c3b-9f1e-2a5d6c7b8e9f"
+        }
+      }
+    },
     "responses": {
       "BadRequestOpenAI": {
         "description": "Invalid request.",
@@ -19597,37 +20897,6 @@
               "$ref": "#/components/schemas/SuccessTrue"
             }
           }
-        }
-      }
-    },
-    "parameters": {
-      "ResponseId": {
-        "in": "path",
-        "name": "response_id",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "example": "resp_01HXYZ..."
-        }
-      },
-      "VideoId": {
-        "in": "path",
-        "name": "id",
-        "required": true,
-        "description": "Plexus video job ID, prefixed `video_`.",
-        "schema": {
-          "type": "string",
-          "example": "video_0b6f2c1e-8d7a-4c3b-9f1e-2a5d6c7b8e9f"
-        }
-      },
-      "CustomCheckerId": {
-        "name": "id",
-        "in": "path",
-        "required": true,
-        "description": "Custom quota checker type identifier.",
-        "schema": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]*$"
         }
       }
     }

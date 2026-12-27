@@ -1,9 +1,10 @@
 import { clsx } from 'clsx';
-import { AlertTriangle } from 'lucide-react';
-import React from 'react';
+import { AlertTriangle, Plus } from 'lucide-react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { AnthropicLoginAlert } from '../../contexts/AnthropicAlerts';
+import { useSidebar } from '../../contexts/SidebarContext';
 import type { Meter, QuotaCheckerInfo } from '../../types/quota';
 import { AllowanceMeterRow } from './AllowanceMeterRow';
 import {
@@ -11,10 +12,15 @@ import {
   isSameName,
   sortQuotaCheckersByDisplayName,
 } from './checker-presentation';
+import type { SubscriptionPool } from './pool-types';
+import { PoolSummary } from './PoolSummary';
 import { getStaleReadingMessage } from './StaleReadingNotice';
+import { SubscriptionPoolEditor } from './SubscriptionPoolEditor';
 
 interface CompactQuotasCardProps {
   allowanceQuotas: QuotaCheckerInfo[];
+  /** Every configured checker, including pending ones; used to tell which pool members exist. */
+  configuredQuotas: QuotaCheckerInfo[];
   displayNameMap?: Map<string, string>;
 }
 
@@ -24,13 +30,86 @@ function getAllowanceMeters(meters: Meter[]): Meter[] {
 
 export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
   allowanceQuotas,
+  configuredQuotas,
   displayNameMap,
 }) => {
+  const { pools, savePools } = useSidebar();
+  const [editing, setEditing] = useState<SubscriptionPool | 'new' | null>(null);
+  const grouped = new Set(pools.flatMap((pool) => pool.members.map((member) => member.checkerId)));
+  const singles = allowanceQuotas.filter((q) => !grouped.has(q.checkerId));
+  const canCreate = singles.filter((q) => getAllowanceMeters(q.meters).length > 0).length >= 2;
+
+  return (
+    <>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-text-muted text-[10px] font-medium tracking-wider uppercase">
+          Quotas
+        </span>
+        {canCreate && (
+          <button
+            type="button"
+            className="text-text-muted hover:text-text flex items-center gap-0.5 text-[11px]"
+            onClick={() => setEditing('new')}
+          >
+            <Plus size={12} /> New pool
+          </button>
+        )}
+      </div>
+      {pools.map((pool) => {
+        const accounts = pool.members.flatMap(
+          (member) => allowanceQuotas.find((q) => q.checkerId === member.checkerId) ?? []
+        );
+        return (
+          <PoolSummary
+            key={pool.id}
+            pool={pool}
+            accounts={accounts}
+            onEdit={() => setEditing(pool)}
+            onToggle={() =>
+              savePools((current) =>
+                current.map((p) => (p.id === pool.id ? { ...p, expanded: !pool.expanded } : p))
+              )
+            }
+          >
+            <AccountRows allowanceQuotas={accounts} displayNameMap={displayNameMap} />
+          </PoolSummary>
+        );
+      })}
+      <AccountRows
+        allowanceQuotas={sortQuotaCheckersByDisplayName(singles, displayNameMap)}
+        displayNameMap={displayNameMap}
+      />
+      {editing && (
+        <SubscriptionPoolEditor
+          pool={editing === 'new' ? undefined : editing}
+          pools={pools}
+          quotas={configuredQuotas}
+          displayNameMap={displayNameMap}
+          onClose={() => setEditing(null)}
+          onSave={(next) => {
+            savePools((current) =>
+              editing === 'new'
+                ? [...current, next]
+                : current.map((p) => (p.id === next.id ? { ...next, expanded: p.expanded } : p))
+            );
+            setEditing(null);
+          }}
+          onDelete={(id) => {
+            savePools((current) => current.filter((p) => p.id !== id));
+            setEditing(null);
+          }}
+        />
+      )}
+    </>
+  );
+};
+
+function AccountRows({
+  allowanceQuotas: sortedQuotas,
+  displayNameMap,
+}: Pick<CompactQuotasCardProps, 'allowanceQuotas' | 'displayNameMap'>) {
   const navigate = useNavigate();
-
-  if (allowanceQuotas.length === 0) return null;
-
-  const sortedQuotas = sortQuotaCheckersByDisplayName(allowanceQuotas, displayNameMap);
+  if (!sortedQuotas.length) return null;
 
   return (
     <div
@@ -128,4 +207,4 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
       })}
     </div>
   );
-};
+}

@@ -43,7 +43,7 @@ export function AnthropicAlertsProvider({ children }: { children: ReactNode }) {
   );
 }
 
-export function AnthropicLoginAlert({ accountId }: { accountId: string }) {
+export function AnthropicLoginAlert({ accountId, label }: { accountId: string; label?: string }) {
   const alert = useContext(Alerts).get(accountId);
   if (!alert) return null;
   const { refreshFailed, reauthRequired } = alert;
@@ -60,7 +60,10 @@ export function AnthropicLoginAlert({ accountId }: { accountId: string }) {
       }
     >
       <Icon size={14} className="shrink-0" aria-hidden="true" />
-      {reauthRequired ? 'Sign in again' : refreshFailed ? 'Refresh failed' : 'Re-login soon'}
+      <span className="min-w-0 break-words">
+        {label && `${label}: `}
+        {reauthRequired ? 'Sign in again' : refreshFailed ? 'Refresh failed' : 'Re-login soon'}
+      </span>
     </span>
   );
 }

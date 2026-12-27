@@ -93,10 +93,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
   const [debugMode, setDebugMode] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [latestVersion, setLatestVersion] = useState<string | null>(null);
-  const [quotas, setQuotas] = useState<(QuotaCheckerInfo & { pending?: boolean })[]>([]);
+  // null until the first successful load, so pools don't report members as unavailable early.
+  const [quotas, setQuotas] = useState<(QuotaCheckerInfo & { pending?: boolean })[] | null>(null);
   const [displayNameMap, setDisplayNameMap] = useState<Map<string, string>>(new Map());
   const { logout, isAdmin, isLimited, principal } = useAuth();
-  const { isCollapsed, toggleSidebar, isMobileOpen, closeMobile } = useSidebar();
+  const { isCollapsed, toggleSidebar, isMobileOpen, closeMobile, pools } = useSidebar();
   const location = useLocation();
 
   const collapsed = mode === 'desktop' && isCollapsed;
@@ -204,11 +205,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
     window.location.href = '/ui/login';
   };
 
-  const balanceQuotas = quotas.filter((q) => q.meters.some((m) => m.kind === 'balance'));
+  const balanceQuotas = (quotas ?? []).filter((q) => q.meters.some((m) => m.kind === 'balance'));
   // Failed checks carry no meters — keep them in the Quotas widget so the
   // panel shows the error state instead of disappearing entirely. Pending
   // checkers (no snapshot yet) stay hidden, as before.
-  const allowanceQuotas = quotas.filter(
+  const allowanceQuotas = (quotas ?? []).filter(
     (q) => (!q.success && !q.pending) || q.meters.some((m) => m.kind === 'allowance')
   );
 
@@ -301,14 +302,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode = 'desktop' }) => {
         )}
 
         {/* Quotas widget */}
-        {isAdmin && allowanceQuotas.length > 0 && !collapsed && (
+        {isAdmin && quotas && (allowanceQuotas.length > 0 || pools.length > 0) && !collapsed && (
           <div className="app-sidebar-section mt-2 px-2.5">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-text-muted text-[10px] font-medium tracking-wider uppercase">
-                Quotas
-              </span>
-            </div>
-            <CompactQuotasCard allowanceQuotas={allowanceQuotas} displayNameMap={displayNameMap} />
+            <CompactQuotasCard
+              allowanceQuotas={allowanceQuotas}
+              configuredQuotas={quotas}
+              displayNameMap={displayNameMap}
+            />
           </div>
         )}
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest, test } from 'bun:test';
 
 import { eq } from 'drizzle-orm';
+import Fastify from 'fastify';
 
 import { advanceTimersByTimeAsync, registerSpy } from '../../../../test/test-utils';
 import type { QuotaConfig } from '../../../config';
@@ -13,6 +14,7 @@ import {
   initializeDatabase,
 } from '../../../db/client';
 import { runMigrations } from '../../../db/migrate';
+import { registerQuotaRoutes } from '../../../routes/management/quotas';
 import type { Meter, MeterCheckResult } from '../../../types/meter';
 import { logger } from '../../../utils/logger';
 import { Router } from '../../routing/router';
@@ -177,6 +179,33 @@ describe('QuotaScheduler persistence', () => {
     expect(rows[0]?.utilizationPercent).toBeCloseTo(15);
   });
 
+  it('restores meter routing metadata, leaving it undefined when not reported', async () => {
+    const scheduler = QuotaScheduler.getInstance() as any;
+    await scheduler.persistResult(
+      makeRoutingRunMeterResult(
+        [
+          {
+            ...makeMeter(10),
+            key: 'scoped',
+            exhaustionThreshold: 99.9,
+            modelScope: 'claude-fable-5',
+          },
+          { ...makeMeter(20), key: 'unscoped' },
+        ],
+        CHECKER_ID
+      )
+    );
+
+    const latest = await scheduler.getLatestQuota(CHECKER_ID);
+    const meters = new Map<string, Meter>(latest.meters.map((m: Meter) => [m.key, m]));
+    expect(meters.get('scoped')).toMatchObject({
+      exhaustionThreshold: 99.9,
+      modelScope: 'claude-fable-5',
+    });
+    expect(meters.get('unscoped')?.exhaustionThreshold).toBeUndefined();
+    expect(meters.get('unscoped')?.modelScope).toBeUndefined();
+  });
+
   it('keeps the last successful quota visible after a failed check', async () => {
     const scheduler = QuotaScheduler.getInstance() as any;
     const successfulResult = makeMeterResult(42);
@@ -201,6 +230,26 @@ describe('QuotaScheduler persistence', () => {
       meters: [{ utilizationPercent: 42 }],
     });
     expect(latest?.checkedAt).toBe(successfulResult.checkedAt);
+
+    const originalConfig = getConfig();
+    const app = Fastify();
+    try {
+      setConfigForTesting({
+        ...originalConfig,
+        quotas: [makeConfig({ maxUtilizationPercent: 85 })],
+      });
+      await registerQuotaRoutes(app, scheduler);
+      const response = await app.inject({ method: 'GET', url: '/v0/management/quota-checkers' });
+      expect(response.json().configured[0]).toMatchObject({
+        checkedAt: successfulResult.checkedAt,
+        stale: true,
+        exhaustionThreshold: 85,
+        meters: [{ utilizationPercent: 42 }],
+      });
+    } finally {
+      setConfigForTesting(originalConfig);
+      await app.close();
+    }
   });
 
   it('returns OpenCode Go meters in its declared order: 5h, weekly, monthly', async () => {

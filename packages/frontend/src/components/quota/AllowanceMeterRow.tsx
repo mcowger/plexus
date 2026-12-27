@@ -30,7 +30,7 @@ function periodLabel(meter: Meter): string {
   return `${meter.periodValue}${unit} ${cycle}`;
 }
 
-function statusColor(status: MeterStatus): string {
+export function statusColor(status: MeterStatus): string {
   switch (status) {
     case 'exhausted':
     case 'critical':

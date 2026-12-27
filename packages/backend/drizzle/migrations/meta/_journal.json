@@ -631,6 +631,13 @@
       "when": 1798265711879,
       "tag": "0089_auto_schema_update",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "6",
+      "when": 1798342348130,
+      "tag": "0090_add_meter_routing_metadata",
+      "breakpoints": true
     }
   ]
 }

@@ -19,6 +19,8 @@ export interface Meter {
   projection?: { percentAtReset: number; fullAt?: string };
   group?: string;
   scope?: string;
+  modelScope?: string;
+  exhaustionThreshold?: number;
 }
 
 export interface QuotaCheckerInfo {
@@ -26,6 +28,7 @@ export interface QuotaCheckerInfo {
   checkerType?: string;
   provider?: string;
   checkedAt?: string;
+  exhaustionThreshold?: number;
   success: boolean;
   stale?: boolean;
   error?: string;
