@@ -1,0 +1,34 @@
+post:
+  tags:
+    - Management — Models
+  summary: Force a reload of all fetched catalogs and CLI versions
+  description: "Per-source failures are reported in the body with `success: false`.\n\n**Admin only** — limited principals receive 403."
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Refresh outcome.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: &success
+                type: boolean
+              message: &message
+                type: string
+              trigger: *message
+              refreshedAt:
+                type: string
+                format: date-time
+              durationMs:
+                type: integer
+              hadErrors: *success
+              metadata: &metadata
+                type: object
+                additionalProperties: true
+              piCatalog: *metadata
+              versions: *metadata
+    '401':
+      description: Authentication required or invalid credentials.
+  operationId: refreshAllCatalogs

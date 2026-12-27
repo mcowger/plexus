@@ -1,0 +1,33 @@
+post:
+  tags:
+    - Management — MCP OAuth
+  summary: Revoke one MCP OAuth token
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+  responses:
+    '200':
+      description: Token revoked.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+              revokedCount:
+                type: integer
+    '400':
+      description: Invalid token id.
+    '401':
+      description: Authentication required or invalid credentials.
+    '404':
+      description: Active OAuth token not found.
+  operationId: revokeMcpOAuthToken

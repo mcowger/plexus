@@ -1,0 +1,39 @@
+get:
+  tags:
+    - Inference — Models
+  summary: List models in Muse CLI catalog format
+  description: 'Configured aliases visible to the API key, with `muse-code` metadata.'
+  security:
+    - PlexusApiKey: []
+  responses:
+    '200':
+      description: Model list.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              object:
+                type: string
+                enum:
+                  - list
+              data:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: &id
+                      type: string
+                    object:
+                      type: string
+                      enum:
+                        - model
+                    created:
+                      type: integer
+                    owned_by: *id
+                    metadata:
+                      type: object
+                      additionalProperties: true
+    '401':
+      description: Authentication required or invalid credentials.
+  operationId: listMuseCodeModelsV1

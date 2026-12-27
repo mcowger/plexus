@@ -1,0 +1,28 @@
+get:
+  tags:
+    - Management — OAuth
+  summary: List Anthropic accounts needing attention
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Alerts.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    accountId:
+                      type: string
+                    refreshFailed: &refreshFailed
+                      type: boolean
+                    reauthRequired: *refreshFailed
+    '401':
+      description: Authentication required or invalid credentials.
+  operationId: getAnthropicLoginAlerts

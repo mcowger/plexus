@@ -103,38 +103,27 @@ async function parseRoutesFromFile(filePath: string): Promise<RouteInfo[]> {
 
   try {
     const content = await readFile(filePath, 'utf-8');
-    const lines = content.split('\n');
 
-    // Match patterns like:
-    // - fastify.get('/path', handler)
-    // - mgmt.get('/path', handler)
-    // - app.post('/path', handler)
-    // Supports any identifier followed by HTTP method
-    // - fastify.get(\n    '/path',\n    handler
+    // Matches `fastify.get('/path'`, with any receiver, optional type arguments
+    // (`fastify.get<Params>(`) and the path on a following line. Requiring a
+    // leading slash excludes lookups such as `headers.get('x-name')`.
     const routeRegex =
-      /[a-zA-Z_][a-zA-Z0-9_]*\.(get|post|put|patch|delete|options|head)\s*\(\s*['"`]([^'"`]+)['"`]/;
+      /[a-zA-Z_][a-zA-Z0-9_]*\.(get|post|put|patch|delete|options|head)\s*(?:<[^()]*?>\s*)?\(\s*['"`](\/[^'"`]*)['"`]/g;
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const match = line.match(routeRegex);
+    for (const match of content.matchAll(routeRegex)) {
+      const method = match[1] as HttpMethod;
+      const path = match[2];
 
-      if (match) {
-        const method = match[1] as HttpMethod;
-        const path = match[2];
+      // Skip internal/test routes
+      if (path.includes('__')) continue;
 
-        // Skip internal/test routes
-        if (path.startsWith('/__') || path.includes('__')) {
-          continue;
-        }
-
-        routes.push({
-          path,
-          method,
-          file: filePath,
-          line: i + 1,
-          handler: line.trim().substring(0, 100),
-        });
-      }
+      routes.push({
+        path,
+        method,
+        file: filePath,
+        line: content.substring(0, match.index).split('\n').length,
+        handler: `${method.toUpperCase()} ${path}`,
+      });
     }
 
     // Handle object-style registrations such as:
@@ -156,33 +145,6 @@ async function parseRoutesFromFile(filePath: string): Promise<RouteInfo[]> {
           handler: 'Route object ' + method.toUpperCase() + ' ' + path,
         });
       }
-    }
-
-    // Also check for multi-line route definitions
-    // Pattern: fastify.get(\n    '/path',
-    // Supports any identifier (fastify, mgmt, app, etc.)
-    const multiLineRegex =
-      /[a-zA-Z_][a-zA-Z0-9_]*\.(get|post|put|patch|delete|options|head)\s*\(\s*\n\s*['"`]([^'"`]+)['"`]/g;
-    let multiMatch;
-    while ((multiMatch = multiLineRegex.exec(content)) !== null) {
-      const method = multiMatch[1] as HttpMethod;
-      const path = multiMatch[2];
-
-      if (path.startsWith('/__') || path.includes('__')) {
-        continue;
-      }
-
-      // Find the line number
-      const beforeMatch = content.substring(0, multiMatch.index);
-      const lineNumber = beforeMatch.split('\n').length;
-
-      routes.push({
-        path,
-        method,
-        file: filePath,
-        line: lineNumber,
-        handler: `Multi-line ${method.toUpperCase()} ${path}`,
-      });
     }
   } catch (error) {
     console.error(`Error parsing ${filePath}:`, error);
@@ -663,10 +625,17 @@ async function main() {
     console.log('\n💡 Run with --write to generate missing OpenAPI files');
   }
 
-  // Exit with error code if there are missing endpoints
-  if (report.missingFromOpenApi.length > 0 || report.mismatchedMethods.length > 0) {
+  // Exit with error code on any drift between routes and spec
+  if (
+    report.missingFromOpenApi.length > 0 ||
+    report.missingFromRoutes.length > 0 ||
+    report.mismatchedMethods.length > 0
+  ) {
     process.exit(1);
   }
 }
 
-main().catch(console.error);
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

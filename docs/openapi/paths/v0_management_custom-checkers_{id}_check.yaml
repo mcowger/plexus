@@ -1,0 +1,22 @@
+post:
+  tags:
+    - Management — Quotas (Provider)
+  summary: Run a quota checker now
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  parameters:
+    - $ref: ../components/parameters/CustomCheckerId.yaml
+  responses:
+    '200':
+      description: Check result.
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    '401':
+      description: Authentication required or invalid credentials.
+    '404':
+      description: Quota checker not found.
+  operationId: runCustomCheckerNow

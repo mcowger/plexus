@@ -1,0 +1,38 @@
+post:
+  tags:
+    - Management — OAuth
+  summary: Submit a selection for an OAuth session
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema: &schema
+        type: string
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required:
+            - value
+          properties:
+            value: *schema
+  responses:
+    '200':
+      description: Updated session.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                $ref: ../components/schemas/OAuthSession.yaml
+    '400':
+      description: Invalid request or session state.
+    '401':
+      description: Authentication required or invalid credentials.
+  operationId: selectOauthSessionOption

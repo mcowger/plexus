@@ -1,0 +1,27 @@
+get:
+  tags:
+    - MCP Proxy
+  summary: Download an oversized Plexus MCP tool result
+  description: 'The `token` query parameter from the tool result grants access to that result only; no admin key is needed. Results expire after 15 minutes. Returns 418 when the Management MCP is disabled.'
+  security: []
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema: &schema
+        type: string
+    - name: token
+      in: query
+      required: true
+      schema: *schema
+  responses:
+    '200':
+      description: Stored tool result.
+      content:
+        application/json:
+          schema: {}
+    '404':
+      description: Result not found or expired.
+    '418':
+      description: Management MCP is disabled.
+  operationId: getPlexusMcpResult
