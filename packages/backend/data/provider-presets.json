@@ -1050,6 +1050,8 @@
         "messages": "https://api.straitly.ai/v1"
       },
       "notes": "Create a key at https://straitly.ai/app/keys (prepaid credits) and send it as a Bearer token; Messages also takes it as x-api-key. Copy model ids exactly as listed: some have a vendor prefix, such as deepseek/deepseek-v4-1-flash-1017, and some do not, such as claude-haiku-5-5. Fetch Models reads the public GET /v1/models on the same base. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "bf16",
       "name": "bf16.ai",
       "description": "Uncensored open-weight chat models (DeepSeek, Qwen, GLM, Kimi) over OpenAI Chat Completions, Responses and Anthropic Messages, with prepaid pay-as-you-go billing and zero data retention.",

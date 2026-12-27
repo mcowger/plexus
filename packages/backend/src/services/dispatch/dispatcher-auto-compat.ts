@@ -7,6 +7,7 @@ import type { UnifiedChatRequest } from '../../types/unified';
 import { getApiBaseType } from '../../utils/api-format';
 import { isRecord } from '../../utils/is-record';
 import { logger } from '../../utils/logger';
+import { STENCIL_PROVIDER_ID } from '../oauth/stencil';
 import type { GenerationIntent } from '../pi-ai/generation';
 import { normalizeVerbosity } from '../pi-ai/generation';
 import type { ReasoningIntent, ReasoningVisibility } from '../pi-ai/reasoning';
@@ -774,6 +775,44 @@ export function applyNativeAnthropicCompat(
     options.maxTokens = model.maxTokens;
   }
   return projectAnthropicAutoCompat(payload, model, intent, options);
+}
+
+/** Stencil's DeepSeek models reject client tool schemas sent with `strict`. */
+function rejectsStrictToolsByDefault(route: RouteResult): boolean {
+  return (
+    (route.config.oauth_provider || route.provider) === STENCIL_PROVIDER_ID &&
+    route.model.startsWith('deepseek/')
+  );
+}
+
+/**
+ * Removes `strict` from Chat Completions function tools when the route does not
+ * support it. An explicit quirk (auto-compat routes only) beats the built-in
+ * default.
+ */
+export function applyStrictToolCompat(
+  payload: unknown,
+  route: RouteResult,
+  targetApiType: string
+): unknown {
+  if (getApiBaseType(targetApiType) !== 'chat') return payload;
+  if (!isRecord(payload) || !Array.isArray(payload.tools)) return payload;
+
+  const autoCompat = route.config.auto_compat === true || route.modelConfig?.auto_compat === true;
+  const declared = autoCompat
+    ? resolveInlineQuirks(route.config.pi_ai_quirks, targetApiType, route.model)?.compat
+        ?.supportsStrictMode
+    : undefined;
+  if (declared ?? !rejectsStrictToolsByDefault(route)) return payload;
+
+  return {
+    ...payload,
+    tools: payload.tools.map((tool: unknown) => {
+      if (!isRecord(tool) || !isRecord(tool.function) || !('strict' in tool.function)) return tool;
+      const { strict: _strict, ...fn } = tool.function;
+      return { ...tool, function: fn };
+    }),
+  };
 }
 
 export function applyRegistryAutoCompat(

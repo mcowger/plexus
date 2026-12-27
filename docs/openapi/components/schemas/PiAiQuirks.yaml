@@ -66,6 +66,7 @@ $defs:
       maxTokensField: { type: string, enum: [max_tokens, max_completion_tokens] }
       forceAdaptiveThinking: { type: boolean }
       supportsReasoningEffort: { type: boolean }
+      supportsStrictMode: { type: boolean }
       serviceTierFormat: { type: string, enum: [service-tier, anthropic-speed] }
   traits:
     type: object

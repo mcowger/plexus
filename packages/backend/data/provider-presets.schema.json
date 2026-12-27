@@ -177,6 +177,9 @@
                       "supportsReasoningEffort": {
                         "type": "boolean"
                       },
+                      "supportsStrictMode": {
+                        "type": "boolean"
+                      },
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
@@ -311,6 +314,9 @@
                               "type": "boolean"
                             },
                             "supportsReasoningEffort": {
+                              "type": "boolean"
+                            },
+                            "supportsStrictMode": {
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
@@ -483,6 +489,9 @@
                       "supportsReasoningEffort": {
                         "type": "boolean"
                       },
+                      "supportsStrictMode": {
+                        "type": "boolean"
+                      },
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
@@ -617,6 +626,9 @@
                               "type": "boolean"
                             },
                             "supportsReasoningEffort": {
+                              "type": "boolean"
+                            },
+                            "supportsStrictMode": {
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
@@ -789,6 +801,9 @@
                       "supportsReasoningEffort": {
                         "type": "boolean"
                       },
+                      "supportsStrictMode": {
+                        "type": "boolean"
+                      },
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
@@ -923,6 +938,9 @@
                               "type": "boolean"
                             },
                             "supportsReasoningEffort": {
+                              "type": "boolean"
+                            },
+                            "supportsStrictMode": {
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
@@ -1095,6 +1113,9 @@
                       "supportsReasoningEffort": {
                         "type": "boolean"
                       },
+                      "supportsStrictMode": {
+                        "type": "boolean"
+                      },
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
@@ -1229,6 +1250,9 @@
                               "type": "boolean"
                             },
                             "supportsReasoningEffort": {
+                              "type": "boolean"
+                            },
+                            "supportsStrictMode": {
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {
@@ -1401,6 +1425,9 @@
                       "supportsReasoningEffort": {
                         "type": "boolean"
                       },
+                      "supportsStrictMode": {
+                        "type": "boolean"
+                      },
                       "requiresReasoningContentOnAssistantMessages": {
                         "type": "boolean"
                       },
@@ -1535,6 +1562,9 @@
                               "type": "boolean"
                             },
                             "supportsReasoningEffort": {
+                              "type": "boolean"
+                            },
+                            "supportsStrictMode": {
                               "type": "boolean"
                             },
                             "requiresReasoningContentOnAssistantMessages": {

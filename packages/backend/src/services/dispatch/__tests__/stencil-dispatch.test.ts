@@ -53,6 +53,24 @@ describe('Stencil OAuth dispatch', () => {
   });
   afterEach(() => OAuthAuthManager.resetForTesting());
 
+  test('removes tool strict only for DeepSeek chat models', async () => {
+    const tool = {
+      type: 'function',
+      function: { name: 'f', strict: true, parameters: { type: 'object', properties: {} } },
+    };
+    const body = { model: 'alias', messages, tools: [tool] };
+
+    const deepseek = await dispatch('deepseek/deepseek-v4.1-flash', 'chat', body);
+    const other = await dispatch('google/gemini-x', 'chat', body);
+
+    expect(deepseek.payload.tools[0].function).toEqual({
+      name: 'f',
+      parameters: tool.function.parameters,
+    });
+    expect(other.payload.tools[0].function.strict).toBe(true);
+    expect(tool.function.strict).toBe(true);
+  });
+
   test('chat models pass through to /v1/chat/completions', async () => {
     const body = { model: 'alias', messages, temperature: 0.2 };
     const out = await dispatch('google/gemini-x', 'chat', body, {

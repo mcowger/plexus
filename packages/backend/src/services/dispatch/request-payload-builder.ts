@@ -44,6 +44,7 @@ import {
 import {
   applyNativeAnthropicCompat,
   applyRegistryAutoCompat,
+  applyStrictToolCompat,
   routeDeclaresTierSupport,
   stripLiteUnsupportedTools,
 } from './dispatcher-auto-compat';
@@ -327,6 +328,7 @@ export async function buildRequestPayload(
     payload = applyNativeAnthropicCompat(payload, request, route.model);
   }
   payload = applyRegistryAutoCompat(payload, request, route, targetApiType, codexNative);
+  payload = applyStrictToolCompat(payload, route, targetApiType);
 
   payload = applyEagerToolInputStreaming(
     payload,
