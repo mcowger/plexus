@@ -1098,6 +1098,18 @@
       "notes": "Create a key at https://droprouter.com/#api-keys and send it as a Bearer token; Messages requests also send Authorization: Bearer. Model ids are bare names, such as deepseek-v4.1-flash or glm-5.4. Fetch Models reads the public GET /v1/models on the same base, which works without a key; the list also includes image and video models that these endpoints don't serve. DropRouter doesn't run the models: a third-party supplier serves each request. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
+      "id": "gmi",
+      "name": "GMI Cloud",
+      "description": "GMI Cloud inference API — open and third-party chat models on one key, OpenAI-compatible chat completions.",
+      "docsUrl": "https://docs.gmicloud.ai/inference-engine/api-reference/llm-api-reference",
+      "suggestedProviderId": "gmi",
+      "suggestedName": "GMI Cloud",
+      "apiBaseUrl": {
+        "chat": "https://api.gmi-serving.com/v1"
+      },
+      "notes": "Create a key at https://console.gmicloud.ai (Settings, then API Keys) and send it as a Bearer token. Model ids keep the vendor prefix, such as deepseek-ai/DeepSeek-V4-Flash or zai-org/GLM-5.3; Fetch Models reads GET /v1/models on the same base with your key. Chat requests keep the client's own output-limit field, except that Plexus's built-in GPT-5 handling removes max_completion_tokens and temperature for openai/gpt-5.x ids. No pi-ai quirk source is declared, so auto-compat is off."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
