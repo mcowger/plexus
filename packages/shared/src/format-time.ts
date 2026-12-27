@@ -34,16 +34,8 @@ export function formatMinutesToMinSec(minutes: number): string {
 }
 
 /**
- * Format a duration in milliseconds into a human-readable "min:sec" string.
- *
- * Examples:
- *   120000  → "2m"
- *   30000   → "30s"
- *   90000   → "1m 30s"
- *
- * @param ms - The duration in milliseconds
- * @param lastError - Optional error message to specialize indefinite cooldown label
- * @returns A formatted string like "2m", "30s", "1m 30s", or "until positive balance"
+ * Show seconds for cooldowns under an hour and days, hours and minutes for longer waits.
+ * Indefinite cooldowns describe the condition that clears them.
  */
 export function formatMsToMinSec(ms: number, lastError?: string): string {
   if (!Number.isFinite(ms) || ms <= 0) {
@@ -65,6 +57,14 @@ export function formatMsToMinSec(ms: number, lastError?: string): string {
 
   const totalSeconds = Math.ceil(ms / 1000);
   const mins = Math.floor(totalSeconds / 60);
+  if (mins >= 60) {
+    const days = Math.floor(mins / 1440);
+    const hours = Math.floor(mins / 60) % 24;
+    const minutes = mins % 60;
+    return [days && `${days}d`, hours && `${hours}h`, minutes && `${minutes}m`]
+      .filter(Boolean)
+      .join(' ');
+  }
   const secs = totalSeconds % 60;
 
   if (mins === 0) {

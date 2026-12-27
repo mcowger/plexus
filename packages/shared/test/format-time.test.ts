@@ -30,6 +30,15 @@ describe('formatMsToMinSec', () => {
     expect(formatMsToMinSec(90000)).toBe('1m 30s');
   });
 
+  it('shows long quota cooldowns without requiring minute conversions', () => {
+    const minute = 60_000;
+    expect(formatMsToMinSec(60 * minute)).toBe('1h');
+    expect(formatMsToMinSec(95 * minute)).toBe('1h 35m');
+    expect(formatMsToMinSec(1440 * minute)).toBe('1d');
+    expect(formatMsToMinSec(1598 * minute + 25_000)).toBe('1d 2h 38m');
+    expect(formatMsToMinSec(1638 * minute)).toBe('1d 3h 18m');
+  });
+
   it('formats indefinite cooldowns for balance errors', () => {
     expect(formatMsToMinSec(INDEFINITE_COOLDOWN_MS, 'quota exhausted - Account balance')).toBe(
       'until positive balance'
