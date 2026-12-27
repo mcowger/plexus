@@ -16039,6 +16039,9 @@
           "supportsReasoningEffort": {
             "type": "boolean"
           },
+          "supportsStrictMode": {
+            "type": "boolean"
+          },
           "serviceTierFormat": {
             "type": "string",
             "enum": [
@@ -16303,6 +16306,9 @@
                 "type": "boolean"
               },
               "supportsReasoningEffort": {
+                "type": "boolean"
+              },
+              "supportsStrictMode": {
                 "type": "boolean"
               },
               "serviceTierFormat": {
