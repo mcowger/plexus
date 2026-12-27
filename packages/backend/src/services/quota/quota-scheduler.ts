@@ -231,7 +231,7 @@ export class QuotaScheduler {
     }
   }
 
-  private getExhaustionThreshold(config: QuotaConfig): number {
+  getExhaustionThreshold(config: QuotaConfig): number {
     if (
       typeof config.options.maxUtilizationPercent === 'number' &&
       config.options.maxUtilizationPercent > 0
@@ -462,6 +462,8 @@ export class QuotaScheduler {
           label: meter.label,
           group: meter.group ?? null,
           scope: meter.scope ?? null,
+          exhaustionThreshold: meter.exhaustionThreshold ?? null,
+          modelScope: meter.modelScope ?? null,
           limit: meter.limit ?? null,
           used: meter.used ?? null,
           remaining: meter.remaining ?? null,
@@ -559,6 +561,8 @@ export class QuotaScheduler {
           unit: row.unit,
           group: row.group ?? undefined,
           scope: row.scope ?? undefined,
+          exhaustionThreshold: row.exhaustionThreshold ?? undefined,
+          modelScope: row.modelScope ?? undefined,
           limit: row.limit ?? undefined,
           used: row.used ?? undefined,
           remaining: row.remaining ?? undefined,

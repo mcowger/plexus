@@ -35,6 +35,8 @@ function calculate(...quotas: (Meter[] | Partial<QuotaCheckerInfo>)[]) {
   const infos = quotas.map((quota, i) => ({
     checkerId: `c${i}`,
     success: true,
+    checkedAt: inHours(0),
+    exhaustionThreshold: 100,
     ...(Array.isArray(quota) ? { meters: quota } : { meters: [], ...quota }),
   }));
   return calculatePool(
@@ -148,7 +150,49 @@ describe('calculatePool', () => {
       calculate(...quotas).windows[0]!.segments.map((s) => s.share);
 
     expect(shares([requests(300)], [requests(100)])).toEqual([75, 25]);
-    expect(shares([requests(300)], [meter(50, 1)])).toEqual([50, 50]);
+    expect(
+      calculate([requests(300)], [meter(50, 1)]).windows.map((w) => w.segments.length)
+    ).toEqual([1, 1]);
+    const stale = calculate([requests(300)], { stale: true, meters: [requests(100)] }).windows[0]!;
+    expect(stale.segments.map((s) => s.share)).toEqual([75, 25]);
+    expect(stale.available).toBe(37.5);
+    expect(stale.outlook).toBe('unknown');
+  });
+
+  test('separates different models even on legacy snapshots without modelScope', () => {
+    const scoped = (model: string) =>
+      weekly(50, 24, { scope: 'model', key: `weekly_model_${model}` });
+    expect(calculate([scoped('opus')], [scoped('fable')]).windows).toHaveLength(2);
+    expect(
+      calculate([{ ...scoped('opus'), modelScope: 'opus' }], [scoped('opus')]).windows
+    ).toHaveLength(1);
+  });
+
+  test('uses scheduler thresholds and only exempts model-specific gates', () => {
+    expect(calculate([meter(10), weekly(100, 2, { exhaustionThreshold: 101 })]).exhausted).toBe(0);
+    expect(calculate([meter(10), weekly(85, 2, { exhaustionThreshold: 85 })]).exhausted).toBe(1);
+    expect(
+      calculate({ exhaustionThreshold: 90, meters: [meter(90, 2, { scope: 'surface' })] }).exhausted
+    ).toBe(1);
+    expect(calculate({ exhaustionThreshold: undefined, meters: [meter(99, 2)] }).exhausted).toBe(1);
+  });
+
+  test('accounts for the age of the sample and time to the routing threshold', () => {
+    const result = calculate({
+      checkedAt: inHours(-1),
+      exhaustionThreshold: 90,
+      meters: [meter(50, 3, { projection: { percentAtReset: 130 } })],
+    });
+    expect(result.windows[0]!.outlook).toEqual({ fullAt: NOW + HOUR });
+  });
+
+  test('idle capacity does not hide active forecasts or invent pace when all data is missing', () => {
+    const active = meter(50, 4, { projection: { percentAtReset: 150 } });
+    expect(calculate([active], [meter(0)]).windows[0]!.outlook).toBe('lasts');
+    expect(
+      calculate([meter(0, 4, { projection: { percentAtReset: 0 } })]).windows[0]!.outlook
+    ).toBe('lasts');
+    expect(calculate([meter(0)]).windows[0]!.outlook).toBe('unknown');
   });
 
   test('keeps a checker with two windows of the same period apart', () => {

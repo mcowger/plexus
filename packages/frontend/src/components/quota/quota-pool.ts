@@ -1,3 +1,5 @@
+import { resolveMeterModelScope } from '@plexus/shared';
+
 import type { Meter, QuotaCheckerInfo } from '../../types/quota';
 import type { SubscriptionPool } from './pool-types';
 
@@ -45,7 +47,8 @@ function compatibilityKey(meter: Meter): string {
     const ms = UNIT_MS[periodUnit];
     period = ms ? `${periodValue * ms}ms` : `${periodValue} ${periodUnit}`;
   }
-  return JSON.stringify([period, meter.scope ?? '', meter.modelScope ?? '', meter.group ?? '']);
+  const scope = resolveMeterModelScope(meter) ?? (meter.scope ? meter.key : '');
+  return JSON.stringify([period, meter.unit, meter.scope, scope, meter.group]);
 }
 
 const resetTime = (meter: Meter): number => (meter.resetsAt ? Date.parse(meter.resetsAt) : NaN);
@@ -63,13 +66,12 @@ function usedFraction(meter: Meter): number | null {
     : Math.min(1, Math.max(0, fraction));
 }
 
-/** Mirrors the backend scheduler: an explicit threshold overrides the meter status. */
-function isExhausted(meter: Meter): boolean {
-  const fraction = usedFraction(meter);
-  if (meter.exhaustionThreshold !== undefined) {
-    return fraction !== null && fraction * 100 >= meter.exhaustionThreshold;
-  }
-  return meter.status === 'exhausted' || fraction === 1;
+function isExhausted(meter: Meter, threshold: number): boolean {
+  const utilization = meter.utilizationPercent;
+  return (
+    (typeof utilization === 'number' && utilization >= (meter.exhaustionThreshold ?? threshold)) ||
+    (meter.status === 'exhausted' && meter.exhaustionThreshold === undefined)
+  );
 }
 
 export function calculatePool(
@@ -84,10 +86,17 @@ export function calculatePool(
   const members = pool.members.map(({ checkerId, weight }) => {
     const quota = quotas.find((q) => q.checkerId === checkerId);
     const known = !!quota && quota.success && !quota.stale;
-    const meters = known ? quota.meters.filter((m) => m.kind === 'allowance') : [];
-    // A reading taken before a reset that has since passed says nothing about now.
-    const current = meters.filter((m) => !(resetTime(m) <= now));
-    const blockers = current.filter((m) => !m.scope && !m.modelScope && isExhausted(m));
+    const meters = quota?.meters.filter((m) => m.kind === 'allowance') ?? [];
+    const threshold = quota?.exhaustionThreshold ?? 99;
+    const blockers = known
+      ? meters.filter(
+          (m) =>
+            !(resetTime(m) <= now) &&
+            m.scope !== 'model' &&
+            !resolveMeterModelScope(m) &&
+            isExhausted(m, threshold)
+        )
+      : [];
     if (!known) unavailable++;
     if (blockers.length > 0) exhausted++;
 
@@ -98,7 +107,7 @@ export function calculatePool(
       seen.add(key);
     }
     const checkedAt = quota?.checkedAt ? Date.parse(quota.checkedAt) : now;
-    return { checkerId, weight, known, meters, blockers, checkedAt };
+    return { checkerId, weight, known, meters, blockers, checkedAt, threshold };
   });
 
   // One checker reporting several windows of a kind (e.g. daily tokens and daily
@@ -120,8 +129,8 @@ export function calculatePool(
     // An unreadable member might have this window, so its capacity stays in the total.
     const entries = members.flatMap((member) => {
       const meter = member.meters.find((m) => windowKey(m) === key);
-      if (!meter && member.known) return [];
-      return [{ member, meter: meter && !(resetTime(meter) <= now) ? meter : undefined }];
+      if (!meter && (member.known || member.meters.length)) return [];
+      return [{ member, meter }];
     });
 
     const unit = entries[0]?.meter?.unit;
@@ -136,8 +145,13 @@ export function calculatePool(
     let rate = 0;
     let projectedSinceCheck = 0;
     let hasPace = true;
+    let forecastCapacity = 0;
+    let firstReset = Infinity;
     const readings: { share: number; fraction: number; meter: Meter; blockers: Meter[] }[] = [];
-    const segments = entries.map(({ member, meter }, i) => {
+    const segments = entries.map(({ member, meter: snapshot }, i) => {
+      // Keep the plan size, but never use stale or expired consumption as current data.
+      const meter =
+        member.known && snapshot && !(resetTime(snapshot) <= now) ? snapshot : undefined;
       const share = total > 0 ? (sizes[i]! / total) * 100 : 0;
       const fraction = meter ? usedFraction(meter) : null;
       const blocked =
@@ -147,10 +161,14 @@ export function calculatePool(
         available = (available ?? 0) + (blocked ? 0 : share * (1 - fraction));
         readings.push({ share, fraction, meter, blockers: member.blockers });
         if (!blocked && fraction < 1) {
-          // Convert each account's forecast to pool percentage points per millisecond.
-          const duration = resetTime(meter) - member.checkedAt;
+          const ceiling = Math.min(100, meter.exhaustionThreshold ?? member.threshold) / 100;
+          forecastCapacity += share * Math.max(0, ceiling - fraction);
+          const reset = resetTime(meter);
+          if (reset > now) firstReset = Math.min(firstReset, reset);
+          // An unused rolling window without a reset contributes capacity but no demand.
+          const duration = reset - member.checkedAt;
           if (!meter.projection || !(duration > 0)) {
-            hasPace = false;
+            if (fraction > 0 || meter.resetsAt) hasPace = false;
           } else {
             const demand = Math.max(0, meter.projection.percentAtReset / 100 - fraction);
             const memberRate = (share * demand) / duration;
@@ -196,9 +214,9 @@ export function calculatePool(
     let outlook: PoolWindow['outlook'] = 'unknown';
     if (available !== null && readings.length === entries.length) {
       if (available === 0) outlook = 'exhausted';
-      else if (hasPace && refills[0]) {
-        const fullAt = rate > 0 ? now + (available - projectedSinceCheck) / rate : Infinity;
-        outlook = fullAt < refills[0].at ? { fullAt } : 'lasts';
+      else if (hasPace && (refills[0] || Number.isFinite(firstReset))) {
+        const fullAt = rate > 0 ? now + (forecastCapacity - projectedSinceCheck) / rate : Infinity;
+        outlook = fullAt < (refills[0]?.at ?? firstReset) ? { fullAt } : 'lasts';
       }
     }
     return { key, label, used, available, segments, refills, outlook };

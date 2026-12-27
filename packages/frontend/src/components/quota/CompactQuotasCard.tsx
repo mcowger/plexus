@@ -19,6 +19,8 @@ import { SubscriptionPoolEditor } from './SubscriptionPoolEditor';
 
 interface CompactQuotasCardProps {
   allowanceQuotas: QuotaCheckerInfo[];
+  /** Every configured checker, including pending ones; used to tell which pool members exist. */
+  configuredQuotas: QuotaCheckerInfo[];
   displayNameMap?: Map<string, string>;
 }
 
@@ -28,6 +30,7 @@ function getAllowanceMeters(meters: Meter[]): Meter[] {
 
 export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
   allowanceQuotas,
+  configuredQuotas,
   displayNameMap,
 }) => {
   const { pools, savePools } = useSidebar();
@@ -63,7 +66,9 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
             accounts={accounts}
             onEdit={() => setEditing(pool)}
             onToggle={() =>
-              savePools(pools.map((p) => (p.id === pool.id ? { ...p, expanded: !p.expanded } : p)))
+              savePools((current) =>
+                current.map((p) => (p.id === pool.id ? { ...p, expanded: !pool.expanded } : p))
+              )
             }
           >
             <AccountRows allowanceQuotas={accounts} displayNameMap={displayNameMap} />
@@ -78,17 +83,19 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
         <SubscriptionPoolEditor
           pool={editing === 'new' ? undefined : editing}
           pools={pools}
-          quotas={allowanceQuotas}
+          quotas={configuredQuotas}
           displayNameMap={displayNameMap}
           onClose={() => setEditing(null)}
           onSave={(next) => {
-            savePools(
-              editing === 'new' ? [...pools, next] : pools.map((p) => (p.id === next.id ? next : p))
+            savePools((current) =>
+              editing === 'new'
+                ? [...current, next]
+                : current.map((p) => (p.id === next.id ? { ...next, expanded: p.expanded } : p))
             );
             setEditing(null);
           }}
           onDelete={(id) => {
-            savePools(pools.filter((p) => p.id !== id));
+            savePools((current) => current.filter((p) => p.id !== id));
             setEditing(null);
           }}
         />
@@ -97,7 +104,10 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
   );
 };
 
-function AccountRows({ allowanceQuotas: sortedQuotas, displayNameMap }: CompactQuotasCardProps) {
+function AccountRows({
+  allowanceQuotas: sortedQuotas,
+  displayNameMap,
+}: Pick<CompactQuotasCardProps, 'allowanceQuotas' | 'displayNameMap'>) {
   const navigate = useNavigate();
   if (!sortedQuotas.length) return null;
 

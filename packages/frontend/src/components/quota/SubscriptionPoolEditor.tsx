@@ -15,6 +15,7 @@ interface SubscriptionPoolEditorProps {
   /** Pool being edited; omit to create a new one. */
   pool?: SubscriptionPool;
   pools: SubscriptionPool[];
+  /** Every configured checker; a selected member absent from this list is shown as missing. */
   quotas: QuotaCheckerInfo[];
   displayNameMap?: Map<string, string>;
   onSave: (pool: SubscriptionPool) => void;
@@ -60,7 +61,12 @@ export const SubscriptionPoolEditor: React.FC<SubscriptionPoolEditorProps> = ({
       .filter(([, value]) => !(Number(value) > 0 && Number.isFinite(Number(value))))
       .map(([checkerId]) => checkerId)
   );
-  const canSave = name.trim() !== '' && weights.size >= 2 && invalidWeightIds.size === 0;
+  // Another tab may have claimed a selected member since this editor opened.
+  const canSave =
+    name.trim() !== '' &&
+    weights.size >= 2 &&
+    invalidWeightIds.size === 0 &&
+    ![...weights.keys()].some((id) => otherPoolByMember.has(id));
 
   const setSelected = (checkerId: string, selected: boolean) => {
     setWeights((current) => {

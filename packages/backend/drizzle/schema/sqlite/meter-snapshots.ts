@@ -13,6 +13,8 @@ export const meterSnapshots = sqliteTable(
     label: text('label').notNull(),
     group: text('group'),
     scope: text('scope'),
+    exhaustionThreshold: real('exhaustion_threshold'),
+    modelScope: text('model_scope'),
     limit: real('limit'),
     used: real('used'),
     remaining: real('remaining'),

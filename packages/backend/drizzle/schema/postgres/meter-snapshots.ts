@@ -1,4 +1,14 @@
-import { bigint, boolean, index, integer, pgTable, real, serial, text } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  doublePrecision,
+  index,
+  integer,
+  pgTable,
+  real,
+  serial,
+  text,
+} from 'drizzle-orm/pg-core';
 
 export const meterSnapshots = pgTable(
   'meter_snapshots',
@@ -13,6 +23,8 @@ export const meterSnapshots = pgTable(
     label: text('label').notNull(),
     group: text('group'),
     scope: text('scope'),
+    exhaustionThreshold: doublePrecision('exhaustion_threshold'),
+    modelScope: text('model_scope'),
     limit: real('limit'),
     used: real('used'),
     remaining: real('remaining'),

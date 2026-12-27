@@ -28,6 +28,7 @@ export interface QuotaCheckerInfo {
   checkerType?: string;
   provider?: string;
   checkedAt?: string;
+  exhaustionThreshold?: number;
   success: boolean;
   stale?: boolean;
   error?: string;
