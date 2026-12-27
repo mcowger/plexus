@@ -1,0 +1,39 @@
+post:
+  tags:
+    - Management — Quotas (Provider)
+  summary: Test a custom quota checker without persisting a snapshot
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  parameters:
+    - $ref: ../components/parameters/CustomCheckerId.yaml
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CustomQuotaCheckerTestInput.yaml
+  responses:
+    '200':
+      description: Meters returned by the checker.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+              checkerId:
+                type: string
+              meters:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+    '400':
+      description: Validation or checker execution failed.
+    '401':
+      description: Authentication required or invalid credentials.
+    '404':
+      description: Custom checker not found.
+  operationId: testCustomChecker

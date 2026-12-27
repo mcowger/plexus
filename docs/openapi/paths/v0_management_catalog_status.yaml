@@ -1,0 +1,28 @@
+get:
+  tags:
+    - Management — Models
+  summary: Get refresh cadence and state of fetched catalogs
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Catalog status.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              intervals: &intervals
+                type: object
+                additionalProperties: true
+              versions: *intervals
+              metadata: *intervals
+              piCatalog:
+                type: object
+                properties:
+                  modelCount:
+                    type: integer
+    '401':
+      description: Authentication required or invalid credentials.
+  operationId: getCatalogStatus

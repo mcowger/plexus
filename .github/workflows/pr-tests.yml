@@ -63,6 +63,9 @@ jobs:
       - name: Validate published provider preset schema
         run: bun run check:provider-presets-schema
 
+      - name: Check routes match OpenAPI paths
+        run: bun run sync:openapi
+
       - name: Generate server OpenAPI asset
         run: bun run generate:openapi:asset
 

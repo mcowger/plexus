@@ -1,0 +1,22 @@
+post:
+  tags:
+    - Management — Aliases
+  summary: Rebuild auto-mapped target groups
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Number of aliases with auto targets enabled.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              recalculated:
+                type: integer
+    '401':
+      description: Authentication required or invalid credentials.
+    '500':
+      description: Rebuild failed.
+  operationId: recalculateAutoTargets

@@ -1,0 +1,111 @@
+post:
+  tags:
+    - Inference — Decisions
+  summary: Alias of POST /v1/decisions
+  description: 'Buffered Jev-style Decisions endpoint on the System One protocol. `stream` is rejected.'
+  security:
+    - PlexusApiKey: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          type: object
+          required:
+            - model
+            - state
+            - questions
+          properties:
+            model:
+              type: string
+              minLength: 1
+            state: &state
+              oneOf:
+                - &item0
+                  type: string
+                - type: object
+                  additionalProperties: true
+                - type: array
+                  items: {}
+            questions:
+              type: object
+              minProperties: 1
+              additionalProperties:
+                type: object
+                required:
+                  - type
+                  - instructions
+                properties:
+                  type:
+                    type: string
+                    enum:
+                      - noul
+                      - choice
+                      - score
+                  instructions: *state
+                  criteria:
+                    description: '`noul`: optional `{true, false}` pair. `choice`: required map of 1-255 options. `score`: required array of 2-10 levels.'
+            assets:
+              type: object
+              additionalProperties:
+                type: object
+                required:
+                  - data_base64
+                properties:
+                  type:
+                    type: string
+                    enum:
+                      - image
+                    default: image
+                  format: *item0
+                  data_base64:
+                    type: string
+                    contentEncoding: base64
+  responses:
+    '200':
+      description: One typed answer per question id.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - model
+              - answers
+              - usage
+            properties:
+              model: *item0
+              answers:
+                type: object
+                additionalProperties:
+                  type: object
+                  required:
+                    - type
+                  additionalProperties: true
+                  properties:
+                    type:
+                      type: string
+                      enum:
+                        - noul
+                        - choice
+                        - score
+              usage:
+                type: object
+                required:
+                  - input_tokens
+                  - output_tokens
+                properties:
+                  input_tokens:
+                    type: number
+                  output_tokens:
+                    type: number
+                  cost:
+                    type: number
+              id: *item0
+              provider: *item0
+    '400':
+      description: Invalid request.
+    '401':
+      description: Authentication required or invalid credentials.
+    '429':
+      description: Quota exceeded.
+  operationId: createSystemOne

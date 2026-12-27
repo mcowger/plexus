@@ -58,6 +58,11 @@ pre-commit:
       glob: 'packages/frontend/src/**'
       run: bun run build:frontend
 
+    # --- Routes and OpenAPI paths must stay in step --------------------------
+    openapi-sync:
+      glob: '{packages/backend/src/routes/**,packages/backend/src/index.ts,docs/openapi/**,scripts/sync-openapi.ts}'
+      run: bun run sync:openapi
+
     # --- OpenAPI spec lint (only when OpenAPI docs change) -----------------
     openapi-lint:
       glob: 'docs/openapi/**'

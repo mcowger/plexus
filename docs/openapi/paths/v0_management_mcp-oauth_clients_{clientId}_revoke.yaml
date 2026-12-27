@@ -1,0 +1,31 @@
+post:
+  tags:
+    - Management — MCP OAuth
+  summary: "Revoke all of a client's tokens"
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  parameters:
+    - name: clientId
+      in: path
+      required: true
+      schema: &schema
+        type: string
+  responses:
+    '200':
+      description: Tokens revoked.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success:
+                type: boolean
+              clientId: *schema
+              revokedCount:
+                type: integer
+    '401':
+      description: Authentication required or invalid credentials.
+    '404':
+      description: OAuth client not found.
+  operationId: revokeMcpOAuthClientTokens

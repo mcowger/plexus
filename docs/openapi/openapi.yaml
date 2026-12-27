@@ -191,6 +191,8 @@ tags:
       targets per the failover policy. Providers that return consecutive
       errors are placed on exponential-backoff cooldown (see the
       `Management — Cooldowns` tag).
+  - name: Inference — Decisions
+    description: Buffered question-and-answer (System One) endpoint.
   - name: Inference — Messages
     description: Anthropic Messages compatible.
   - name: Inference — Responses
@@ -331,6 +333,8 @@ tags:
     description: External model metadata helpers (HuggingFace).
   - name: Events
     description: Server-Sent Event streams.
+  - name: Management — MCP OAuth
+    description: Manage MCP OAuth clients and tokens.
   - name: MCP Proxy
     description: >-
       JSON-RPC/SSE proxy for configured MCP servers plus OAuth discovery.
@@ -364,6 +368,38 @@ tags:
 security:
   - PlexusApiKey: []
 paths:
+  /v1/decisions:
+    $ref: paths/v1_decisions.yaml
+  /v1/systemone:
+    $ref: paths/v1_systemone.yaml
+  /v1/muse-code/models:
+    $ref: paths/v1_muse-code_models.yaml
+  /muse-code/models:
+    $ref: paths/muse-code_models.yaml
+  /v0/management/aliases/recalculate-auto-targets:
+    $ref: paths/v0_management_aliases_recalculate-auto-targets.yaml
+  /v0/management/custom-checkers/{id}/test:
+    $ref: paths/v0_management_custom-checkers_{id}_test.yaml
+  /v0/management/custom-checkers/{id}/check:
+    $ref: paths/v0_management_custom-checkers_{id}_check.yaml
+  /v0/management/mcp-oauth/clients:
+    $ref: paths/v0_management_mcp-oauth_clients.yaml
+  /v0/management/mcp-oauth/clients/{clientId}:
+    $ref: paths/v0_management_mcp-oauth_clients_{clientId}.yaml
+  /v0/management/mcp-oauth/clients/{clientId}/revoke:
+    $ref: paths/v0_management_mcp-oauth_clients_{clientId}_revoke.yaml
+  /v0/management/mcp-oauth/tokens/{id}/revoke:
+    $ref: paths/v0_management_mcp-oauth_tokens_{id}_revoke.yaml
+  /v0/management/catalog/status:
+    $ref: paths/v0_management_catalog_status.yaml
+  /v0/management/catalog/refresh-all:
+    $ref: paths/v0_management_catalog_refresh-all.yaml
+  /v0/management/oauth/anthropic/alerts:
+    $ref: paths/v0_management_oauth_anthropic_alerts.yaml
+  /v0/management/oauth/sessions/{id}/select:
+    $ref: paths/v0_management_oauth_sessions_{id}_select.yaml
+  /mcp/plexus/results/{id}:
+    $ref: paths/mcp_plexus_results_{id}.yaml
   /.well-known/plexus/openapi.json:
     $ref: paths/.well-known_plexus_openapi.json.yaml
   /health:

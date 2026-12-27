@@ -105,30 +105,9 @@ Frontend routes (e.g., `/ui/*`, `/`) are detected but typically don't need OpenA
 
 ### Regular Maintenance
 
-Run the sync tool periodically to catch drift:
-
-```bash
-# Before committing
-bun run sync:openapi
-
-# In CI/CD (fails if routes are undocumented)
-bun run sync:openapi --quiet || echo "Warning: Some routes missing from OpenAPI"
-```
-
-## Integration with Lefthook
-
-Consider adding OpenAPI sync check to your pre-commit hooks:
-
-```yaml
-# .lefthook.yml
-pre-commit:
-  commands:
-    openapi-sync:
-      run: bun run sync:openapi --quiet
-      skip:
-        - merge
-        - rebase
-```
+The pre-commit hook (`openapi-sync` in `lefthook.yml`) and the PR Tests workflow both run
+`bun run sync:openapi`. It fails when a route is undocumented, a method differs, or the spec
+lists a path that has no route.
 
 ## Files
 

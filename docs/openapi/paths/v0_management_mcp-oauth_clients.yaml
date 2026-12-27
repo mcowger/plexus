@@ -1,0 +1,55 @@
+get:
+  tags:
+    - Management — MCP OAuth
+  summary: List MCP OAuth clients and their active tokens
+  description: '**Admin only** — limited principals receive 403.'
+  security:
+    - AdminKey: []
+  responses:
+    '200':
+      description: Clients. Token secrets are omitted.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              clients:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    clientId: &clientId
+                      type: string
+                    clientName:
+                      type:
+                        - string
+                        - 'null'
+                    redirectUris:
+                      type: array
+                      items: *clientId
+                    grantTypes:
+                      type: array
+                      items: *clientId
+                    responseTypes:
+                      type: array
+                      items: *clientId
+                    scope:
+                      type:
+                        - string
+                        - 'null'
+                    tokenEndpointAuthMethod: *clientId
+                    status:
+                      type: string
+                      enum:
+                        - active
+                        - disabled
+                    createdAt:
+                      type: integer
+                    tokens:
+                      type: array
+                      items:
+                        type: object
+                        additionalProperties: true
+    '401':
+      description: Authentication required or invalid credentials.
+  operationId: listMcpOAuthClients
