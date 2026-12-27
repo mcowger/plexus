@@ -81,6 +81,11 @@ const PiAiCompatSchema = z
     forceAdaptiveThinking: z.boolean().optional(),
     supportsReasoningEffort: z.boolean().optional(),
     /**
+     * `false` removes `strict` from Chat Completions function tools, for
+     * endpoints that reject schemas under strict validation.
+     */
+    supportsStrictMode: z.boolean().optional(),
+    /**
      * The endpoint rejects a replayed history when any assistant message
      * lacks `reasoning_content` (DeepSeek thinking mode, Kimi K3, MiMo).
      * Auto-compat then fills `reasoning_content: ""` on assistant turns that

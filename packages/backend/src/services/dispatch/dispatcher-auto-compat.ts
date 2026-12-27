@@ -1,12 +1,14 @@
 import { clampThinkingLevel, type Model, type ModelThinkingLevel } from '@earendil-works/pi-ai';
 import type { PiAiQuirks } from '@plexus/shared';
 
+import { isOAuthPlaceholderUrl } from '../../config';
 import { clampAnthropicEffortAndThinking } from '../../transformers/anthropic/thinking-clamp';
 import { projectReasoningForResponses } from '../../transformers/utils';
 import type { UnifiedChatRequest } from '../../types/unified';
 import { getApiBaseType } from '../../utils/api-format';
 import { isRecord } from '../../utils/is-record';
 import { logger } from '../../utils/logger';
+import { STENCIL_PROVIDER_ID } from '../oauth/stencil';
 import type { GenerationIntent } from '../pi-ai/generation';
 import { normalizeVerbosity } from '../pi-ai/generation';
 import type { ReasoningIntent, ReasoningVisibility } from '../pi-ai/reasoning';
@@ -65,6 +67,12 @@ function ensureReasoningContentOnAssistantMessages(payload: any): any {
   return changed ? { ...payload, messages } : payload;
 }
 
+function configuredUrls(route: RouteResult): string[] {
+  const base: unknown = route.config.api_base_url;
+  const urls = typeof base === 'string' ? [base] : isRecord(base) ? Object.values(base) : [];
+  return urls.filter((url) => typeof url === 'string');
+}
+
 /**
  * pi-ai's detectCompat parity for routes whose model does not resolve in the
  * catalog (e.g. a DeepSeek route using the upstream id `deepseek-v4-flash`):
@@ -79,14 +87,7 @@ function isDetectedDeepSeekChatTarget(
 ): boolean {
   if (getApiBaseType(targetApiType) !== 'chat') return false;
   if (piAiProvider === 'deepseek' || route.provider === 'deepseek') return true;
-  const apiBaseUrl: unknown = route.config.api_base_url;
-  const urls =
-    typeof apiBaseUrl === 'string'
-      ? [apiBaseUrl]
-      : apiBaseUrl && typeof apiBaseUrl === 'object'
-        ? Object.values(apiBaseUrl)
-        : [];
-  return urls.some((url) => typeof url === 'string' && url.toLowerCase().includes('deepseek.com'));
+  return configuredUrls(route).some((url) => url.toLowerCase().includes('deepseek.com'));
 }
 
 function normalizeReasoningFromUnified(
@@ -670,6 +671,18 @@ export function resolveInlineQuirks(
 }
 
 /**
+ * `supportsStrictMode` is applied by `applyStrictToolCompat`. A block declaring
+ * nothing else must not displace the uncatalogued-route fallbacks.
+ */
+function declaresOnlyStrictMode({ api: _api, compat, ...traits }: Omit<InlineQuirk, 'models'>) {
+  return (
+    Object.keys(traits).length === 0 &&
+    compat?.supportsStrictMode !== undefined &&
+    Object.keys(compat).length === 1
+  );
+}
+
+/**
  * Overlay explicit quirks onto a resolved builtin model. The target block is
  * applied first, then the exact `route.model` entry; each declared field
  * replaces the layer below it, while omitted fields (notably `reasoning`)
@@ -776,6 +789,45 @@ export function applyNativeAnthropicCompat(
   return projectAnthropicAutoCompat(payload, model, intent, options);
 }
 
+/** Stencil's DeepSeek models reject client tool schemas sent with `strict`. */
+function rejectsStrictToolsByDefault(route: RouteResult, targetApiType: string): boolean {
+  return (
+    route.model.startsWith('deepseek/') &&
+    (route.config.oauth_provider || route.provider) === STENCIL_PROVIDER_ID &&
+    configuredUrls(route).some(isOAuthPlaceholderUrl)
+  );
+}
+
+/**
+ * Removes `strict` from Chat Completions function tools when the route does not
+ * support it. An explicit quirk (auto-compat routes only) beats the built-in
+ * default.
+ */
+export function applyStrictToolCompat(
+  payload: unknown,
+  route: RouteResult,
+  targetApiType: string
+): unknown {
+  if (getApiBaseType(targetApiType) !== 'chat') return payload;
+  if (!isRecord(payload) || !Array.isArray(payload.tools)) return payload;
+
+  const autoCompat = route.config.auto_compat === true || route.modelConfig?.auto_compat === true;
+  const declared = autoCompat
+    ? resolveInlineQuirks(route.config.pi_ai_quirks, targetApiType, route.model)?.compat
+        ?.supportsStrictMode
+    : undefined;
+  if (declared ?? !rejectsStrictToolsByDefault(route, targetApiType)) return payload;
+
+  return {
+    ...payload,
+    tools: payload.tools.map((tool: unknown) => {
+      if (!isRecord(tool) || !isRecord(tool.function) || !('strict' in tool.function)) return tool;
+      const { strict: _strict, ...fn } = tool.function;
+      return { ...tool, function: fn };
+    }),
+  };
+}
+
 export function applyRegistryAutoCompat(
   providerPayload: any,
   request: UnifiedChatRequest,
@@ -844,8 +896,10 @@ export function applyRegistryAutoCompat(
   // provider selected, an unresolved explicit link, or an unlinked route whose
   // model is not in the catalog. Explicit quirks stay authoritative so preset
   // tier maps work without per-model `pi_ai_model_id` links.
-  const inline =
+  const declaredInline =
     !base && quirks ? resolveInlineQuirks(quirks, targetApiType, route.model) : undefined;
+  const inline =
+    declaredInline && !declaresOnlyStrictMode(declaredInline) ? declaredInline : undefined;
 
   let piAiModel: any;
   if (inline) {

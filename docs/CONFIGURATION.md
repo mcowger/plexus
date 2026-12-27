@@ -329,6 +329,11 @@ OMP history compatibility is also advertised through `pi_options`. Set
 same `pi_ai_quirks.<api>.compat` or `models.<id>.compat` maps. Plexus passes
 these client hints through; it does not apply them to upstream requests.
 
+Set `compat.supportsStrictMode: false` under `pi_ai_quirks.chat` to remove
+`strict` from Chat Completions function tools (requires `auto_compat`).
+Stencil's `deepseek/*` models have `strict` removed by default; an explicit
+`true` with `auto_compat` keeps it.
+
 Separately, when a Responses target rejects replayed encrypted reasoning as
 unverifiable, Plexus removes encrypted reasoning and strips optional item IDs
 from the outputs generated after it before retrying once. Tool results keep

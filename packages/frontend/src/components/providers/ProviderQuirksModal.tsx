@@ -124,6 +124,7 @@ type LevelsDraft = Record<keyof ThinkingLevelMap, LevelDraftEntry>;
 
 interface CompatDraft {
   supportsTemperature: TriState;
+  supportsStrictMode: TriState;
   supportsReasoningEffort: TriState;
   requiresReasoningContentOnAssistantMessages: TriState;
   replayReasoningContent: TriState;
@@ -214,6 +215,7 @@ function blankServiceTiers(): ServiceTiersDraft {
 function blankCompat(): CompatDraft {
   return {
     supportsTemperature: 'unset',
+    supportsStrictMode: 'unset',
     supportsReasoningEffort: 'unset',
     requiresReasoningContentOnAssistantMessages: 'unset',
     replayReasoningContent: 'unset',
@@ -274,6 +276,7 @@ function serviceTiersToDraft(map: ServiceTierMap | undefined): ServiceTiersDraft
 function compatToDraft(compat: QuirksCompat | undefined): CompatDraft {
   return {
     supportsTemperature: toTri(compat?.supportsTemperature),
+    supportsStrictMode: toTri(compat?.supportsStrictMode),
     supportsReasoningEffort: toTri(compat?.supportsReasoningEffort),
     requiresReasoningContentOnAssistantMessages: toTri(
       compat?.requiresReasoningContentOnAssistantMessages
@@ -421,6 +424,12 @@ function draftToCompat(compat: CompatDraft): QuirksCompat | undefined {
   const adaptive = triToBool(compat.forceAdaptiveThinking);
   if (adaptive !== undefined) {
     out.forceAdaptiveThinking = adaptive;
+    any = true;
+  }
+
+  const strictMode = triToBool(compat.supportsStrictMode);
+  if (strictMode !== undefined) {
+    out.supportsStrictMode = strictMode;
     any = true;
   }
 
@@ -710,6 +719,15 @@ function CompatEditor({
             onChange={(value) => set({ supportsTemperature: value })}
           />
         </label>
+        {isCompletions && (
+          <label className="flex flex-col gap-1">
+            <span className={LABEL_CLASS}>Supports strict tools</span>
+            <TriSelect
+              value={compat.supportsStrictMode}
+              onChange={(value) => set({ supportsStrictMode: value })}
+            />
+          </label>
+        )}
         {isCompletions && (
           <label className="flex flex-col gap-1">
             <span className={LABEL_CLASS}>Supports reasoning effort</span>

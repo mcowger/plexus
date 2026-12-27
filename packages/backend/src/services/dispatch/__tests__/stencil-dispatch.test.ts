@@ -4,6 +4,7 @@ import type { UnifiedChatRequest } from '../../../types/unified';
 import { OAuthAuthManager } from '../../oauth/oauth-auth-manager';
 import { nativeOAuthApiType, type PreparedOAuthRequest } from '../../oauth/oauth-native-request';
 import type { RouteResult } from '../../routing/router';
+import { applyRegistryAutoCompat, applyStrictToolCompat } from '../dispatcher-auto-compat';
 import { buildRequestPayload, NATIVE_OAUTH_STASH } from '../request-payload-builder';
 import { TransformerFactory } from '../transformer-factory';
 
@@ -52,6 +53,118 @@ describe('Stencil OAuth dispatch', () => {
     spyOn(OAuthAuthManager.getInstance(), 'getApiKey').mockResolvedValue('stencil-access');
   });
   afterEach(() => OAuthAuthManager.resetForTesting());
+
+  test('removes tool strict only for DeepSeek chat models', async () => {
+    const tool = {
+      type: 'function',
+      function: { name: 'f', strict: true, parameters: { type: 'object', properties: {} } },
+    };
+    const body = { model: 'alias', messages, tools: [tool] };
+
+    const deepseek = await dispatch('deepseek/deepseek-v4.1-flash', 'chat', body);
+    const other = await dispatch('google/gemini-x', 'chat', body);
+
+    expect(deepseek.payload.tools[0].function).toEqual({
+      name: 'f',
+      parameters: tool.function.parameters,
+    });
+    expect(other.payload.tools[0].function.strict).toBe(true);
+    expect(tool.function.strict).toBe(true);
+  });
+
+  test('removes tool strict when a Messages client is transformed to DeepSeek chat', async () => {
+    const out = await dispatch(
+      'deepseek/deepseek-v4.1-flash',
+      'messages',
+      {},
+      {
+        tools: [
+          {
+            type: 'function',
+            function: { name: 'f', strict: true, parameters: { type: 'object', properties: {} } },
+          },
+        ],
+      }
+    );
+
+    expect(out.payload.tools[0].function.name).toBe('f');
+    expect(out.payload.tools[0].function).not.toHaveProperty('strict');
+  });
+
+  describe('supportsStrictMode quirk', () => {
+    const payload = {
+      tools: [{ type: 'function', function: { name: 'f', strict: true, parameters: {} } }],
+    };
+    const keepsStrict = (route: RouteResult) =>
+      JSON.stringify(applyStrictToolCompat(payload, route, 'chat')).includes('"strict"');
+    const quirkRoute = (
+      model: string,
+      config: Record<string, unknown>,
+      compat: { supportsStrictMode: boolean },
+      models?: Record<string, { compat: { supportsStrictMode: boolean } }>
+    ) =>
+      ({
+        provider: 'p',
+        model,
+        config: {
+          api_base_url: 'https://example.com/v1',
+          auto_compat: true,
+          pi_ai_quirks: { chat: { api: 'openai-completions', compat, models } },
+          ...config,
+        },
+      }) as unknown as RouteResult;
+    const stencil = { api_base_url: 'oauth://', oauth_provider: 'stencil' };
+
+    test('false strips on any route, only with auto_compat', () => {
+      const off = { supportsStrictMode: false };
+      expect(keepsStrict(quirkRoute('m', {}, off))).toBe(false);
+      expect(keepsStrict(quirkRoute('m', { auto_compat: false }, off))).toBe(true);
+    });
+
+    test('true overrides the Stencil default', () => {
+      const route = quirkRoute('deepseek/x', stencil, { supportsStrictMode: true });
+      expect(keepsStrict(route)).toBe(true);
+    });
+
+    test('a model entry overrides the common block', () => {
+      const route = quirkRoute(
+        'm',
+        {},
+        { supportsStrictMode: true },
+        {
+          m: { compat: { supportsStrictMode: false } },
+        }
+      );
+      expect(keepsStrict(route)).toBe(false);
+    });
+
+    test('a non-OAuth provider named stencil gets no default', () => {
+      const route = {
+        provider: 'stencil',
+        model: 'deepseek/x',
+        config: { api_base_url: 'https://example.com/v1' },
+      } as unknown as RouteResult;
+      expect(keepsStrict(route)).toBe(true);
+    });
+
+    test('declaring it alone keeps the DeepSeek reasoning_content fill', () => {
+      const route = {
+        ...quirkRoute('deepseek-x', {}, { supportsStrictMode: false }),
+        provider: 'deepseek',
+      };
+      const history = {
+        reasoning_effort: 'high',
+        messages: [{ role: 'assistant', content: 'a' }],
+      };
+      const out = applyRegistryAutoCompat(
+        history,
+        { originalBody: history } as unknown as UnifiedChatRequest,
+        route,
+        'chat'
+      );
+      expect(out.messages[0].reasoning_content).toBe('');
+    });
+  });
 
   test('chat models pass through to /v1/chat/completions', async () => {
     const body = { model: 'alias', messages, temperature: 0.2 };
