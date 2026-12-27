@@ -1005,6 +1005,21 @@
       "notes": "Create a key at https://scrokroad.com/dashboard/keys (prepaid USD credits). Fetch Models reads GET /v1/models on the same base, which needs the key. Each id is one exact variant, such as deepseek-v4.1-flash or qwen4-35b-uncensored. Chat and Responses use bearer auth; Messages takes the same key as x-api-key. The Responses API is stateless: send the conversation with each request and omit previous_response_id."
     },
     {
+      "id": "haryai",
+      "name": "HaryAI",
+      "description": "Pay-as-you-go chat and image models from DeepSeek, Anthropic, OpenAI, Moonshot AI and MiniMax over OpenAI and Anthropic formats.",
+      "docsUrl": "https://haryai.com/en/docs/api",
+      "suggestedProviderId": "haryai",
+      "suggestedName": "HaryAI",
+      "apiBaseUrl": {
+        "chat": "https://api.haryai.com/v1",
+        "responses": "https://api.haryai.com/v1",
+        "messages": "https://api.haryai.com/v1",
+        "openai-images": "https://api.haryai.com/v1"
+      },
+      "notes": "Create a key at https://haryai.com/en/dashboard (prepaid USD balance). Fetch Models reads GET /v1/models on the same base, which needs the key; model_type on each entry says text, image, video or audio. Ids have no vendor prefix, such as deepseek-flash or claude-sonnet-5-6. Chat, Responses and Images use bearer auth; Messages takes the same key as x-api-key. Chat models serve chat, responses and messages; image models serve openai-images only. The video and audio models use their vendors' own task endpoints, which this preset does not cover."
+    },
+    {
       "id": "hopscotch",
       "name": "Hopscotch",
       "description": "OpenAI-compatible LLM router with 500+ models at provider rate-card prices.",
