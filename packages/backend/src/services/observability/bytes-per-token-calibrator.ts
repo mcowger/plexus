@@ -1,10 +1,12 @@
 import { and, eq, gte, isNotNull, sql } from 'drizzle-orm';
 
-import { getDatabase, getSchema } from '../../db/client';
+import { getCurrentDialect, getDatabase, getSchema } from '../../db/client';
 import { logger } from '../../utils/logger';
 
-export const DEFAULT_CALIBRATION_INTERVAL_MS = 60 * 60 * 1000;
-export const CALIBRATION_WINDOW_DAYS = 14;
+export const DEFAULT_CALIBRATION_INTERVAL_MS = 5 * 60 * 1000;
+export const CALIBRATION_WINDOW_DAYS = 3;
+export const CALIBRATION_HALF_LIFE_MS = 60 * 60 * 1000;
+export const CALIBRATION_BUCKET_MS = 5 * 60 * 1000;
 export const CALIBRATION_MIN_OUTPUT_TOKENS = 50;
 export const CALIBRATION_MIN_SAMPLES = 3;
 export const CALIBRATION_MIN_RATIO = 5;
@@ -30,6 +32,7 @@ export interface BytesPerTokenResolution {
 
 export interface BytesPerTokenCalibratorOptions {
   windowDays?: number;
+  halfLifeMs?: number;
   minOutputTokens?: number;
   minSamples?: number;
   minRatio?: number;
@@ -109,6 +112,7 @@ export function getDefaultBytesPerToken(
  */
 export class BytesPerTokenCalibrator {
   private readonly windowDays: number;
+  private readonly halfLifeMs: number;
   private readonly minOutputTokens: number;
   private readonly minSamples: number;
   private readonly minRatio: number;
@@ -122,6 +126,10 @@ export class BytesPerTokenCalibrator {
 
   constructor(options: BytesPerTokenCalibratorOptions = {}) {
     this.windowDays = options.windowDays ?? CALIBRATION_WINDOW_DAYS;
+    this.halfLifeMs = options.halfLifeMs ?? CALIBRATION_HALF_LIFE_MS;
+    if (!Number.isFinite(this.halfLifeMs) || this.halfLifeMs <= 0) {
+      throw new Error(`Invalid calibration option halfLifeMs: ${this.halfLifeMs}`);
+    }
     this.minOutputTokens = options.minOutputTokens ?? CALIBRATION_MIN_OUTPUT_TOKENS;
     this.minSamples = options.minSamples ?? CALIBRATION_MIN_SAMPLES;
     this.minRatio = options.minRatio ?? CALIBRATION_MIN_RATIO;
@@ -177,10 +185,18 @@ export class BytesPerTokenCalibrator {
     const schema = getSchema();
     const ru = schema.requestUsage;
 
-    const cutoffIso = new Date(Date.now() - this.windowDays * 24 * 60 * 60 * 1000).toISOString();
+    const nowMs = Date.now();
+    const cutoffIso = new Date(nowMs - this.windowDays * 24 * 60 * 60 * 1000).toISOString();
     const providerExpr = sql<string>`COALESCE(${ru.finalAttemptProvider}, ${ru.provider})`;
     const modelExpr = sql<string>`COALESCE(${ru.finalAttemptModel}, ${ru.selectedModelName})`;
     const totalOutExpr = sql<number>`(COALESCE(${ru.tokensOutput}, 0) + COALESCE(${ru.tokensReasoning}, 0))`;
+    const dialect = getCurrentDialect();
+    const bucketMs = CALIBRATION_BUCKET_MS;
+    const bucketMsLiteral = sql.raw(String(bucketMs));
+    const bucketStartMs =
+      dialect === 'sqlite'
+        ? sql<number>`CAST((CAST(${ru.startTime} AS INTEGER) / ${bucketMsLiteral}) * ${bucketMsLiteral} AS INTEGER)`
+        : sql<number>`FLOOR(${ru.startTime}::double precision / ${bucketMsLiteral}) * ${bucketMsLiteral}`;
 
     const minOutRaw = toValidatedIntRaw(this.minOutputTokens, 'minOutputTokens');
     const minRatioRaw = toValidatedIntRaw(this.minRatio, 'minRatio');
@@ -192,6 +208,7 @@ export class BytesPerTokenCalibrator {
         model: modelExpr,
         incomingApiType: ru.incomingApiType,
         isPassthrough: ru.isPassthrough,
+        bucketStartMs,
         totalSemanticBytes: sql<number>`SUM(${ru.semanticBytes})`,
         totalOutputTokens: sql<number>`SUM(${totalOutExpr})`,
         sampleCount: sql<number>`COUNT(*)`,
@@ -210,9 +227,10 @@ export class BytesPerTokenCalibrator {
           sql`${ru.semanticBytes} <= ${totalOutExpr} * ${maxRatioRaw}`
         )
       )
-      .groupBy(providerExpr, modelExpr, ru.incomingApiType, ru.isPassthrough);
+      .groupBy(providerExpr, modelExpr, ru.incomingApiType, ru.isPassthrough, bucketStartMs);
 
     const buckets = new Map<string, BucketAccumulator>();
+    const decayPerMs = Math.LN2 / this.halfLifeMs;
 
     for (const row of rows) {
       const provider = normalizePart(row.provider);
@@ -223,31 +241,39 @@ export class BytesPerTokenCalibrator {
       const semanticBytes = Number(row.totalSemanticBytes ?? 0);
       const outputTokens = Number(row.totalOutputTokens ?? 0);
       const sampleCount = Number(row.sampleCount ?? 0);
+      const bucketStart = Number(row.bucketStartMs ?? nowMs);
+      const ageMs = Math.max(0, nowMs - (bucketStart + bucketMs / 2));
+      const weight = Math.exp(-decayPerMs * ageMs);
 
       if (
         !Number.isFinite(semanticBytes) ||
         !Number.isFinite(outputTokens) ||
         !Number.isFinite(sampleCount) ||
+        !Number.isFinite(weight) ||
         semanticBytes <= 0 ||
         outputTokens <= 0 ||
-        sampleCount <= 0
+        sampleCount <= 0 ||
+        weight <= 0
       ) {
         continue;
       }
+
+      const weightedSemanticBytes = semanticBytes * weight;
+      const weightedOutputTokens = outputTokens * weight;
 
       if (provider && model && apiType) {
         addToBucket(
           buckets,
           `pm:${provider}|${model}|${apiType}|${mode}`,
-          semanticBytes,
-          outputTokens,
+          weightedSemanticBytes,
+          weightedOutputTokens,
           sampleCount
         );
         addToBucket(
           buckets,
           `pm_any:${provider}|${model}|${apiType}`,
-          semanticBytes,
-          outputTokens,
+          weightedSemanticBytes,
+          weightedOutputTokens,
           sampleCount
         );
       }
@@ -255,13 +281,19 @@ export class BytesPerTokenCalibrator {
         addToBucket(
           buckets,
           `p:${provider}|${apiType}|${mode}`,
-          semanticBytes,
-          outputTokens,
+          weightedSemanticBytes,
+          weightedOutputTokens,
           sampleCount
         );
       }
       if (apiType) {
-        addToBucket(buckets, `a:${apiType}|${mode}`, semanticBytes, outputTokens, sampleCount);
+        addToBucket(
+          buckets,
+          `a:${apiType}|${mode}`,
+          weightedSemanticBytes,
+          weightedOutputTokens,
+          sampleCount
+        );
       }
     }
 

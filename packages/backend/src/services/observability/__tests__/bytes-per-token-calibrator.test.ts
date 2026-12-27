@@ -396,6 +396,53 @@ describe('BytesPerTokenCalibrator', () => {
     ).toEqual({ bytesPerToken: 1200, source: 'calibrated' });
   });
 
+  it('weights recent samples exponentially so stale traffic does not skew the live ratio', async () => {
+    const storage = new UsageStorageService();
+    activeStorages.push(storage);
+
+    const staleTimestamp = Date.now() - 2 * DAY_MS;
+    const staleDate = new Date(staleTimestamp).toISOString();
+    for (let i = 0; i < 30; i++) {
+      await storage.saveRequest(
+        makeUsageRecord(`stale-${i}`, {
+          provider: 'drift',
+          finalAttemptProvider: 'drift',
+          finalAttemptModel: 'm',
+          date: staleDate,
+          startTime: staleTimestamp,
+          tokensOutput: 100,
+          tokensReasoning: 0,
+          semanticBytes: 2000,
+        })
+      );
+    }
+    for (let i = 0; i < 3; i++) {
+      await storage.saveRequest(
+        makeUsageRecord(`recent-${i}`, {
+          provider: 'drift',
+          finalAttemptProvider: 'drift',
+          finalAttemptModel: 'm',
+          tokensOutput: 100,
+          tokensReasoning: 0,
+          semanticBytes: 20000,
+        })
+      );
+    }
+
+    const calibrator = new BytesPerTokenCalibrator();
+    activeCalibrators.push(calibrator);
+    await calibrator.refresh();
+
+    expect(
+      calibrator.resolve({
+        provider: 'drift',
+        model: 'm',
+        incomingApiType: 'chat',
+        isStreamed: true,
+      })
+    ).toEqual({ bytesPerToken: 200, source: 'calibrated' });
+  });
+
   it('enforces window, status, estimation, token, ratio, and min-sample guardrails', async () => {
     const storage = new UsageStorageService();
     activeStorages.push(storage);
