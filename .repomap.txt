@@ -2788,12 +2788,12 @@ packages/frontend/src/components/quota/checker-presentation.ts:12 [function] get
 packages/frontend/src/components/quota/checker-presentation.ts:27 [function] sortQuotaCheckersByDisplayName
 packages/frontend/src/components/quota/checker-presentation.ts:8 [function] isSameName
 packages/frontend/src/components/quota/pool-types.ts:1 [interface] SubscriptionPool
-packages/frontend/src/components/quota/quota-pool.ts:27 [interface] PoolSummary
-packages/frontend/src/components/quota/quota-pool.ts:43 [function] compatibilityKey
-packages/frontend/src/components/quota/quota-pool.ts:57 [function] usedFraction
-packages/frontend/src/components/quota/quota-pool.ts:69 [function] isExhausted
+packages/frontend/src/components/quota/quota-pool.ts:23 [interface] PoolSummary
+packages/frontend/src/components/quota/quota-pool.ts:39 [function] compatibilityKey
+packages/frontend/src/components/quota/quota-pool.ts:53 [function] usedFraction
+packages/frontend/src/components/quota/quota-pool.ts:65 [function] isExhausted
 packages/frontend/src/components/quota/quota-pool.ts:7 [interface] PoolWindow
-packages/frontend/src/components/quota/quota-pool.ts:77 [function] calculatePool
+packages/frontend/src/components/quota/quota-pool.ts:73 [function] calculatePool
 packages/frontend/src/hooks/useBodyScrollLock.ts:10 [function] useBodyScrollLock
 packages/frontend/src/hooks/useCardPositions.ts:57 [interface] UseCardPositionsReturn
 packages/frontend/src/hooks/useCardPositions.ts:83 [function] useCardPositions
