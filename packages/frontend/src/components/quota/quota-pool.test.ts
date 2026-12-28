@@ -67,8 +67,7 @@ describe('calculatePool', () => {
   test('shows separate refills and excludes the weekly-blocked account from usable capacity', () => {
     const result = calculate([meter(25, 3), weekly(56, 103)], [meter(0), weekly(100, 27)]);
     const [short, long] = result.windows;
-    expect(short).toMatchObject({ used: 12.5, available: 37.5 });
-    expect(long!.used).toBeCloseTo(78);
+    expect(short).toMatchObject({ available: 37.5 });
     expect(long!.available).toBeCloseTo(22);
     expect(long!.refills.map((r) => [r.at, Math.round(r.available)])).toEqual([
       [NOW + 27 * HOUR, 72],
@@ -93,7 +92,7 @@ describe('calculatePool', () => {
       ],
       NOW
     );
-    expect(windows[0]).toMatchObject({ used: 20, available: 80 });
+    expect(windows[0]).toMatchObject({ available: 80 });
   });
   test('an exhausted general window blocks other windows until it resets', () => {
     const result = calculate([meter(20, 1), weekly(100, 10)], [meter(40, 10), weekly(0)]);
@@ -136,12 +135,12 @@ describe('calculatePool', () => {
       [25, false],
       [25, false],
     ]);
-    expect(window).toMatchObject({ used: 12.5, available: 12.5 });
+    expect(window).toMatchObject({ available: 12.5 });
   });
 
   test('reports null rather than zero when nothing is known', () => {
     const result = calculate([meter(0, undefined, { utilizationPercent: 'unknown' })]);
-    expect(result.windows[0]).toMatchObject({ used: null, available: null });
+    expect(result.windows[0]).toMatchObject({ available: null });
   });
 
   test('weighs by real limits only when every member has one', () => {
@@ -197,6 +196,6 @@ describe('calculatePool', () => {
 
   test('keeps a checker with two windows of the same period apart', () => {
     const result = calculate([weekly(10, 1, { key: 'tokens' }), weekly(90, 1, { key: 'images' })]);
-    expect(result.windows.map((w) => w.used)).toEqual([10, 90]);
+    expect(result.windows.map((w) => Math.round(w.available!))).toEqual([90, 10]);
   });
 });

@@ -7,9 +7,7 @@ import type { SubscriptionPool } from './pool-types';
 export interface PoolWindow {
   label: string;
   key: string;
-  /** Confirmed usage; members with unknown readings add nothing. `null` when none is known. */
-  used: number | null;
-  /** Confirmed capacity usable right now; excludes blocked and unknown capacity. */
+  /** Confirmed capacity usable right now; excludes blocked and unknown capacity. `null` when none is known. */
   available: number | null;
   /** `meter` is absent when the member's reading for this window can't be trusted. */
   segments: {
@@ -140,7 +138,6 @@ export function calculatePool(
     const sizes = entries.map(({ member, meter }) => (useLimits ? meter!.limit! : member.weight));
     const total = sizes.reduce((sum, size) => sum + size, 0);
 
-    let used: number | null = null;
     let available: number | null = null;
     let rate = 0;
     let projectedSinceCheck = 0;
@@ -157,7 +154,6 @@ export function calculatePool(
       const blocked =
         !!meter && member.blockers.some((b) => b !== meter || (fraction !== null && fraction < 1));
       if (meter && fraction !== null) {
-        used = (used ?? 0) + share * fraction;
         available = (available ?? 0) + (blocked ? 0 : share * (1 - fraction));
         readings.push({ share, fraction, meter, blockers: member.blockers });
         if (!blocked && fraction < 1) {
@@ -219,7 +215,7 @@ export function calculatePool(
         outlook = fullAt < (refills[0]?.at ?? firstReset) ? { fullAt } : 'lasts';
       }
     }
-    return { key, label, used, available, segments, refills, outlook };
+    return { key, label, available, segments, refills, outlook };
   });
 
   return { exhausted, unavailable, windows };
