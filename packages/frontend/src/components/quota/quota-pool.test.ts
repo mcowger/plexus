@@ -64,15 +64,11 @@ describe('calculatePool', () => {
     expect(calculate([meter(100, 4)]).windows[0]!.outlook).toBe('exhausted');
   });
 
-  test('shows separate refills and excludes the weekly-blocked account from usable capacity', () => {
+  test('excludes the weekly-blocked account from usable capacity', () => {
     const result = calculate([meter(25, 3), weekly(56, 103)], [meter(0), weekly(100, 27)]);
     const [short, long] = result.windows;
     expect(short).toMatchObject({ available: 37.5 });
     expect(long!.available).toBeCloseTo(22);
-    expect(long!.refills.map((r) => [r.at, Math.round(r.available)])).toEqual([
-      [NOW + 27 * HOUR, 72],
-      [NOW + 103 * HOUR, 100],
-    ]);
   });
 
   test('percentage allowances use relative plan weights even with nominal limits of 100', () => {
@@ -95,19 +91,21 @@ describe('calculatePool', () => {
     expect(windows[0]).toMatchObject({ available: 80 });
   });
   test('an exhausted general window blocks other windows until it resets', () => {
-    const result = calculate([meter(20, 1), weekly(100, 10)], [meter(40, 10), weekly(0)]);
+    const active = meter(50, 4, { projection: { percentAtReset: 250 } });
+    const result = calculate([meter(20, 0.5), weekly(100, 10)], [active, weekly(0)]);
     const short = result.windows[0]!;
 
     expect(result.exhausted).toBe(1);
-    expect(short.available).toBe(30);
+    expect(short.available).toBe(25);
     expect(short.segments.map((s) => s.blocked)).toEqual([true, false]);
-    // c0's own reset at +1h frees nothing; both members recover together at +10h.
-    expect(short.refills).toEqual([{ at: NOW + 10 * HOUR, available: 100 }]);
+    // c0's own reset at +0.5h frees nothing, so it can't save the pool from running out at +1h.
+    expect(short.outlook).toEqual({ fullAt: NOW + HOUR });
   });
 
   test('a blocker with no reset time never refills', () => {
-    const result = calculate([meter(50, 1), weekly(100)]);
-    expect(result.windows[0]!.refills).toEqual([]);
+    const active = meter(50, 4, { projection: { percentAtReset: 250 } });
+    const result = calculate([meter(50, 0.5), weekly(100)], [active]);
+    expect(result.windows[0]!.outlook).toEqual({ fullAt: NOW + HOUR });
   });
 
   test('scoped exhaustion does not block general windows', () => {

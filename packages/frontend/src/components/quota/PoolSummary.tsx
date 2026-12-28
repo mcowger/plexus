@@ -10,10 +10,11 @@ import { statusColor } from './AllowanceMeterRow';
 import type { SubscriptionPool } from './pool-types';
 import { calculatePool } from './quota-pool';
 
-const percent = (value: number) => `${Math.round(value * 10) / 10}%`;
-function remainingStatus(available: number) {
-  if (available <= 10) return 'critical';
-  return available <= 25 ? 'warning' : 'ok';
+function barColor(left: number, partial: boolean) {
+  if (left > 25) return statusColor('ok');
+  // With missing readings `left` is only a minimum, so it can't show that capacity is low.
+  if (partial) return 'bg-text-muted';
+  return statusColor(left <= 10 ? 'critical' : 'warning');
 }
 
 function runoutLabel(time: ResetCountdown) {
@@ -63,6 +64,7 @@ export function PoolSummary({ pool, accounts, onEdit, onToggle, children }: Pool
       </div>
       {windows.map(({ key, label, available, segments, outlook }) => {
         const partial = segments.some((s) => s.percent === null);
+        const left = available === null ? null : Math.round(available * 10) / 10;
         const lasts = outlook === 'lasts';
         const timeLeft =
           typeof outlook === 'object'
@@ -72,13 +74,15 @@ export function PoolSummary({ pool, accounts, onEdit, onToggle, children }: Pool
           ? 'Lasts until next refill at current pace'
           : timeLeft
             ? `${runoutLabel(timeLeft)} at current pace`
-            : 'No usable capacity until refill';
+            : outlook === 'exhausted'
+              ? 'No usable capacity until refill'
+              : 'Pace unavailable';
         return (
           <div key={key} className="mb-1">
             <div className="flex items-baseline justify-between gap-1">
               <span className="min-w-0 break-words">{label}</span>
               <span className="text-text-muted flex shrink-0 items-center gap-1">
-                {available === null ? 'Unknown' : `${partial ? '≥' : ''}${percent(available)} left`}
+                {left === null ? 'Unknown' : `${partial ? '≥' : ''}${left}% left`}
                 {outlook !== 'unknown' && (
                   <span
                     role="img"
@@ -96,13 +100,14 @@ export function PoolSummary({ pool, accounts, onEdit, onToggle, children }: Pool
               </span>
             </div>
             <div className="bg-bg-subtle border-border/30 h-1.5 overflow-hidden rounded-full border">
-              {available !== null && (
+              {left !== null && (
                 <div
-                  className={clsx('h-full rounded-full', statusColor(remainingStatus(available)))}
-                  style={{ width: `${available}%` }}
+                  className={clsx('h-full rounded-full', barColor(left, partial))}
+                  style={{ width: `${left}%` }}
                 />
               )}
             </div>
+            {pool.expanded && <div className="text-text-muted">{pace}</div>}
             {partial && <div className="text-warning">Incomplete readings</div>}
           </div>
         );

@@ -17,8 +17,6 @@ export interface PoolWindow {
     blocked: boolean;
     percent: number | null;
   }[];
-  /** Future increases in usable capacity, assuming nothing is used in the meantime. */
-  refills: { at: number; available: number }[];
   outlook: 'unknown' | 'exhausted' | 'lasts' | { fullAt: number };
 }
 
@@ -196,26 +194,20 @@ export function calculatePool(
         if (at > now) times.add(at);
       }
     }
-    const refills: PoolWindow['refills'] = [];
-    let previous: number = available ?? 0;
-    for (const at of [...times].sort((a, b) => a - b)) {
-      const usable = usableAt(at);
-      // Tolerance keeps floating-point noise from showing up as a refill.
-      if (usable - previous > 1e-9) {
-        refills.push({ at, available: usable });
-        previous = usable;
-      }
-    }
+    // Tolerance keeps floating-point noise from showing up as a refill.
+    const nextRefill = [...times]
+      .sort((a, b) => a - b)
+      .find((at) => usableAt(at) - (available ?? 0) > 1e-9);
 
     let outlook: PoolWindow['outlook'] = 'unknown';
     if (available !== null && readings.length === entries.length) {
       if (available === 0) outlook = 'exhausted';
-      else if (hasPace && (refills[0] || Number.isFinite(firstReset))) {
+      else if (hasPace && (nextRefill !== undefined || Number.isFinite(firstReset))) {
         const fullAt = rate > 0 ? now + (forecastCapacity - projectedSinceCheck) / rate : Infinity;
-        outlook = fullAt < (refills[0]?.at ?? firstReset) ? { fullAt } : 'lasts';
+        outlook = fullAt < (nextRefill ?? firstReset) ? { fullAt } : 'lasts';
       }
     }
-    return { key, label, available, segments, refills, outlook };
+    return { key, label, available, segments, outlook };
   });
 
   return { exhausted, unavailable, windows };
