@@ -11,6 +11,8 @@ import { formatMeterValue } from './MeterValue';
 interface AllowanceMeterRowProps {
   meter: Meter;
   compact?: boolean;
+  /** Show the share left instead of the share used. */
+  showRemaining?: boolean;
   onClick?: () => void;
 }
 
@@ -45,6 +47,7 @@ export function statusColor(status: MeterStatus): string {
 export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
   meter,
   compact,
+  showRemaining,
   onClick,
 }) => {
   const { currency, rate, symbol } = useCurrency();
@@ -54,6 +57,7 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
 
   const utilNum = typeof meter.utilizationPercent === 'number' ? meter.utilizationPercent : null;
   const pct = utilNum !== null ? Math.max(0, Math.min(100, utilNum)) : null;
+  const shownPct = pct !== null && showRemaining ? 100 - pct : pct;
   const period = periodLabel(meter);
 
   const timeLeft = formatResetCountdown(meter.projection?.fullAt, now)?.short;
@@ -87,11 +91,13 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
       className="bg-bg-subtle border-border/30 relative h-1.5 overflow-hidden rounded-full border"
       title={
         meter.projection
-          ? `About ${Math.round(meter.projection.percentAtReset)}% at reset at recent usage`
+          ? showRemaining
+            ? `About ${Math.max(0, Math.round(100 - meter.projection.percentAtReset))}% left at reset at recent usage`
+            : `About ${Math.round(meter.projection.percentAtReset)}% at reset at recent usage`
           : undefined
       }
     >
-      {projectedPct !== null && projectedPct > pct && (
+      {!showRemaining && projectedPct !== null && projectedPct > pct && (
         <div
           data-testid="meter-projection"
           className={clsx(
@@ -106,7 +112,7 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
           'relative h-full rounded-full transition-all duration-500',
           statusColor(meter.status)
         )}
-        style={{ width: `${pct}%` }}
+        style={{ width: `${shownPct}%` }}
       />
     </div>
   );
@@ -126,7 +132,7 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
               className="text-text-muted flex-shrink-0 text-[10px] tabular-nums"
               title={reset ? `Resets at ${reset.absolute}` : undefined}
             >
-              {pct !== null && `${Math.round(pct)}%`}
+              {shownPct !== null && `${Math.round(shownPct)}%${showRemaining ? ' left' : ''}`}
               {pct !== null && reset && ' · '}
               {reset?.short}
             </span>
@@ -162,7 +168,7 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
           <span className="text-text text-xs tabular-nums">{remaining} left</span>
         )}
         {period && <span className="text-text-muted text-[10px]">{period}</span>}
-        {pct !== null && (
+        {shownPct !== null && (
           <span
             className={clsx(
               'text-xs font-semibold tabular-nums',
@@ -173,7 +179,7 @@ export const AllowanceMeterRow: React.FC<AllowanceMeterRowProps> = ({
                   : 'text-text-secondary'
             )}
           >
-            {Math.round(pct)}%
+            {Math.round(shownPct)}%{showRemaining && ' left'}
           </span>
         )}
         {reset && (

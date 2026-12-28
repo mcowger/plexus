@@ -7,9 +7,7 @@ import type { SubscriptionPool } from './pool-types';
 export interface PoolWindow {
   label: string;
   key: string;
-  /** Confirmed usage; members with unknown readings add nothing. `null` when none is known. */
-  used: number | null;
-  /** Confirmed capacity usable right now; excludes blocked and unknown capacity. */
+  /** Confirmed capacity usable right now; excludes blocked and unknown capacity. `null` when none is known. */
   available: number | null;
   /** `meter` is absent when the member's reading for this window can't be trusted. */
   segments: {
@@ -19,8 +17,6 @@ export interface PoolWindow {
     blocked: boolean;
     percent: number | null;
   }[];
-  /** Future increases in usable capacity, assuming nothing is used in the meantime. */
-  refills: { at: number; available: number }[];
   outlook: 'unknown' | 'exhausted' | 'lasts' | { fullAt: number };
 }
 
@@ -140,7 +136,6 @@ export function calculatePool(
     const sizes = entries.map(({ member, meter }) => (useLimits ? meter!.limit! : member.weight));
     const total = sizes.reduce((sum, size) => sum + size, 0);
 
-    let used: number | null = null;
     let available: number | null = null;
     let rate = 0;
     let projectedSinceCheck = 0;
@@ -157,7 +152,6 @@ export function calculatePool(
       const blocked =
         !!meter && member.blockers.some((b) => b !== meter || (fraction !== null && fraction < 1));
       if (meter && fraction !== null) {
-        used = (used ?? 0) + share * fraction;
         available = (available ?? 0) + (blocked ? 0 : share * (1 - fraction));
         readings.push({ share, fraction, meter, blockers: member.blockers });
         if (!blocked && fraction < 1) {
@@ -200,26 +194,20 @@ export function calculatePool(
         if (at > now) times.add(at);
       }
     }
-    const refills: PoolWindow['refills'] = [];
-    let previous: number = available ?? 0;
-    for (const at of [...times].sort((a, b) => a - b)) {
-      const usable = usableAt(at);
-      // Tolerance keeps floating-point noise from showing up as a refill.
-      if (usable - previous > 1e-9) {
-        refills.push({ at, available: usable });
-        previous = usable;
-      }
-    }
+    // Tolerance keeps floating-point noise from showing up as a refill.
+    const nextRefill = [...times]
+      .sort((a, b) => a - b)
+      .find((at) => usableAt(at) - (available ?? 0) > 1e-9);
 
     let outlook: PoolWindow['outlook'] = 'unknown';
     if (available !== null && readings.length === entries.length) {
       if (available === 0) outlook = 'exhausted';
-      else if (hasPace && (refills[0] || Number.isFinite(firstReset))) {
+      else if (hasPace && (nextRefill !== undefined || Number.isFinite(firstReset))) {
         const fullAt = rate > 0 ? now + (forecastCapacity - projectedSinceCheck) / rate : Infinity;
-        outlook = fullAt < (refills[0]?.at ?? firstReset) ? { fullAt } : 'lasts';
+        outlook = fullAt < (nextRefill ?? firstReset) ? { fullAt } : 'lasts';
       }
     }
-    return { key, label, used, available, segments, refills, outlook };
+    return { key, label, available, segments, outlook };
   });
 
   return { exhausted, unavailable, windows };

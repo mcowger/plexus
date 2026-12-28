@@ -71,7 +71,7 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
               )
             }
           >
-            <AccountRows allowanceQuotas={accounts} displayNameMap={displayNameMap} />
+            <AccountRows allowanceQuotas={accounts} displayNameMap={displayNameMap} showRemaining />
           </PoolSummary>
         );
       })}
@@ -107,7 +107,10 @@ export const CompactQuotasCard: React.FC<CompactQuotasCardProps> = ({
 function AccountRows({
   allowanceQuotas: sortedQuotas,
   displayNameMap,
-}: Pick<CompactQuotasCardProps, 'allowanceQuotas' | 'displayNameMap'>) {
+  showRemaining,
+}: Pick<CompactQuotasCardProps, 'allowanceQuotas' | 'displayNameMap'> & {
+  showRemaining?: boolean;
+}) {
   const navigate = useNavigate();
   if (!sortedQuotas.length) return null;
 
@@ -199,7 +202,12 @@ function AccountRows({
             </div>
             <div className="space-y-px">
               {allowanceMeters.map((meter) => (
-                <AllowanceMeterRow key={meter.key} meter={meter} compact />
+                <AllowanceMeterRow
+                  key={meter.key}
+                  meter={meter}
+                  compact
+                  showRemaining={showRemaining}
+                />
               ))}
             </div>
           </div>
