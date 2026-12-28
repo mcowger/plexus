@@ -71,8 +71,8 @@ describe('PoolSummary', () => {
     const collapsed = render(accounts);
     const expanded = render(accounts, true);
     expect(collapsed).not.toContain('2 of 2 exhausted');
-    expect(collapsed).not.toContain('>No usable capacity until refill<');
+    expect(collapsed).not.toContain('>Empty until next refill<');
     expect(expanded).toContain('2 of 2 exhausted');
-    expect(expanded).toContain('>No usable capacity until refill<');
+    expect(expanded).toContain('>Empty until next refill<');
   });
 });

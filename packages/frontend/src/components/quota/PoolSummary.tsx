@@ -18,7 +18,7 @@ function barColor(left: number, partial: boolean) {
 }
 
 function runoutLabel(time: ResetCountdown) {
-  if (time.remainingMs <= 0) return 'Projected to be empty now';
+  if (time.remainingMs <= 0) return 'Likely empty now';
   return time.long.startsWith('resets in ')
     ? `Runs out in ${time.short}`
     : `Runs out on ${time.short}`;
@@ -71,11 +71,11 @@ export function PoolSummary({ pool, accounts, onEdit, onToggle, children }: Pool
             ? formatResetCountdown(new Date(outlook.fullAt).toISOString(), now)
             : null;
         const pace = lasts
-          ? 'Lasts until next refill at current pace'
+          ? 'Lasts until next refill'
           : timeLeft
-            ? `${runoutLabel(timeLeft)} at current pace`
+            ? runoutLabel(timeLeft)
             : outlook === 'exhausted'
-              ? 'No usable capacity until refill'
+              ? 'Empty until next refill'
               : 'Pace unavailable';
         return (
           <div key={key} className="mb-1">
@@ -107,7 +107,7 @@ export function PoolSummary({ pool, accounts, onEdit, onToggle, children }: Pool
                 />
               )}
             </div>
-            {pool.expanded && <div className="text-text-muted">{pace}</div>}
+            {pool.expanded && <div className="text-text-muted truncate">{pace}</div>}
             {partial && <div className="text-warning">Incomplete readings</div>}
           </div>
         );
