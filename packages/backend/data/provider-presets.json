@@ -1127,6 +1127,20 @@
       "notes": "Create a key at https://console.gmicloud.ai (Settings, then API Keys) and send it as a Bearer token; Messages requests also send Authorization: Bearer. Model ids keep the vendor prefix, such as deepseek-ai/DeepSeek-V4-Flash or zai-org/GLM-5.3; Fetch Models reads GET /v1/models on the same base with your key. GMI's model pages document /v1/messages for the anthropic/ and MiniMaxAI/ models. A model with no Access Via selected, including one added by Fetch Models, uses every API declared here, so for each other model, such as DeepSeek or GPT ids, set Access Via to chat (access_via: ['chat']); Plexus then converts its Messages requests to Chat Completions. Chat requests keep the client's own output-limit field, except that Plexus's built-in GPT-5 handling removes max_completion_tokens, temperature, top_p, logprobs, penalties and other options for openai/gpt-5 family ids; the adapter entry { name: 'suppress_unsupported_gpt5_options', enabled: false } on the provider or model turns that off. No pi-ai quirk source is declared, so auto-compat is off."
     },
     {
+      "id": "flatkey",
+      "name": "Flatkey",
+      "description": "AI infrastructure platform with one prepaid API key: image models such as GPT Image and Seedream, and text models such as Gemini, DeepSeek and Qwen over OpenAI chat and Anthropic Messages.",
+      "docsUrl": "https://docs.flatkey.ai/api-reference/overview",
+      "suggestedProviderId": "flatkey",
+      "suggestedName": "Flatkey",
+      "apiBaseUrl": {
+        "chat": "https://router.flatkey.ai/v1",
+        "messages": "https://router.flatkey.ai/v1",
+        "openai-images": "https://router.flatkey.ai/v1"
+      },
+      "notes": "Create a key at https://console.flatkey.ai/keys (prepaid balance, billed per use). Chat and Images use bearer auth; Messages takes the same key as x-api-key. Model ids have no vendor prefix, such as gpt-image-2.6-flare, gemini-4-hydrogen or deepseek-v4-1-flash-1214. Fetch Models reads GET /v1/models on the same base, which needs the key. Each entry has a type (text, image, video or audio) and supported_endpoint_types: openai is chat, anthropic is messages, image-generation is openai-images. A model with no Access Via selected, including one added by Fetch Models, uses every API declared here, so select the ones its entry names; for a model that names openai only, that is chat, and Plexus converts Messages requests to Chat Completions. Gemini's image models (Nano Banana) and the video models (Seedance, Kling) have endpoints of their own, which this preset does not cover. Prices are at https://flatkey.ai/models. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
