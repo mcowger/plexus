@@ -1138,7 +1138,7 @@
         "responses": "https://api.nodecode.ai/v1",
         "messages": "https://api.nodecode.ai/v1"
       },
-      "notes": "Create a key at https://nodecode.ai/account/keys; usage is billed from a prepaid balance. The chat model is nodecode-cyber-v1, with a 1M-token context, and all three APIs serve it. Fetch Models reads GET /v1/models on the same base, which also lists a classifier and an image model. No pi-ai quirk source is declared, so auto-compat is off."
+      "notes": "Create a key at https://nodecode.ai/account/keys; usage is billed from a prepaid balance. The chat model is nodecode-cyber-v1, with a 1M-token context, and all three APIs serve it. Fetch Models reads GET /v1/models on the same base. Add only nodecode-cyber-v1 from it: the list also has a classifier and an image model, which are not for chat. No pi-ai quirk source is declared, so auto-compat is off."
     },
     {
       "id": "meta",
