@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 
+import multipart from '@fastify/multipart';
+import Fastify from 'fastify';
+
 import { registerSpy } from '../../../test/test-utils';
 import { setConfigForTesting } from '../../config';
+import { registerImagesRoute } from '../../routes/inference/images';
 import type { UnifiedImageGenerationRequest } from '../../types/unified';
 import { Dispatcher } from '../dispatch/dispatcher';
 import { CodexVersionService } from '../oauth/codex-version-service';
 import { OAuthAuthManager } from '../oauth/oauth-auth-manager';
 import { DebugManager } from '../observability/debug-manager';
+import type { UsageStorageService } from '../observability/usage-storage';
 import { CooldownManager } from '../runtime/cooldown-manager';
 
 const fetchMock = mock();
@@ -100,6 +105,60 @@ describe('Dispatcher image translation', () => {
     await CooldownManager.getInstance().clearCooldown();
     OAuthAuthManager.resetForTesting();
     CodexVersionService.resetForTesting();
+  });
+
+  test('sends JSON WebP edits to the upstream edits endpoint and returns the edited image', async () => {
+    const config = baseConfig(
+      'openai',
+      {
+        api_base_url: 'https://api.example.com/v1',
+        api_key: 'openai-key',
+        models: { 'gpt-image': { type: 'image', access_via: ['openai-images'] } },
+      },
+      'gpt-image'
+    );
+    setConfigForTesting({ ...config, models: { 'sd5.5': config.models.image_alias } });
+    const fastify = Fastify();
+    const storage = {
+      emitStartedAsync: mock(),
+      emitUpdatedAsync: mock(),
+      saveRequest: mock(),
+      saveError: mock(),
+    };
+    const webp = 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
+    const image = `data:image/webp;base64,${webp}`;
+    const fields = { model: 'sd5.5', prompt: 'Repaint the car red' };
+    const edited = { created: 123, data: [{ b64_json: 'ZWRpdGVk' }] };
+    try {
+      await fastify.register(multipart, { attachFieldsToBody: true });
+      await registerImagesRoute(
+        fastify,
+        new Dispatcher(),
+        storage as unknown as UsageStorageService
+      );
+      for (const payload of [
+        { ...fields, image },
+        { ...fields, images: [{ image_url: image }], n: 1, response_format: 'b64_json' },
+      ]) {
+        fetchMock.mockResolvedValueOnce(Response.json(edited));
+        const response = await fastify.inject({ method: 'POST', url: '/v1/images/edits', payload });
+        expect(response.statusCode).toBe(200);
+        expect(response.json().data).toEqual(edited.data);
+        const [url, options] = fetchMock.mock.calls.at(-1)!;
+        expect(url).toBe('https://api.example.com/v1/images/edits');
+        expect(options.body.get('prompt')).toBe(fields.prompt);
+        const file = options.body.get('image');
+        expect(file.type).toBe('image/webp');
+        expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe(webp);
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(storage.saveRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ responseStatus: 'success' })
+      );
+      expect(storage.saveError).not.toHaveBeenCalled();
+    } finally {
+      await fastify.close();
+    }
   });
 
   test('translates the unified request to an OpenAI-compatible edit payload', async () => {

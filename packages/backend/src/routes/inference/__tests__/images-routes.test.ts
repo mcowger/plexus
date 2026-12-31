@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest, mock, spyOn, test } from 'bun:test';
 
-import { FastifyInstance } from 'fastify';
+import multipart from '@fastify/multipart';
+import Fastify, { FastifyInstance } from 'fastify';
 
 import { advanceTimersByTimeAsync } from '../../../../test/test-utils';
 import { setConfigForTesting } from '../../../config';
@@ -39,7 +40,7 @@ type FakeRequest = {
   keyName: string;
   attribution: string | null;
   parts?: () => AsyncIterable<MultipartPart>;
-  isMultipart?: () => boolean;
+  isMultipart: () => boolean;
   body?: AttachedMultipartBody;
 };
 
@@ -145,6 +146,45 @@ describe('Images route telemetry', () => {
       }
     }
   );
+  it('rejects malformed JSON edit references before dispatch', async () => {
+    const fastify = Fastify();
+    const dispatchImageGenerations = mock();
+    const storage = { emitStartedAsync: mock(), saveError: mock() };
+    const image = 'data:image/png;base64,Y2Fy';
+    try {
+      await fastify.register(multipart, { attachFieldsToBody: true });
+      await registerImagesRoute(
+        fastify,
+        { dispatchImageGenerations } as unknown as Dispatcher,
+        storage as unknown as UsageStorageService
+      );
+      for (const fields of [
+        {},
+        { image: 'not a data URL' },
+        { image: 'data:image/webp;base64,!!!' },
+        { images: [] },
+        { images: [{ image_url: 'data:text/plain;base64,Y2Fy' }] },
+        { images: Array(17).fill({ image_url: image }) },
+        { image, images: [{ image_url: image }] },
+        { image, prompt: 123 },
+        { image, mask: 'broken' },
+      ]) {
+        const response = await fastify.inject({
+          method: 'POST',
+          url: '/v1/images/edits',
+          payload: { model: 'sd5.5', prompt: 'Repaint the car red', ...fields },
+        });
+        expect(response.statusCode).toBe(400);
+        expect(response.json().error.type).toBe('invalid_request_error');
+      }
+      expect(dispatchImageGenerations).not.toHaveBeenCalled();
+      expect(storage.emitStartedAsync).not.toHaveBeenCalled();
+      expect(storage.saveError).not.toHaveBeenCalled();
+    } finally {
+      await fastify.close();
+    }
+  });
+
   it('returns promptly even when saveRequest is unresolved for /v1/images/edits', async () => {
     let editsHandler: EditsHandler | undefined;
 
@@ -192,6 +232,7 @@ describe('Images route telemetry', () => {
       headers: {},
       keyName: 'test-key-1',
       attribution: 'copilot',
+      isMultipart: () => true,
       parts() {
         async function* iter(): AsyncIterable<MultipartPart> {
           yield {
@@ -309,6 +350,7 @@ describe('Images route telemetry', () => {
       headers: {},
       keyName: 'test-key-1',
       attribution: 'copilot',
+      isMultipart: () => true,
       parts() {
         async function* iter(): AsyncIterable<MultipartPart> {
           yield {
@@ -410,6 +452,7 @@ describe('Images route telemetry', () => {
       headers: {},
       keyName: 'test-key-1',
       attribution: null,
+      isMultipart: () => true,
       parts() {
         async function* iter(): AsyncIterable<MultipartPart> {
           yield {
@@ -518,6 +561,7 @@ describe('Images route telemetry', () => {
       headers: {},
       keyName: 'test-key-1',
       attribution: null,
+      isMultipart: () => true,
       parts() {
         async function* iter(): AsyncIterable<MultipartPart> {
           yield {

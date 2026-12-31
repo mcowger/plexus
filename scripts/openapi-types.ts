@@ -372,7 +372,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** OpenAI-compatible image edit (multipart) */
+    /** Edit images from multipart files or inline JSON data URLs */
     post: operations['postV1ImagesEdits'];
     delete?: never;
     options?: never;
@@ -8980,6 +8980,30 @@ export interface operations {
     };
     requestBody: {
       content: {
+        'application/json': {
+          model: string;
+          prompt: string;
+          /** @description Source image as a base64 image data URL. Use either `image` or `images`. */
+          image?: string;
+          images?: {
+            /** @description Base64 image data URL. */
+            image_url: string;
+          }[];
+          /** @description Optional mask as a base64 image data URL. */
+          mask?: string;
+          n?: number;
+          size?: string;
+          resolution?: string;
+          aspect_ratio?: string;
+          /** @enum {string} */
+          response_format?: 'url' | 'b64_json';
+          quality?: string;
+          style?: string;
+          output_format?: string;
+          background?: string;
+          seed?: number;
+          user?: string;
+        } & (unknown | unknown);
         'multipart/form-data': components['schemas']['ImageEditRequest'];
       };
     };
@@ -8993,8 +9017,22 @@ export interface operations {
           'application/json': components['schemas']['ImageResponse'];
         };
       };
+      /** @description Missing or invalid image, prompt, or edit options. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description Authentication required or invalid credentials. */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Send application/json or multipart/form-data. */
+      415: {
         headers: {
           [name: string]: unknown;
         };
