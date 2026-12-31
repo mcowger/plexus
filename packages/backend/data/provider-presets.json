@@ -1153,7 +1153,7 @@
         "messages": "https://api.aiapi.network/v1",
         "embeddings": "https://api.aiapi.network/v1"
       },
-      "notes": "Create a key at https://aiapi.network/keys and send it as a Bearer token; Messages also takes it as x-api-key. Model ids have no vendor prefix, such as deepseek-v4.1-flash, glm-5.3-flash or gpt-6.1-terra. Fetch Models reads GET /v1/models on the same base, which needs the key. Text models serve chat, responses and messages; set embedding models to the embeddings type. The list also has image, video, speech and music models, which this preset does not cover, so don't add those. The Responses API is stateless: send the conversation with each request and omit previous_response_id. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+      "notes": "Create a key at https://aiapi.network/keys and send it as a Bearer token; Messages also takes it as x-api-key. Model ids have no vendor prefix, such as deepseek-v4.1-flash, glm-5.3-flash or gpt-6.1-terra. Fetch Models reads GET /v1/models on the same base, which needs the key. Text models serve chat, responses and messages; set embedding models to the embeddings type. The list also has image, video, speech and music models, which this preset does not cover, so don't add those. The upstream Responses API is stateless; Plexus replays stored history when a client sends previous_response_id. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     },
     {
       "id": "meta",
