@@ -162,6 +162,7 @@ describe('Images route telemetry', () => {
         {},
         { image: 'not a data URL' },
         { image: 'data:image/webp;base64,!!!' },
+        { image: 'data:image/webp;name=car.webp;base64,!!!' },
         { images: [] },
         { images: [{ image_url: 'data:text/plain;base64,Y2Fy' }] },
         { images: Array(17).fill({ image_url: image }) },

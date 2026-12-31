@@ -138,6 +138,7 @@ describe('Dispatcher image translation', () => {
       );
       for (const payload of [
         { ...fields, image },
+        { ...fields, image: `data:image/webp;name=car.webp;base64,${webp}` },
         { ...fields, images: [{ image_url: image }], n: 1, response_format: 'b64_json' },
       ]) {
         fetchMock.mockResolvedValueOnce(Response.json(edited));
@@ -151,7 +152,7 @@ describe('Dispatcher image translation', () => {
         expect(file.type).toBe('image/webp');
         expect(Buffer.from(await file.arrayBuffer()).toString('base64')).toBe(webp);
       }
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
       expect(storage.saveRequest).toHaveBeenCalledWith(
         expect.objectContaining({ responseStatus: 'success' })
       );

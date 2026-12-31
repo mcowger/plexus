@@ -12,6 +12,7 @@ import {
   imageReferenceFromBuffer,
   ImageRequestValidationError,
   MAX_IMAGE_REFERENCES,
+  splitImageDataUrl,
   validateOpenRouterRequest,
 } from '../../transformers/image';
 import { UnifiedImageGenerationRequest, UnifiedImageReference } from '../../types/unified';
@@ -98,11 +99,11 @@ async function extractImageEditUpload(request: any): Promise<MultipartEditUpload
 const base64Image = z.base64().min(1);
 
 function inlineEditReference(url: string, field: string): UnifiedImageReference {
-  const prefix = /^data:(image\/[\w.+-]+);base64,/.exec(url);
-  if (!prefix || !base64Image.safeParse(url.slice(prefix[0].length)).success) {
+  const parts = splitImageDataUrl(url);
+  if (!parts || !base64Image.safeParse(parts.base64).success) {
     throw new ImageRequestValidationError(`${field} must be a base64 image data URL`);
   }
-  return { type: 'image_url', image_url: { url }, media_type: prefix[1] };
+  return { type: 'image_url', image_url: { url }, media_type: parts.mimeType };
 }
 
 const jsonImageEdit = z.object({
