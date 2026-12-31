@@ -21,12 +21,24 @@ function appendRecentLog(info: any): void {
   }
 }
 
-export const getRecentLogs = (limit: number = 100): any[] => {
-  const safeLimit = Math.max(1, Math.min(limit, RECENT_LOG_BUFFER_SIZE));
-  return recentLogs.slice(-safeLimit).reverse();
+export const getRecentLogsPage = (
+  limit: number,
+  offset: number,
+  level?: string
+): { data: unknown[]; total: number } => {
+  const target = level?.trim().toLowerCase();
+  const data: unknown[] = [];
+  let total = 0;
+  for (let i = recentLogs.length - 1; i >= 0; i--) {
+    const entry = recentLogs[i];
+    if (target && (typeof entry.level !== 'string' || entry.level.toLowerCase() !== target))
+      continue;
+    if (total >= offset && data.length < limit) data.push(entry);
+    total++;
+    if (!target && data.length === limit) break;
+  }
+  return { data, total: target ? total : recentLogs.length };
 };
-
-export const getRecentLogCount = (): number => recentLogs.length;
 
 export const clearRecentLogsForTesting = (): void => {
   recentLogs.length = 0;

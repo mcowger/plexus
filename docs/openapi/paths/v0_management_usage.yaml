@@ -81,6 +81,7 @@ get:
       name: attribution
       schema:
         type: string
+      description: Matches the full attribution label regardless of case (e.g. `Copilot` matches `copilot`).
     - in: query
       name: incomingApiType
       schema:

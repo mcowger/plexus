@@ -2,19 +2,21 @@ import { encode } from 'eventsource-encoder';
 import { FastifyInstance } from 'fastify';
 
 import { gracefulShutdown } from '../../services/runtime/graceful-shutdown';
-import { getRecentLogCount, getRecentLogs, logEmitter } from '../../utils/logger';
+import { getRecentLogsPage, logEmitter } from '../../utils/logger';
 
 export async function registerSystemLogRoutes(fastify: FastifyInstance) {
   fastify.get('/v0/system/logs/recent', async (request, reply) => {
-    const query = request.query as { limit?: string; offset?: string };
+    const query = request.query as { limit?: string; offset?: string; level?: string };
     const limit = Math.max(1, Math.min(parseInt(query.limit || '100', 10) || 100, 1000));
     const offset = Math.max(0, parseInt(query.offset || '0', 10) || 0);
+    if (query.level !== undefined && typeof query.level !== 'string') {
+      return reply.code(400).send({ error: 'Supply level only once' });
+    }
+    const page = getRecentLogsPage(limit, offset, query.level);
 
     return reply.send({
-      data: getRecentLogs(limit + offset)
-        .slice(offset)
-        .map((entry) => serializeRecentLog(entry)),
-      total: getRecentLogCount(),
+      data: page.data.map((entry) => serializeRecentLog(entry)),
+      total: page.total,
       limit,
       offset,
     });

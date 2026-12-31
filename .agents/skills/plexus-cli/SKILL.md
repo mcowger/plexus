@@ -94,7 +94,9 @@ request-body fields, required values, and merge behavior of that command.
 - `aliases list | get <id> | put|create|update <id> | delete <id> | delete-all`
 - `keys list | get <id> | put|create|update <id> | disable <id> | delete <id>`
 - `quotas list | get|put|create|update|delete <id> | status <key> | clear <key> [--quota <q>] | recompute <key> --quota <q>`
-- `usage list | summary | delete <requestId>` (supports `--limit`, `--offset`, `--provider`, `--model`, `--key`, `--all`)
+- `usage list` (`--limit`, `--offset`, `--provider`, `--model`, `--key`, `--all`). For admins, `--key` matches part of a key name.
+- `usage summary` (`--provider`, `--model`, `--key`, plus `--param range=...` / `breakdowns` / `breakdownLimit`). Use the exact key name for `--key`.
+- `usage delete <requestId>`
 - `errors list` (supports `--limit`, `--offset`, `--all`)
 - `debug state | on | off | update | logs | get <requestId> | delete <requestId> | clear`
 - `logs recent | tail | level [debug|info|warn|error|verbose|silly|reset]` (`tail` streams live SSE logs)
@@ -114,9 +116,9 @@ OpenAPI fallback for any other management endpoint:
 Common flags:
 
 - `--body '{...}'`, `-f / --body-file payload.json`, or JSON on stdin (`--body -`) for writes.
-- `--param name=value` for arbitrary query/path parameters (JSON literals are coerced).
+- `--param name=value` for query parameters on resource commands except `logs tail`, or path/query parameters on `api call` (JSON literals are coerced).
 - `-o / --output json|yaml|table`, or shorthands `--json`, `--yaml`, `--table`. Non-interactive output defaults to JSON; interactive output defaults to a table (automatically unwrapping `{ data }` lists and `{ [id]: obj }` maps).
-- `--all` retrieves every page. Do not use it for traces, errors, or system logs.
+- `--all` retrieves every page of a paginated list (`usage list`, `errors list`, `debug logs`, `logs recent`) or `api call`; it is rejected on non-paginated commands. Do not use it for traces, errors, or system logs.
 - `-y / --yes` skips a tool prompt. It never substitutes for explicit user confirmation of the target and action.
 
 ### Config write semantics
@@ -234,7 +236,8 @@ $PLEXUSCLI logs recent --limit 10 --level error --json | jq '.data[] | {timestam
 Select a matching record before inspecting any message or payload. Only
 inspect content necessary for the user's question. Never paste raw records
 into the conversation. Recent system logs are an in-memory buffer, not a
-persistent audit log. The CLI filters by level within the requested page.
+persistent audit log. The server filters by level before pagination. `total`
+counts all matching entries in the buffer.
 
 ## Runtime Configuration Workflows
 

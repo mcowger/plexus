@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test';
 
-import Fastify from 'fastify';
+import Fastify, { type FastifyRequest } from 'fastify';
 
 import { closeDatabase, getDatabase, getSchema, initializeDatabase } from '../../../db/client';
 import { runMigrations } from '../../../db/migrate';
@@ -303,6 +303,218 @@ describe('Usage summary route', () => {
     expect(customResponse.headers['x-usage-summary-cache']).toBe('MISS');
     expect(customResponse.json().stats.totalRequests).toBe(1);
     expect(customResponse.json().stats.totalTokens).toBe(15);
+  });
+
+  it('filters summary aggregates by apiKey, provider, and model without cache leaks', async () => {
+    setSystemTime(new Date('2026-07-07T12:00:00.000Z'));
+    const now = new Date();
+    now.setSeconds(0, 0);
+    const base = {
+      date: now.toISOString(),
+      isStreamed: 0,
+      isPassthrough: 0,
+      tokensEstimated: 0,
+      responseStatus: 'success',
+      durationMs: 100,
+    };
+    await db.insert(schema.requestUsage).values([
+      {
+        ...base,
+        requestId: 'usage-summary-key-a1',
+        apiKey: 'IrPainter',
+        provider: 'openai',
+        incomingModelAlias: 'gpt-a',
+        tokensInput: 30,
+        tokensOutput: 20,
+        costTotal: 3.5,
+        startTime: now.getTime() - 2 * 60_000,
+        createdAt: now.getTime() - 2 * 60_000,
+      },
+      {
+        ...base,
+        requestId: 'usage-summary-key-a2',
+        apiKey: 'IrPainter',
+        provider: 'anthropic',
+        incomingModelAlias: 'claude-a',
+        tokensInput: 70,
+        tokensOutput: 30,
+        costTotal: 7,
+        startTime: now.getTime() - 3 * 60_000,
+        createdAt: now.getTime() - 3 * 60_000,
+      },
+      {
+        ...base,
+        requestId: 'usage-summary-key-b1',
+        apiKey: 'OtherKey',
+        provider: 'openai',
+        incomingModelAlias: 'gpt-b',
+        tokensInput: 200,
+        tokensOutput: 100,
+        costTotal: 10,
+        startTime: now.getTime() - 4 * 60_000,
+        createdAt: now.getTime() - 4 * 60_000,
+      },
+    ]);
+
+    const keyAResponse = await fastify.inject({
+      method: 'GET',
+      url: '/v0/management/usage/summary?range=hour&apiKey=IrPainter&breakdowns=apiKey',
+    });
+    expect(keyAResponse.statusCode).toBe(200);
+    expect(keyAResponse.headers['x-usage-summary-cache']).toBe('MISS');
+    const keyABody = keyAResponse.json();
+    expect(keyABody.stats.totalRequests).toBe(2);
+    expect(keyABody.stats.totalCost).toBe(10.5);
+    expect(keyABody.today.requests).toBe(2);
+    expect(keyABody.today.totalCost).toBe(10.5);
+    expect(
+      keyABody.series.reduce((sum: number, point: { requests: number }) => sum + point.requests, 0)
+    ).toBe(2);
+    expect(keyABody.grouped.apiKey.items).toHaveLength(1);
+    expect(keyABody.grouped.apiKey.items[0].totalCost).toBe(10.5);
+
+    const keyBResponse = await fastify.inject({
+      method: 'GET',
+      url: '/v0/management/usage/summary?range=hour&apiKey=OtherKey&breakdowns=apiKey',
+    });
+    expect(keyBResponse.headers['x-usage-summary-cache']).toBe('MISS');
+    expect(keyBResponse.json().stats.totalRequests).toBe(1);
+    expect(keyBResponse.json().stats.totalCost).toBe(10);
+
+    const cachedKeyAResponse = await fastify.inject({
+      method: 'GET',
+      url: '/v0/management/usage/summary?range=hour&apiKey=IrPainter&breakdowns=apiKey',
+    });
+    expect(cachedKeyAResponse.headers['x-usage-summary-cache']).toBe('HIT');
+    expect(cachedKeyAResponse.json().stats.totalCost).toBe(10.5);
+
+    for (const [filter, cost] of [
+      ['provider=anthropic', 7],
+      ['provider=openai', 3.5],
+      ['incomingModelAlias=claude', 7],
+      ['incomingModelAlias=gpt', 3.5],
+    ] as const) {
+      const response = await fastify.inject(
+        `/v0/management/usage/summary?range=hour&apiKey=IrPainter&${filter}`
+      );
+      expect(response.headers['x-usage-summary-cache']).toBe('MISS');
+      expect(response.json()).toMatchObject({
+        stats: { totalRequests: 1, totalCost: cost },
+        today: { requests: 1, totalCost: cost },
+        series: [{ requests: 1, totalCost: cost }],
+      });
+    }
+    const disjoint = await fastify.inject(
+      '/v0/management/usage/summary?range=hour&apiKey=IrPainter&provider=anthropic&incomingModelAlias=gpt'
+    );
+    expect(disjoint.json().stats.totalRequests).toBe(0);
+  });
+
+  it('rejects repeated filters instead of returning broader results', async () => {
+    for (const field of ['apiKey', 'provider', 'incomingModelAlias']) {
+      const response = await fastify.inject(`/v0/management/usage/summary?${field}=a&${field}=b`);
+      expect(response.statusCode).toBe(400);
+    }
+    expect(
+      (await fastify.inject('/v0/management/usage?attribution=a&attribution=b')).statusCode
+    ).toBe(400);
+  });
+
+  it('scopes apiKey summary filter to a limited principal own key', async () => {
+    setSystemTime(new Date('2026-07-07T12:00:00.000Z'));
+    fastify.addHook('preHandler', async (request: FastifyRequest) => {
+      request.principal = {
+        role: 'limited',
+        keyName: 'OtherKey',
+        allowedProviders: [],
+        allowedModels: [],
+        excludedProviders: [],
+        excludedModels: [],
+        quotaNames: [],
+      };
+    });
+    const now = new Date();
+    now.setSeconds(0, 0);
+    const base = {
+      date: now.toISOString(),
+      isStreamed: 0,
+      isPassthrough: 0,
+      tokensEstimated: 0,
+      responseStatus: 'success',
+      durationMs: 100,
+      tokensInput: 10,
+      tokensOutput: 10,
+    };
+    await db.insert(schema.requestUsage).values([
+      {
+        ...base,
+        requestId: 'usage-summary-limited-a',
+        apiKey: 'IrPainter',
+        costTotal: 50,
+        startTime: now.getTime() - 60_000,
+        createdAt: now.getTime() - 60_000,
+      },
+      {
+        ...base,
+        requestId: 'usage-summary-limited-b',
+        apiKey: 'OtherKey',
+        costTotal: 2,
+        startTime: now.getTime() - 60_000,
+        createdAt: now.getTime() - 60_000,
+      },
+    ]);
+
+    const response = await fastify.inject({
+      method: 'GET',
+      url: '/v0/management/usage/summary?range=hour&apiKey=IrPainter',
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().stats.totalRequests).toBe(1);
+    expect(response.json().stats.totalCost).toBe(2);
+  });
+
+  it('filters GET /v0/management/usage by attribution query parameter', async () => {
+    setSystemTime(new Date('2026-07-07T12:00:00.000Z'));
+    const now = new Date();
+    now.setSeconds(0, 0);
+    const base = {
+      date: now.toISOString(),
+      isStreamed: 0,
+      isPassthrough: 0,
+      tokensEstimated: 0,
+      tokensInput: 1,
+      tokensOutput: 1,
+      responseStatus: 'success',
+      startTime: now.getTime() - 60_000,
+      createdAt: now.getTime() - 60_000,
+    };
+    await db.insert(schema.requestUsage).values([
+      { ...base, requestId: 'usage-attr-1', attribution: 'copilot' },
+      { ...base, requestId: 'usage-attr-2', attribution: 'copilot' },
+      { ...base, requestId: 'usage-attr-3', attribution: 'other-agent' },
+      { ...base, requestId: 'usage-attr-4' },
+    ]);
+
+    const response = await fastify.inject({
+      method: 'GET',
+      url: '/v0/management/usage?attribution=Copilot',
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.total).toBe(2);
+    expect(body.data.map((row: { requestId: string }) => row.requestId).sort()).toEqual([
+      'usage-attr-1',
+      'usage-attr-2',
+    ]);
+    expect(body.data.every((row: { attribution: string }) => row.attribution === 'copilot')).toBe(
+      true
+    );
+
+    const noMatch = await fastify.inject({
+      method: 'GET',
+      url: '/v0/management/usage?attribution=missing',
+    });
+    expect(noMatch.json()).toMatchObject({ data: [], total: 0 });
   });
 
   it('rejects custom ranges longer than twelve months', async () => {

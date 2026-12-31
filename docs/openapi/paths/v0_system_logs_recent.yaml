@@ -14,6 +14,8 @@ get:
 
     - `limit` — Maximum number of log entries to return (default 100, max 1000)
     - `offset` — Number of newest entries to skip (default 0)
+    - `level` — Filter entries by log level (e.g. `error`, `warn`, `info`) before
+      applying `limit`/`offset`; `total` then reports the total matching entries.
 
     **Admin only** — limited principals receive 403.
   security:
@@ -35,6 +37,15 @@ get:
         minimum: 0
         default: 0
       description: Number of newest entries to skip.
+    - in: query
+      name: level
+      schema:
+        type: string
+        example: error
+      description: >
+        Case-insensitive log level filter applied before limit/offset pagination
+        (levels: error, warn, info, debug, verbose, silly). `total` is the count
+        of matching entries.
   responses:
     '200':
       description: Recent in-memory log entries, newest first.

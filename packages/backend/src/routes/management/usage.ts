@@ -1,4 +1,4 @@
-import { and, eq, gte, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, isNull, like, lte, sql } from 'drizzle-orm';
 import { encode } from 'eventsource-encoder';
 import { FastifyInstance } from 'fastify';
 
@@ -350,6 +350,9 @@ export async function registerUsageRoutes(
       .map((field: string) => field.trim())
       .filter((field: string) => USAGE_FIELDS.has(field));
 
+    if (query.attribution !== undefined && typeof query.attribution !== 'string') {
+      return reply.code(400).send({ error: 'Supply attribution only once' });
+    }
     const filters: any = {
       startDate: query.startDate,
       endDate: query.endDate,
@@ -358,6 +361,7 @@ export async function registerUsageRoutes(
       sessionId: query.sessionId,
       apiKey: query.apiKey,
       incomingApiType: query.incomingApiType,
+      attribution: query.attribution,
       provider: query.provider,
       incomingModelAlias: query.incomingModelAlias,
       selectedModelName: query.selectedModelName,
@@ -528,8 +532,19 @@ export async function registerUsageRoutes(
     const normalizedBreakdowns = BREAKDOWN_DIMENSIONS.filter((value) => breakdowns.includes(value));
     const principalKey = scopedKeyName(request);
     const scopeKey = principalKey ? `limited:${principalKey}` : 'admin';
+    for (const field of ['apiKey', 'provider', 'incomingModelAlias']) {
+      if (query[field] !== undefined && typeof query[field] !== 'string') {
+        return reply.code(400).send({ error: `Supply ${field} only once` });
+      }
+    }
+    const apiKeyFilterValue = principalKey ?? query.apiKey;
+    const providerFilterValue = query.provider;
+    const modelFilterValue = query.incomingModelAlias;
     const cacheKey = JSON.stringify({
       scopeKey,
+      apiKey: apiKeyFilterValue ?? null,
+      provider: providerFilterValue ?? null,
+      incomingModelAlias: modelFilterValue ?? null,
       range,
       startDate: rangeStart.toISOString(),
       endDate: rangeEnd.toISOString(),
@@ -598,11 +613,19 @@ export async function registerUsageRoutes(
         dialect === 'sqlite'
           ? sql<number>`CAST((CAST(${schema.requestUsage.startTime} AS INTEGER) / ${stepMsLiteral}) * ${stepMsLiteral} AS INTEGER)`
           : sql<number>`FLOOR(${schema.requestUsage.startTime}::double precision / ${stepMsLiteral}) * ${stepMsLiteral}`;
-      const keyFilter = principalKey ? eq(schema.requestUsage.apiKey, principalKey) : undefined;
+      const attributeFilter = [
+        ...(apiKeyFilterValue ? [eq(schema.requestUsage.apiKey, apiKeyFilterValue)] : []),
+        ...(providerFilterValue
+          ? [like(schema.requestUsage.provider, `%${providerFilterValue}%`)]
+          : []),
+        ...(modelFilterValue
+          ? [like(schema.requestUsage.incomingModelAlias, `%${modelFilterValue}%`)]
+          : []),
+      ];
       const rangeFilter = [
         gte(schema.requestUsage.startTime, rangeStartMs),
         lte(schema.requestUsage.startTime, rangeEndMs),
-        ...(keyFilter ? [keyFilter] : []),
+        ...attributeFilter,
       ];
       const aggregateSelection = {
         requests: sql<number>`COUNT(*)`,
@@ -661,7 +684,7 @@ export async function registerUsageRoutes(
           and(
             gte(schema.requestUsage.startTime, todayStartMs),
             lte(schema.requestUsage.startTime, nowMs),
-            ...(keyFilter ? [keyFilter] : [])
+            ...attributeFilter
           )
         );
 
