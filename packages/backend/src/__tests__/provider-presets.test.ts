@@ -894,6 +894,19 @@ describe('applyProviderPreset', () => {
     expect(applied.apiKey).toBe('sk-live');
   });
 
+  test("does not carry another service's API key over to AI API", () => {
+    const preset = presetOrThrow('aiapi-network');
+    const other = applyProviderPreset(
+      { ...blankDraft(), apiKey: 'sk-other' },
+      presetOrThrow('groq')
+    );
+    const applied = applyProviderPreset(other, preset);
+    expect(applied.apiKey).toBe('');
+
+    const own = applyProviderPreset({ ...applied, apiKey: 'sk-own' }, preset);
+    expect(own.apiKey).toBe('sk-own');
+  });
+
   test('substitutes template vars into the endpoint map', () => {
     const preset = presetOrThrow('cloudflare');
     const applied = applyProviderPreset(blankDraft(), preset, { account_id: 'acct123' });
