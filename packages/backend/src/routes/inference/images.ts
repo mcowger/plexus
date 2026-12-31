@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 
 import { getConfig } from '../../config';
 import { Dispatcher } from '../../services/dispatch/dispatcher';
@@ -9,10 +10,12 @@ import { ImageTransformer } from '../../transformers';
 import {
   formatOpenRouterImageResponse,
   imageReferenceFromBuffer,
+  ImageRequestValidationError,
   MAX_IMAGE_REFERENCES,
+  splitImageDataUrl,
   validateOpenRouterRequest,
 } from '../../transformers/image';
-import { UnifiedImageGenerationRequest } from '../../types/unified';
+import { UnifiedImageGenerationRequest, UnifiedImageReference } from '../../types/unified';
 import { UsageRecord } from '../../types/usage';
 import { attachKeyAccessPolicy } from '../../utils/auth';
 import { calculateCosts } from '../../utils/calculate-costs';
@@ -91,6 +94,61 @@ async function extractImageEditUpload(request: any): Promise<MultipartEditUpload
   }
 
   return upload;
+}
+
+const base64Image = z.base64().min(1);
+
+function inlineEditReference(url: string, field: string): UnifiedImageReference {
+  const parts = splitImageDataUrl(url);
+  if (!parts || !base64Image.safeParse(parts.base64).success) {
+    throw new ImageRequestValidationError(`${field} must be a base64 image data URL`);
+  }
+  return { type: 'image_url', image_url: { url }, media_type: parts.mimeType };
+}
+
+const jsonImageEdit = z.object({
+  image: z.string().optional(),
+  images: z
+    .array(z.object({ image_url: z.string() }))
+    .min(1)
+    .max(MAX_IMAGE_REFERENCES)
+    .optional(),
+  mask: z.string().optional(),
+  model: z.string(),
+  prompt: z.string(),
+  n: z.number().optional(),
+  size: z.string().optional(),
+  resolution: z.string().optional(),
+  aspect_ratio: z.string().optional(),
+  response_format: z.string().optional(),
+  quality: z.string().optional(),
+  style: z.string().optional(),
+  output_format: z.string().optional(),
+  background: z.string().optional(),
+  seed: z.number().optional(),
+  user: z.string().optional(),
+});
+
+function parseJsonImageEdit(body: unknown) {
+  const parsed = jsonImageEdit.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    throw new ImageRequestValidationError(`${issue.path.join('.') || 'body'}: ${issue.message}`);
+  }
+  const { image, images, mask, ...formFields } = parsed.data;
+  if ((image === undefined) === (images === undefined)) {
+    throw new ImageRequestValidationError('Provide exactly one of image or images');
+  }
+  const refs = images
+    ? images.map((entry, index) =>
+        inlineEditReference(entry.image_url, `images[${index}].image_url`)
+      )
+    : [inlineEditReference(image!, 'image')];
+  return {
+    formFields,
+    refs,
+    mask: mask === undefined ? undefined : inlineEditReference(mask, 'mask'),
+  };
 }
 
 export async function registerImagesRoute(
@@ -280,13 +338,25 @@ export async function registerImagesRoute(
   /**
    * POST /v1/images/edits
    * OpenAI Compatible Image Editing Endpoint.
-   * Accepts multipart/form-data with image file, prompt, and editing parameters.
+   * Accepts multipart uploads or JSON with inline image data URLs.
    */
   fastify.post('/v1/images/edits', async (request, reply) => {
     const requestId = crypto.randomUUID();
     const clientRequestId = getClientRequestId(request.headers);
     reply.header('x-request-id', requestId);
     if (clientRequestId) reply.header(CLIENT_REQUEST_ID_HEADER, clientRequestId);
+    const multipart = request.isMultipart();
+    if (
+      !multipart &&
+      !/^application\/json\s*(?:;|$)/i.test(request.headers['content-type'] ?? '')
+    ) {
+      return reply.code(415).send({
+        error: {
+          message: 'Send application/json or multipart/form-data with image and prompt fields.',
+          type: 'invalid_request_error',
+        },
+      });
+    }
     const startTime = Date.now();
     const abortController = new AbortController();
     const { signal, resolveTimeoutMs } = wireUpstreamTimeout(abortController);
@@ -303,45 +373,64 @@ export async function registerImagesRoute(
       responseStatus: 'pending',
     };
 
-    void usageStorage.emitStartedAsync(usageRecord);
-
     try {
-      // Parse multipart/form-data from whichever shape the plugin produced.
-      const { images, imageFieldNames, maskBuffer, maskMimeType, formFields } =
-        await extractImageEditUpload(request);
-
-      if (images.length === 0) {
-        return reply.code(400).send({
-          error: { message: 'Missing required field: image', type: 'validation_error' },
-        });
+      let formFields: MultipartEditUpload['formFields'];
+      let refs: UnifiedImageReference[];
+      let mask: UnifiedImageReference | undefined;
+      let filename: string | undefined;
+      if (multipart) {
+        const upload = await extractImageEditUpload(request);
+        const { images, imageFieldNames, maskBuffer, maskMimeType } = upload;
+        formFields = upload.formFields;
+        if (images.length === 0) {
+          return reply.code(400).send({
+            error: { message: 'Missing required field: image', type: 'validation_error' },
+          });
+        }
+        if (images.length > MAX_IMAGE_REFERENCES) {
+          return reply.code(400).send({
+            error: {
+              message: `Too many image references (max ${MAX_IMAGE_REFERENCES})`,
+              type: 'validation_error',
+            },
+          });
+        }
+        if (imageFieldNames.size > 1) {
+          return reply.code(400).send({
+            error: {
+              message: 'Send every image as either image or image[], not both',
+              type: 'validation_error',
+            },
+          });
+        }
+        if (!formFields.prompt) {
+          return reply.code(400).send({
+            error: { message: 'Missing required field: prompt', type: 'validation_error' },
+          });
+        }
+        refs = images.map((f) => imageReferenceFromBuffer(f.buffer, f.mimeType));
+        if (maskBuffer) mask = imageReferenceFromBuffer(maskBuffer, maskMimeType);
+        filename = images[0]?.filename;
+      } else {
+        ({ formFields, refs, mask } = parseJsonImageEdit(request.body));
       }
 
-      if (images.length > MAX_IMAGE_REFERENCES) {
-        return reply.code(400).send({
-          error: {
-            message: `Too many image references (max ${MAX_IMAGE_REFERENCES})`,
-            type: 'validation_error',
-          },
-        });
-      }
-
-      if (imageFieldNames.size > 1) {
-        return reply.code(400).send({
-          error: {
-            message: 'Send every image as either image or image[], not both',
-            type: 'validation_error',
-          },
-        });
-      }
-
-      const refs = images.map((f) => imageReferenceFromBuffer(f.buffer, f.mimeType));
-
-      if (!formFields.prompt) {
-        return reply.code(400).send({
-          error: { message: 'Missing required field: prompt', type: 'validation_error' },
-        });
-      }
-
+      const editFields = {
+        model: formFields.model,
+        prompt: formFields.prompt,
+        n: multipart && formFields.n ? parseInt(formFields.n, 10) : formFields.n,
+        size: formFields.size,
+        resolution: formFields.resolution,
+        aspect_ratio: formFields.aspect_ratio,
+        response_format: formFields.response_format,
+        quality: formFields.quality,
+        style: formFields.style,
+        output_format: formFields.output_format,
+        background: formFields.background,
+        seed: multipart && formFields.seed ? parseInt(formFields.seed, 10) : formFields.seed,
+      };
+      validateOpenRouterRequest(editFields);
+      void usageStorage.emitStartedAsync(usageRecord);
       usageRecord.incomingModelAlias = formFields.model;
       usageRecord.apiKey = (request as any).keyName;
       usageRecord.attribution = (request as any).attribution || null;
@@ -356,35 +445,15 @@ export async function registerImagesRoute(
       logger.silly('Incoming Image Edit Request', {
         model: formFields.model,
         prompt: formFields.prompt?.substring(0, 100),
-        referenceCount: images.length,
-        filename: images[0]?.filename,
-        hasMask: !!maskBuffer,
+        referenceCount: refs.length,
+        filename,
+        hasMask: !!mask,
       });
 
-      // Edits share the generation IR: every upload becomes an input
-      // reference; the optional mask rides alongside it.
-      const editSeed = formFields.seed ? parseInt(formFields.seed, 10) : undefined;
-      const editFields = {
-        model: formFields.model,
-        prompt: formFields.prompt,
-        n: formFields.n ? parseInt(formFields.n) : undefined,
-        size: formFields.size,
-        resolution: formFields.resolution,
-        aspect_ratio: formFields.aspect_ratio,
-        response_format: formFields.response_format,
-        quality: formFields.quality,
-        style: formFields.style,
-        output_format: formFields.output_format,
-        background: formFields.background,
-        seed: editSeed,
-      };
-      // Same field validation as the generation routes, so bad multipart
-      // values fail here as 400s instead of reaching the upstream.
-      validateOpenRouterRequest(editFields);
       let unifiedRequest: UnifiedImageGenerationRequest = {
         ...editFields,
         input_references: refs,
-        ...(maskBuffer ? { mask: imageReferenceFromBuffer(maskBuffer, maskMimeType) } : {}),
+        ...(mask ? { mask } : {}),
         user: formFields.user,
         requestId,
         incomingApiType: 'images',
@@ -397,9 +466,9 @@ export async function registerImagesRoute(
         {
           model: formFields.model,
           prompt: formFields.prompt?.substring(0, 100),
-          referenceCount: images.length,
-          filename: images[0]?.filename,
-          hasMask: !!maskBuffer,
+          referenceCount: refs.length,
+          filename,
+          hasMask: !!mask,
           n: formFields.n,
           size: formFields.size,
         },
@@ -423,7 +492,7 @@ export async function registerImagesRoute(
       usageRecord.selectedModelName = unifiedResponse.plexus?.model;
       usageRecord.canonicalModelName = unifiedResponse.plexus?.canonicalModel;
       usageRecord.outgoingApiType = unifiedResponse.plexus?.apiType;
-      // The multipart body is translated into the image IR, never forwarded verbatim.
+      // Edit inputs are translated into image references, never forwarded verbatim.
       usageRecord.isPassthrough = false;
       usageRecord.durationMs = Date.now() - startTime;
       usageRecord.responseStatus = 'success';
@@ -450,6 +519,14 @@ export async function registerImagesRoute(
 
       return reply.send(unifiedResponse);
     } catch (e: any) {
+      if (
+        e instanceof ImageRequestValidationError &&
+        usageRecord.incomingModelAlias === undefined
+      ) {
+        return reply.code(e.routingContext.statusCode).send({
+          error: { message: e.message, type: e.routingContext.code },
+        });
+      }
       if (signal.aborted) {
         e = Object.assign(new Error('Client disconnected'), {
           routingContext: { ...e.routingContext, statusCode: 499, code: 'client_disconnected' },

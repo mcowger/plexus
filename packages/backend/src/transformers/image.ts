@@ -80,16 +80,22 @@ export class ImageRequestValidationError extends Error {
   }
 }
 
-export function parseImageDataUrl(url: string): { mimeType: string; data: Buffer } | undefined {
-  const match = /^data:([^;,]+)(?:;[^;,]+)*;base64,(.*)$/s.exec(url);
-  if (!match || !match[1]!.startsWith('image/')) return undefined;
+export function splitImageDataUrl(url: string) {
+  const match = /^data:(image\/[\w!#$&^.+-]+)(?:;[^;,]+)*;base64,(.*)$/s.exec(url);
+  if (!match) return undefined;
+  return { mimeType: match[1]!, base64: match[2]! };
+}
 
-  const data = Buffer.from(match[2]!, 'base64');
+export function parseImageDataUrl(url: string): { mimeType: string; data: Buffer } | undefined {
+  const parts = splitImageDataUrl(url);
+  if (!parts) return undefined;
+
+  const data = Buffer.from(parts.base64, 'base64');
   if (data.length === 0) {
     throw new ImageRequestValidationError('Image data URL contains no image bytes');
   }
 
-  return { mimeType: match[1]!, data };
+  return { mimeType: parts.mimeType, data };
 }
 
 function isUnsafeIpv4(host: string): boolean {
