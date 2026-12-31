@@ -295,12 +295,12 @@ legacy string[] models list is converted to a map with every existing id preserv
         names: ['list'],
         usage:
           'plexus-cli usage list [--limit N] [--offset N] [--provider P] [--model M] [--key K] [--all]',
-        summary: 'List usage records.',
+        summary: 'List usage records. For admins, --key matches part of a key name.',
       },
       {
         names: ['summary'],
         usage: 'plexus-cli usage summary [--provider P] [--model M] [--key K]',
-        summary: 'Aggregate usage totals.',
+        summary: 'Aggregate usage totals. --key matches the exact key name.',
         details:
           'Pass range, startDate, endDate, breakdowns, breakdownLimit, or exclude with --param name=value.',
       },
@@ -578,7 +578,7 @@ Options:
   --body JSON            JSON request body, or - to read stdin
   -f, --body-file FILE   JSON request body file
   --merge deep|replace   PATCH update semantics: deep merges maps key-by-key (default); replace swaps nested maps
-  --param name=value     Query parameter (resource commands); path/query parameter (api call)
+  --param name=value     Query parameter (except logs tail); path/query parameter (api call)
   --limit N              Page size for list commands
   --offset N             Page offset for list commands
   --provider ID          Filter by provider (usage/cooldowns), or target provider (test-model)

@@ -350,6 +350,9 @@ export async function registerUsageRoutes(
       .map((field: string) => field.trim())
       .filter((field: string) => USAGE_FIELDS.has(field));
 
+    if (query.attribution !== undefined && typeof query.attribution !== 'string') {
+      return reply.code(400).send({ error: 'Supply attribution only once' });
+    }
     const filters: any = {
       startDate: query.startDate,
       endDate: query.endDate,
@@ -529,15 +532,14 @@ export async function registerUsageRoutes(
     const normalizedBreakdowns = BREAKDOWN_DIMENSIONS.filter((value) => breakdowns.includes(value));
     const principalKey = scopedKeyName(request);
     const scopeKey = principalKey ? `limited:${principalKey}` : 'admin';
-    const apiKeyFilterValue =
-      principalKey ||
-      (typeof query.apiKey === 'string' && query.apiKey !== '' ? query.apiKey : undefined);
-    const providerFilterValue =
-      typeof query.provider === 'string' && query.provider !== '' ? query.provider : undefined;
-    const modelFilterValue =
-      typeof query.incomingModelAlias === 'string' && query.incomingModelAlias !== ''
-        ? query.incomingModelAlias
-        : undefined;
+    for (const field of ['apiKey', 'provider', 'incomingModelAlias']) {
+      if (query[field] !== undefined && typeof query[field] !== 'string') {
+        return reply.code(400).send({ error: `Supply ${field} only once` });
+      }
+    }
+    const apiKeyFilterValue = principalKey ?? query.apiKey;
+    const providerFilterValue = query.provider;
+    const modelFilterValue = query.incomingModelAlias;
     const cacheKey = JSON.stringify({
       scopeKey,
       apiKey: apiKeyFilterValue ?? null,

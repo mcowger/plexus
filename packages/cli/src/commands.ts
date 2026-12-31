@@ -1,5 +1,5 @@
 import { formatOutput, type Json, type OutputFormat } from './format';
-import { paginateAll } from './pagination';
+import { getPaginatedData, paginateAll } from './pagination';
 
 export const RESOURCE_COMMANDS = new Set([
   'status',
@@ -165,43 +165,22 @@ function buildHeaders(adminKey: string | undefined, hasBody: boolean): Headers {
   return headers;
 }
 
-function buildQuery(
-  params: Map<string, Json>,
-  extra?: Record<string, string | undefined>
-): URLSearchParams {
-  const query = new URLSearchParams();
-  for (const [key, value] of params.entries()) {
-    if (value === undefined || value === null) continue;
-    query.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+function resourceUrl(
+  ctx: CommandContext,
+  path: string,
+  flags?: Record<string, string | undefined>
+): URL {
+  const url = new URL(`${ctx.baseUrl}${path}`);
+  for (const [key, value] of ctx.args.params) {
+    if (value === null || url.searchParams.has(key)) continue;
+    url.searchParams.set(key, typeof value === 'string' ? value : JSON.stringify(value));
   }
-  if (extra) {
-    for (const [key, value] of Object.entries(extra)) {
-      if (value !== undefined && value !== '') query.set(key, value);
+  if (flags) {
+    for (const [key, value] of Object.entries(flags)) {
+      if (value) url.searchParams.set(key, value);
     }
   }
-  return query;
-}
-
-function appendQuery(path: string, query: URLSearchParams): string {
-  return query.size > 0 ? `${path}?${query}` : path;
-}
-
-function appendParams(path: string, params: Map<string, Json>): string {
-  if (params.size === 0) return path;
-  const separatorIndex = path.indexOf('?');
-  const base = separatorIndex === -1 ? path : path.slice(0, separatorIndex);
-  const query = new URLSearchParams();
-  for (const [key, value] of params) {
-    if (value !== undefined && value !== null) {
-      query.set(key, typeof value === 'string' ? value : JSON.stringify(value));
-    }
-  }
-  if (separatorIndex !== -1) {
-    for (const [key, value] of new URLSearchParams(path.slice(separatorIndex + 1))) {
-      query.set(key, value);
-    }
-  }
-  return `${base}${query.size ? `?${query}` : ''}`;
+  return url;
 }
 
 const MERGE_COMMANDS: Record<string, true> = {
@@ -249,10 +228,11 @@ function formatHttpError(status: number, rawText: string): string {
 async function requestJson(
   ctx: CommandContext,
   method: string,
-  path: string,
+  path: string | URL,
   body?: string
 ): Promise<{ status: number; data: unknown; rawText: string }> {
-  const response = await ctx.runtime.fetch(`${ctx.baseUrl}${appendParams(path, ctx.args.params)}`, {
+  const url = typeof path === 'string' ? resourceUrl(ctx, path) : path;
+  const response = await ctx.runtime.fetch(url.href, {
     method,
     headers: buildHeaders(ctx.args.adminKey, body !== undefined),
     body,
@@ -293,7 +273,7 @@ function printResult(ctx: CommandContext, result: { data: unknown; rawText: stri
 async function sendAndPrint(
   ctx: CommandContext,
   method: string,
-  path: string,
+  path: string | URL,
   body?: string
 ): Promise<number> {
   const result = await requestJson(ctx, method, path, body);
@@ -304,27 +284,45 @@ async function sendAndPrint(
 async function fetchPaginated(
   ctx: CommandContext,
   path: string,
-  query: URLSearchParams
+  filters?: Record<string, string | undefined>
 ): Promise<number> {
-  let result: unknown;
-  if (!ctx.args.all) {
-    const response = await requestJson(ctx, 'GET', appendQuery(path, query));
-    if (response.rawText === '') return 0;
-    result = response.data;
-  } else {
-    result = await paginateAll({
-      initialOffset: Number(query.get('offset') ?? 0),
-      initialLimit: query.has('limit') ? Number(query.get('limit')) : undefined,
-      createError: ctx.createError,
-      fetchPage: async (offset) => {
-        const pageQuery = new URLSearchParams(query);
-        pageQuery.set('offset', String(offset));
-        const { data } = await requestJson(ctx, 'GET', appendQuery(path, pageQuery));
-        return data;
-      },
-    });
-  }
-
+  const url = resourceUrl(ctx, path, {
+    limit: ctx.args.flags.get('limit'),
+    offset: ctx.args.flags.get('offset'),
+    ...filters,
+  });
+  const query = url.searchParams;
+  const level = path === '/v0/system/logs/recent' && query.get('level')?.trim().toLowerCase();
+  const fetchPage = async (offset?: number) => {
+    if (offset !== undefined) query.set('offset', String(offset));
+    const { data } = await requestJson(ctx, 'GET', url);
+    if (
+      level &&
+      getPaginatedData(data)?.data.some(
+        (entry) =>
+          !entry ||
+          typeof entry !== 'object' ||
+          !('level' in entry) ||
+          typeof entry.level !== 'string' ||
+          entry.level.toLowerCase() !== level
+      )
+    ) {
+      throw ctx.createError(
+        'Server returned logs outside the requested level. Upgrade the Plexus server.',
+        1
+      );
+    }
+    return data;
+  };
+  const result = ctx.args.all
+    ? await paginateAll({
+        initialOffset: Number(query.get('offset') ?? 0),
+        initialLimit: query.has('limit') ? Number(query.get('limit')) : undefined,
+        createError: ctx.createError,
+        fetchPage,
+      })
+    : await fetchPage();
+  if (result === undefined) return 0;
   ctx.runtime.stdout(formatOutput(result, ctx.output, ctx.args.showSecrets));
   return 0;
 }
@@ -554,11 +552,10 @@ async function handleProviders(ctx: CommandContext, action?: string, id?: string
     case 'delete': {
       const slug = requireArg(ctx, id, 'plexus-cli providers delete <id>');
       await confirmRisky(ctx, `DELETE /v0/management/providers/${slug}`);
-      const query = buildQuery(ctx.args.params);
       return sendAndPrint(
         ctx,
         'DELETE',
-        appendQuery(`/v0/management/providers/${encodePathPreservingSlashes(slug)}`, query)
+        `/v0/management/providers/${encodePathPreservingSlashes(slug)}`
       );
     }
     case 'fetch-models': {
@@ -751,32 +748,16 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
 }
 
 async function handleUsage(ctx: CommandContext, action?: string, id?: string): Promise<number> {
+  const filters = {
+    provider: ctx.args.flags.get('provider'),
+    incomingModelAlias: ctx.args.flags.get('model'),
+    apiKey: ctx.args.flags.get('key'),
+  };
   switch (action) {
     case 'list':
-      return fetchPaginated(
-        ctx,
-        '/v0/management/usage',
-        buildQuery(ctx.args.params, {
-          limit: ctx.args.flags.get('limit'),
-          offset: ctx.args.flags.get('offset'),
-          provider: ctx.args.flags.get('provider'),
-          incomingModelAlias: ctx.args.flags.get('model'),
-          apiKey: ctx.args.flags.get('key'),
-        })
-      );
+      return fetchPaginated(ctx, '/v0/management/usage', filters);
     case 'summary':
-      return sendAndPrint(
-        ctx,
-        'GET',
-        appendQuery(
-          '/v0/management/usage/summary',
-          buildQuery(ctx.args.params, {
-            provider: ctx.args.flags.get('provider'),
-            incomingModelAlias: ctx.args.flags.get('model'),
-            apiKey: ctx.args.flags.get('key'),
-          })
-        )
-      );
+      return sendAndPrint(ctx, 'GET', resourceUrl(ctx, '/v0/management/usage/summary', filters));
     case 'delete': {
       const requestId = requireArg(ctx, id, 'plexus-cli usage delete <requestId>');
       await confirmRisky(ctx, `DELETE /v0/management/usage/${requestId}`);
@@ -791,11 +772,7 @@ async function handleErrors(ctx: CommandContext, action?: string): Promise<numbe
   if (action !== 'list') {
     throw ctx.createError('Usage: plexus-cli errors list [--limit N] [--offset N] [--all]', 2);
   }
-  const query = buildQuery(ctx.args.params, {
-    limit: ctx.args.flags.get('limit'),
-    offset: ctx.args.flags.get('offset'),
-  });
-  return fetchPaginated(ctx, '/v0/management/errors', query);
+  return fetchPaginated(ctx, '/v0/management/errors');
 }
 
 async function handleDebug(ctx: CommandContext, action?: string, id?: string): Promise<number> {
@@ -810,13 +787,8 @@ async function handleDebug(ctx: CommandContext, action?: string, id?: string): P
       const body = await ctx.readBody(true);
       return sendAndPrint(ctx, 'PATCH', '/v0/management/debug', body);
     }
-    case 'logs': {
-      const query = buildQuery(ctx.args.params, {
-        limit: ctx.args.flags.get('limit'),
-        offset: ctx.args.flags.get('offset'),
-      });
-      return fetchPaginated(ctx, '/v0/management/debug/logs', query);
-    }
+    case 'logs':
+      return fetchPaginated(ctx, '/v0/management/debug/logs');
     case 'get': {
       const requestId = requireArg(ctx, id, 'plexus-cli debug get <requestId>');
       return sendAndPrint(ctx, 'GET', `/v0/management/debug/logs/${encodeURIComponent(requestId)}`);
@@ -844,15 +816,11 @@ async function handleDebug(ctx: CommandContext, action?: string, id?: string): P
 
 async function handleLogs(ctx: CommandContext, action?: string, arg?: string): Promise<number> {
   switch (action) {
-    case 'recent': {
-      const query = buildQuery(ctx.args.params, {
-        limit: ctx.args.flags.get('limit'),
-        offset: ctx.args.flags.get('offset'),
-        level: ctx.args.flags.get('level'),
-      });
-      return fetchPaginated(ctx, '/v0/system/logs/recent', query);
-    }
+    case 'recent':
+      return fetchPaginated(ctx, '/v0/system/logs/recent', { level: ctx.args.flags.get('level') });
     case 'tail':
+      if (ctx.args.params.size)
+        throw ctx.createError("Option --param is not supported for 'logs tail'", 2);
       return streamLogs(ctx);
     case 'level': {
       if (!arg) {
@@ -888,11 +856,12 @@ async function handleCooldowns(ctx: CommandContext, action?: string, id?: string
       if (!provider) {
         return sendAndPrint(ctx, 'DELETE', '/v0/management/cooldowns');
       }
-      const query = buildQuery(ctx.args.params, { model });
       return sendAndPrint(
         ctx,
         'DELETE',
-        appendQuery(`/v0/management/cooldowns/${encodePathPreservingSlashes(provider)}`, query)
+        resourceUrl(ctx, `/v0/management/cooldowns/${encodePathPreservingSlashes(provider)}`, {
+          model,
+        })
       );
     }
     default:

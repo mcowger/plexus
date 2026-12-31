@@ -88,7 +88,10 @@ describe('system log routes', () => {
         url: '/v0/system/logs/recent?level=error&limit=1&offset=1',
       })
     ).json();
-    expect(page.data).toHaveLength(1);
+    expect(page.data).toEqual([expect.objectContaining({ message: 'level-filter-err-1' })]);
+    expect((await fastify.inject('/v0/system/logs/recent?level=info&level=error')).statusCode).toBe(
+      400
+    );
     expect(page.total).toBe(allErrors.total);
     expect(page.offset).toBe(1);
 

@@ -933,7 +933,7 @@ export class UsageStorageService extends EventEmitter {
       conditions.push(eq(schema.requestUsage.incomingApiType, filters.incomingApiType));
     }
     if (filters.attribution) {
-      conditions.push(eq(schema.requestUsage.attribution, filters.attribution));
+      conditions.push(eq(schema.requestUsage.attribution, filters.attribution.toLowerCase()));
     }
     if (filters.apiKey) {
       if (filters.apiKeyMatch === 'exact') {

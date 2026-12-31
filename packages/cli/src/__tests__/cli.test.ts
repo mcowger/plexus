@@ -1147,13 +1147,42 @@ describe('first-class resource commands', () => {
     expect(JSON.parse(logsMock.stdout)).toEqual(filteredPayload);
   });
 
+  it('rejects unsupported stream parameters without opening a stream', async () => {
+    const mock = createMockRuntime(() => Response.json({}));
+    expect(await run(['logs', 'tail', '--param', 'level=error'], {}, mock.runtime)).toBe(2);
+    expect(mock.calls).toHaveLength(0);
+  });
+
+  it('refuses mixed levels from an older server before printing any page', async () => {
+    const mock = createMockRuntime((url) => {
+      const query = new URL(url).searchParams;
+      const level = query.get('offset') === '0' ? 'error' : 'info';
+      return Response.json({ data: [{ level, message: 'sensitive' }], total: 2 });
+    });
+    expect(
+      await run(
+        ['logs', 'recent', '--level', 'ERROR', '--param', 'limit=1', '--all'],
+        {},
+        mock.runtime
+      )
+    ).toBe(1);
+    expect(mock.calls).toHaveLength(2);
+    expect(mock.stdout).toBe('');
+    expect(mock.stderr).toContain('outside the requested level');
+  });
+
   it('passes usage summary --key to the summary endpoint as apiKey', async () => {
     const mock = createMockRuntime(() => Response.json({ stats: { totalCost: 3.38 } }));
-    const code = await run(['usage', 'summary', '--key', 'IrPainter'], {}, mock.runtime);
+    const code = await run(
+      ['usage', 'summary', '--key', 'IrPainter', '--model', 'gpt-5'],
+      {},
+      mock.runtime
+    );
     expect(code).toBe(0);
     const url = new URL(mock.calls[0]?.url ?? '');
     expect(url.pathname).toBe('/v0/management/usage/summary');
     expect(url.searchParams.get('apiKey')).toBe('IrPainter');
+    expect(url.searchParams.get('incomingModelAlias')).toBe('gpt-5');
   });
 
   it('rejects --limit and --all on usage summary and --all on non-paginated commands', async () => {

@@ -9,9 +9,10 @@ export async function registerSystemLogRoutes(fastify: FastifyInstance) {
     const query = request.query as { limit?: string; offset?: string; level?: string };
     const limit = Math.max(1, Math.min(parseInt(query.limit || '100', 10) || 100, 1000));
     const offset = Math.max(0, parseInt(query.offset || '0', 10) || 0);
-    const level =
-      typeof query.level === 'string' && query.level.trim() ? query.level.trim() : undefined;
-    const page = getRecentLogsPage(limit, offset, level);
+    if (query.level !== undefined && typeof query.level !== 'string') {
+      return reply.code(400).send({ error: 'Supply level only once' });
+    }
+    const page = getRecentLogsPage(limit, offset, query.level);
 
     return reply.send({
       data: page.data.map((entry) => serializeRecentLog(entry)),

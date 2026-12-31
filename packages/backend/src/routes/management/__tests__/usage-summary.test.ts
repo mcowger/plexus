@@ -375,7 +375,7 @@ describe('Usage summary route', () => {
 
     const keyBResponse = await fastify.inject({
       method: 'GET',
-      url: '/v0/management/usage/summary?range=hour&apiKey=OtherKey',
+      url: '/v0/management/usage/summary?range=hour&apiKey=OtherKey&breakdowns=apiKey',
     });
     expect(keyBResponse.headers['x-usage-summary-cache']).toBe('MISS');
     expect(keyBResponse.json().stats.totalRequests).toBe(1);
@@ -388,12 +388,36 @@ describe('Usage summary route', () => {
     expect(cachedKeyAResponse.headers['x-usage-summary-cache']).toBe('HIT');
     expect(cachedKeyAResponse.json().stats.totalCost).toBe(10.5);
 
-    const providerModelResponse = await fastify.inject({
-      method: 'GET',
-      url: '/v0/management/usage/summary?range=hour&apiKey=IrPainter&provider=anthropic&incomingModelAlias=claude',
-    });
-    expect(providerModelResponse.json().stats.totalRequests).toBe(1);
-    expect(providerModelResponse.json().stats.totalCost).toBe(7);
+    for (const [filter, cost] of [
+      ['provider=anthropic', 7],
+      ['provider=openai', 3.5],
+      ['incomingModelAlias=claude', 7],
+      ['incomingModelAlias=gpt', 3.5],
+    ] as const) {
+      const response = await fastify.inject(
+        `/v0/management/usage/summary?range=hour&apiKey=IrPainter&${filter}`
+      );
+      expect(response.headers['x-usage-summary-cache']).toBe('MISS');
+      expect(response.json()).toMatchObject({
+        stats: { totalRequests: 1, totalCost: cost },
+        today: { requests: 1, totalCost: cost },
+        series: [{ requests: 1, totalCost: cost }],
+      });
+    }
+    const disjoint = await fastify.inject(
+      '/v0/management/usage/summary?range=hour&apiKey=IrPainter&provider=anthropic&incomingModelAlias=gpt'
+    );
+    expect(disjoint.json().stats.totalRequests).toBe(0);
+  });
+
+  it('rejects repeated filters instead of returning broader results', async () => {
+    for (const field of ['apiKey', 'provider', 'incomingModelAlias']) {
+      const response = await fastify.inject(`/v0/management/usage/summary?${field}=a&${field}=b`);
+      expect(response.statusCode).toBe(400);
+    }
+    expect(
+      (await fastify.inject('/v0/management/usage?attribution=a&attribution=b')).statusCode
+    ).toBe(400);
   });
 
   it('scopes apiKey summary filter to a limited principal own key', async () => {
@@ -473,7 +497,7 @@ describe('Usage summary route', () => {
 
     const response = await fastify.inject({
       method: 'GET',
-      url: '/v0/management/usage?attribution=copilot',
+      url: '/v0/management/usage?attribution=Copilot',
     });
     expect(response.statusCode).toBe(200);
     const body = response.json();

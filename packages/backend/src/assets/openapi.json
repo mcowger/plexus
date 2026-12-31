@@ -9481,7 +9481,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Exact filter on the attribution label from API key suffix (e.g. `copilot`)."
+            "description": "Matches the full attribution label regardless of case (e.g. `Copilot` matches `copilot`)."
           },
           {
             "in": "query",
