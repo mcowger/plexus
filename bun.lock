@@ -39,7 +39,7 @@
         "dotenv": "^18.0.10",
         "drizzle-orm": "^0.45.4",
         "drizzle-zod": "^0.8.3",
-        "eventsource-encoder": "^1.0.2",
+        "eventsource-encoder": "^2.0.0",
         "eventsource-parser": "^4.1.4",
         "fast-png": "^8.0.0",
         "fastify": "^5.12.10",
@@ -944,7 +944,7 @@
 
     "eventsource": ["eventsource@3.0.7", "", { "dependencies": { "eventsource-parser": "^3.0.1" } }, "sha512-CRT1WTyuQoD771GW56XEZFQ/ZoSfWid1alKGDYMmkt2yl8UXrVR4pspqWNEcqKvVIzg6PAltWjxcSSPrboA4iA=="],
 
-    "eventsource-encoder": ["eventsource-encoder@1.0.2", "", {}, "sha512-iG7mY5LhweLKpgxQ+YdW7Y6YjBgRzGMrKlXzeUpm0VtJpdeag32Q/DMQ11HAT7kO9Jx8dreUL5SHGl6KAGJ9Lg=="],
+    "eventsource-encoder": ["eventsource-encoder@2.0.0", "", {}, "sha512-njTcv1Hou/W1p7/Lj9e/ZpOErOJ653N/KC+YiydxFTtRBCP+ERusm9KDn06bM1qe5gToltJE1n1UQBxv6k7tDQ=="],
 
     "eventsource-parser": ["eventsource-parser@4.1.4", "", {}, "sha512-oBat9MkUJyVGLgg5EKCanCi0biP4cLLVkTHJz5hkvbjNeaYsGrg7avIlq1s0HzK8CvQgmWIjUzD5rG6JvleTIQ=="],
 
