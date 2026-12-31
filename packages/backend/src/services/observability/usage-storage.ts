@@ -64,6 +64,7 @@ export interface UsageFilters {
    */
   apiKeyMatch?: 'exact' | 'like';
   incomingApiType?: string;
+  attribution?: string;
   provider?: string;
   incomingModelAlias?: string;
   selectedModelName?: string;
@@ -930,6 +931,9 @@ export class UsageStorageService extends EventEmitter {
     }
     if (filters.incomingApiType) {
       conditions.push(eq(schema.requestUsage.incomingApiType, filters.incomingApiType));
+    }
+    if (filters.attribution) {
+      conditions.push(eq(schema.requestUsage.attribution, filters.attribution));
     }
     if (filters.apiKey) {
       if (filters.apiKeyMatch === 'exact') {

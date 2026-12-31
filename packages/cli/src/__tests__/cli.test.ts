@@ -1124,7 +1124,7 @@ describe('first-class resource commands', () => {
     expect(mock.stderr).toContain("run 'plexus-cli api list'");
   });
 
-  it('maps usage --model to incomingModelAlias and filters logs recent --level client-side', async () => {
+  it('maps usage --model to incomingModelAlias and passes logs recent --level to the server', async () => {
     const usageMock = createMockRuntime(() => Response.json({ data: [], total: 0 }));
     const usageCode = await run(
       ['usage', 'list', '--model', 'gpt-5', '--json'],
@@ -1135,26 +1135,75 @@ describe('first-class resource commands', () => {
     expect(usageMock.calls[0]?.url).toContain('incomingModelAlias=gpt-5');
     expect(usageMock.calls[0]?.url).not.toContain('model=');
 
-    const logsMock = createMockRuntime(() =>
-      Response.json({
-        data: [
-          { level: 'info', message: 'ok' },
-          { level: 'error', message: 'boom' },
-        ],
-        total: 2,
-      })
-    );
+    const filteredPayload = { data: [{ level: 'error', message: 'boom' }], total: 1 };
+    const logsMock = createMockRuntime(() => Response.json(filteredPayload));
     const logsCode = await run(
       ['logs', 'recent', '--level', 'error', '--json'],
       {},
       logsMock.runtime
     );
     expect(logsCode).toBe(0);
-    expect(logsMock.calls[0]?.url).not.toContain('level=');
-    expect(JSON.parse(logsMock.stdout)).toEqual({
-      data: [{ level: 'error', message: 'boom' }],
-      total: 1,
-    });
+    expect(new URL(logsMock.calls[0]?.url ?? '').searchParams.get('level')).toBe('error');
+    expect(JSON.parse(logsMock.stdout)).toEqual(filteredPayload);
+  });
+
+  it('passes usage summary --key to the summary endpoint as apiKey', async () => {
+    const mock = createMockRuntime(() => Response.json({ stats: { totalCost: 3.38 } }));
+    const code = await run(['usage', 'summary', '--key', 'IrPainter'], {}, mock.runtime);
+    expect(code).toBe(0);
+    const url = new URL(mock.calls[0]?.url ?? '');
+    expect(url.pathname).toBe('/v0/management/usage/summary');
+    expect(url.searchParams.get('apiKey')).toBe('IrPainter');
+  });
+
+  it('rejects --limit and --all on usage summary and --all on non-paginated commands', async () => {
+    const summaryLimit = createMockRuntime(() => Response.json({}));
+    expect(await run(['usage', 'summary', '--limit', '5'], {}, summaryLimit.runtime)).toBe(2);
+    expect(summaryLimit.stderr).toContain("Option --limit is not supported for 'usage summary'");
+    expect(summaryLimit.calls).toHaveLength(0);
+
+    const summaryAll = createMockRuntime(() => Response.json({}));
+    expect(await run(['usage', 'summary', '--all'], {}, summaryAll.runtime)).toBe(2);
+    expect(summaryAll.stderr).toContain('Option --all is only supported');
+    expect(summaryAll.calls).toHaveLength(0);
+
+    const providersAll = createMockRuntime(() => Response.json({}));
+    expect(await run(['providers', 'list', '--all'], {}, providersAll.runtime)).toBe(2);
+    expect(providersAll.stderr).toContain('Option --all is only supported');
+    expect(providersAll.calls).toHaveLength(0);
+  });
+
+  it('forwards --param query parameters on resource commands without duplicating flag params', async () => {
+    const providersMock = createMockRuntime(() => Response.json({}));
+    expect(await run(['providers', 'list', '--param', 'foo=bar'], {}, providersMock.runtime)).toBe(
+      0
+    );
+    expect(new URL(providersMock.calls[0]?.url ?? '').searchParams.get('foo')).toBe('bar');
+
+    const summaryMock = createMockRuntime(() => Response.json({}));
+    expect(
+      await run(
+        [
+          'usage',
+          'summary',
+          '--param',
+          'range=week',
+          '--param',
+          'breakdownLimit=25',
+          '--param',
+          'provider=param-prov',
+          '--provider',
+          'flag-prov',
+        ],
+        {},
+        summaryMock.runtime
+      )
+    ).toBe(0);
+    const query = new URL(summaryMock.calls[0]?.url ?? '').searchParams;
+    expect(query.get('range')).toBe('week');
+    expect(query.get('breakdownLimit')).toBe('25');
+    expect(query.get('limit')).toBeNull();
+    expect(query.getAll('provider')).toEqual(['flag-prov']);
   });
 
   it('rejects unsupported value flags on resource commands and api commands', async () => {

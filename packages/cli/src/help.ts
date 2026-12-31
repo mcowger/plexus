@@ -301,6 +301,8 @@ legacy string[] models list is converted to a map with every existing id preserv
         names: ['summary'],
         usage: 'plexus-cli usage summary [--provider P] [--model M] [--key K]',
         summary: 'Aggregate usage totals.',
+        details:
+          'Pass range, startDate, endDate, breakdowns, breakdownLimit, or exclude with --param name=value.',
       },
       {
         names: ['delete'],
@@ -576,7 +578,7 @@ Options:
   --body JSON            JSON request body, or - to read stdin
   -f, --body-file FILE   JSON request body file
   --merge deep|replace   PATCH update semantics: deep merges maps key-by-key (default); replace swaps nested maps
-  --param name=value     Query/path parameter; JSON literals are coerced
+  --param name=value     Query parameter (resource commands); path/query parameter (api call)
   --limit N              Page size for list commands
   --offset N             Page offset for list commands
   --provider ID          Filter by provider (usage/cooldowns), or target provider (test-model)
@@ -585,7 +587,7 @@ Options:
   --key NAME             Filter by key (usage), or configured key name (test-route)
   --quota NAME           Target quota name (quotas clear/recompute)
   --level LEVEL          Filter by log level (logs recent)
-  --all                  Retrieve every page from a paginated list operation
+  --all                  Retrieve every page of a paginated list (or api call); rejected elsewhere
   -o, --output FORMAT    Output format: json, yaml, or table
   --json|--yaml|--table  Shorthand for --output
   -y, --yes              Skip risky-operation confirmation

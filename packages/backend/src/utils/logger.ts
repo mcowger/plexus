@@ -28,6 +28,26 @@ export const getRecentLogs = (limit: number = 100): any[] => {
 
 export const getRecentLogCount = (): number => recentLogs.length;
 
+export const getRecentLogsPage = (
+  limit: number,
+  offset: number,
+  level?: string
+): { data: any[]; total: number } => {
+  const normalizedLevel = level?.trim().toLowerCase();
+  const newestFirst = normalizedLevel
+    ? recentLogs
+        .filter(
+          (entry) =>
+            typeof entry?.level === 'string' && entry.level.toLowerCase() === normalizedLevel
+        )
+        .reverse()
+    : [...recentLogs].reverse();
+  return {
+    data: newestFirst.slice(offset, offset + limit),
+    total: newestFirst.length,
+  };
+};
+
 export const clearRecentLogsForTesting = (): void => {
   recentLogs.length = 0;
 };

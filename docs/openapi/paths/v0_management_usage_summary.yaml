@@ -9,7 +9,9 @@ get:
 
     ## Scoping
 
-    Limited principals see only their own key's data; admins see global data.
+    Limited principals see only their own key's data; admins see global data
+    unless `apiKey` is supplied. `provider` and `incomingModelAlias` further
+    filter all aggregates by substring match, matching `/v0/management/usage`.
 
     ## Range and bucket algorithm
 
@@ -58,6 +60,23 @@ get:
         type: string
         format: date-time
       description: Required with `range=custom`.
+    - in: query
+      name: apiKey
+      schema:
+        type: string
+      description: >
+        Exact API key name filter applied to series, stats, today, and grouped
+        breakdowns. Ignored for limited principals (forced to their own key).
+    - in: query
+      name: provider
+      schema:
+        type: string
+      description: Substring filter on provider name applied to all aggregates.
+    - in: query
+      name: incomingModelAlias
+      schema:
+        type: string
+      description: Substring filter on incoming model alias applied to all aggregates.
     - in: query
       name: breakdowns
       schema:

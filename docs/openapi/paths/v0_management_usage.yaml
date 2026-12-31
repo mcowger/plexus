@@ -81,6 +81,7 @@ get:
       name: attribution
       schema:
         type: string
+      description: Exact filter on the attribution label from API key suffix (e.g. `copilot`).
     - in: query
       name: incomingApiType
       schema:

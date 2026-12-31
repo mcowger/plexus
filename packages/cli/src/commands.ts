@@ -186,6 +186,24 @@ function appendQuery(path: string, query: URLSearchParams): string {
   return query.size > 0 ? `${path}?${query}` : path;
 }
 
+function appendParams(path: string, params: Map<string, Json>): string {
+  if (params.size === 0) return path;
+  const separatorIndex = path.indexOf('?');
+  const base = separatorIndex === -1 ? path : path.slice(0, separatorIndex);
+  const query = new URLSearchParams();
+  for (const [key, value] of params) {
+    if (value !== undefined && value !== null) {
+      query.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+  }
+  if (separatorIndex !== -1) {
+    for (const [key, value] of new URLSearchParams(path.slice(separatorIndex + 1))) {
+      query.set(key, value);
+    }
+  }
+  return `${base}${query.size ? `?${query}` : ''}`;
+}
+
 const MERGE_COMMANDS: Record<string, true> = {
   'providers:update': true,
   'providers:add-model': true,
@@ -234,7 +252,7 @@ async function requestJson(
   path: string,
   body?: string
 ): Promise<{ status: number; data: unknown; rawText: string }> {
-  const response = await ctx.runtime.fetch(`${ctx.baseUrl}${path}`, {
+  const response = await ctx.runtime.fetch(`${ctx.baseUrl}${appendParams(path, ctx.args.params)}`, {
     method,
     headers: buildHeaders(ctx.args.adminKey, body !== undefined),
     body,
@@ -286,8 +304,7 @@ async function sendAndPrint(
 async function fetchPaginated(
   ctx: CommandContext,
   path: string,
-  query: URLSearchParams,
-  transform?: (payload: unknown) => unknown
+  query: URLSearchParams
 ): Promise<number> {
   let result: unknown;
   if (!ctx.args.all) {
@@ -308,32 +325,8 @@ async function fetchPaginated(
     });
   }
 
-  const finalPayload = transform ? transform(result) : result;
-  ctx.runtime.stdout(formatOutput(finalPayload, ctx.output, ctx.args.showSecrets));
+  ctx.runtime.stdout(formatOutput(result, ctx.output, ctx.args.showSecrets));
   return 0;
-}
-
-function filterLogsByLevel(payload: unknown, level: string): unknown {
-  const target = level.toLowerCase();
-  const matches = (entry: unknown) =>
-    Boolean(entry) &&
-    typeof entry === 'object' &&
-    typeof (entry as Record<string, unknown>).level === 'string' &&
-    ((entry as Record<string, unknown>).level as string).toLowerCase() === target;
-
-  if (Array.isArray(payload)) {
-    return payload.filter(matches);
-  }
-  if (
-    payload &&
-    typeof payload === 'object' &&
-    Array.isArray((payload as Record<string, unknown>).data)
-  ) {
-    const record = payload as Record<string, unknown>;
-    const filtered = (record.data as unknown[]).filter(matches);
-    return { ...record, data: filtered, total: filtered.length };
-  }
-  return payload;
 }
 
 function formatLogEvent(raw: string, output: OutputFormat): string {
@@ -758,18 +751,32 @@ async function handleQuotas(ctx: CommandContext, action?: string, id?: string): 
 }
 
 async function handleUsage(ctx: CommandContext, action?: string, id?: string): Promise<number> {
-  const query = buildQuery(ctx.args.params, {
-    limit: ctx.args.flags.get('limit'),
-    offset: ctx.args.flags.get('offset'),
-    provider: ctx.args.flags.get('provider'),
-    incomingModelAlias: ctx.args.flags.get('model'),
-    apiKey: ctx.args.flags.get('key'),
-  });
   switch (action) {
     case 'list':
-      return fetchPaginated(ctx, '/v0/management/usage', query);
+      return fetchPaginated(
+        ctx,
+        '/v0/management/usage',
+        buildQuery(ctx.args.params, {
+          limit: ctx.args.flags.get('limit'),
+          offset: ctx.args.flags.get('offset'),
+          provider: ctx.args.flags.get('provider'),
+          incomingModelAlias: ctx.args.flags.get('model'),
+          apiKey: ctx.args.flags.get('key'),
+        })
+      );
     case 'summary':
-      return sendAndPrint(ctx, 'GET', appendQuery('/v0/management/usage/summary', query));
+      return sendAndPrint(
+        ctx,
+        'GET',
+        appendQuery(
+          '/v0/management/usage/summary',
+          buildQuery(ctx.args.params, {
+            provider: ctx.args.flags.get('provider'),
+            incomingModelAlias: ctx.args.flags.get('model'),
+            apiKey: ctx.args.flags.get('key'),
+          })
+        )
+      );
     case 'delete': {
       const requestId = requireArg(ctx, id, 'plexus-cli usage delete <requestId>');
       await confirmRisky(ctx, `DELETE /v0/management/usage/${requestId}`);
@@ -838,17 +845,12 @@ async function handleDebug(ctx: CommandContext, action?: string, id?: string): P
 async function handleLogs(ctx: CommandContext, action?: string, arg?: string): Promise<number> {
   switch (action) {
     case 'recent': {
-      const level = ctx.args.flags.get('level');
       const query = buildQuery(ctx.args.params, {
         limit: ctx.args.flags.get('limit'),
         offset: ctx.args.flags.get('offset'),
+        level: ctx.args.flags.get('level'),
       });
-      return fetchPaginated(
-        ctx,
-        '/v0/system/logs/recent',
-        query,
-        level ? (payload) => filterLogsByLevel(payload, level) : undefined
-      );
+      return fetchPaginated(ctx, '/v0/system/logs/recent', query);
     }
     case 'tail':
       return streamLogs(ctx);
@@ -1023,7 +1025,7 @@ const ALLOWED_FLAGS_BY_COMMAND: Record<string, readonly string[]> = {
   'test-model': ['provider', 'api-type'],
   'test-route': ['key', 'api-type'],
   'usage:list': ['limit', 'offset', 'provider', 'model', 'key'],
-  'usage:summary': ['limit', 'offset', 'provider', 'model', 'key'],
+  'usage:summary': ['provider', 'model', 'key'],
   'errors:list': ['limit', 'offset'],
   'debug:logs': ['limit', 'offset'],
   'logs:recent': ['limit', 'offset', 'level'],
@@ -1047,10 +1049,23 @@ function assertAllowedFlags(ctx: CommandContext, resource: string, action?: stri
   }
 }
 
+const PAGINATED_RESOURCE_COMMANDS: Record<string, true> = {
+  'usage:list': true,
+  'errors:list': true,
+  'debug:logs': true,
+  'logs:recent': true,
+};
+
 export async function runResourceCommand(ctx: CommandContext): Promise<number> {
   const [resource, action, target] = ctx.args.positionals;
   if (resource) {
     assertAllowedFlags(ctx, resource, action);
+    if (ctx.args.all && !PAGINATED_RESOURCE_COMMANDS[`${resource}:${action ?? ''}`]) {
+      throw ctx.createError(
+        "Option --all is only supported for paginated list commands ('usage list', 'errors list', 'debug logs', 'logs recent') and 'api call'",
+        2
+      );
+    }
     if (ctx.args.merge && !MERGE_COMMANDS[action ? `${resource}:${action}` : resource]) {
       throw ctx.createError(
         `Option --merge is only supported for update commands, not '${resource}${action ? ` ${action}` : ''}'`,

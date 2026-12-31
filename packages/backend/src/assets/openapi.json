@@ -9480,7 +9480,8 @@
             "name": "attribution",
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Exact filter on the attribution label from API key suffix (e.g. `copilot`)."
           },
           {
             "in": "query",
@@ -9633,7 +9634,7 @@
           "Management — Usage"
         ],
         "summary": "Aggregated usage time-series and totals",
-        "description": "Returns range-scoped bucketed series and totals plus a since-midnight\nrollup. Optional grouped breakdowns are computed server-side over the\ncomplete requested range.\n\n## Scoping\n\nLimited principals see only their own key's data; admins see global data.\n\n## Range and bucket algorithm\n\nThe endpoint uses adaptive bucketing to ensure meaningful visualizations:\n- `hour` — the last hour, in one-minute buckets\n- `day` — the last 24 hours, in one-hour buckets\n- `week` — the last 7 days, in one-day buckets\n- `month` — the last 30 days, in one-day buckets\n- `custom` — requires `startDate` and `endDate`; buckets are auto-sized\n  based on the range duration and the range may not exceed 12 months.\n\n## Response structure\n\n- **series** — Time-bucketed data, where each bucket contains aggregated\n  counts and token sums\n- **stats** — Aggregation over the requested range, including rich usage\n  and performance metrics\n- **today** — Aggregation since local midnight (not UTC), giving a\n  \"day-so-far\" view\n- **grouped** — Optional top-N grouped aggregates. Request dimensions with\n  the comma-separated `breakdowns` parameter. At most three dimensions are\n  allowed, and omitted groups are represented by an `Other` item.\n",
+        "description": "Returns range-scoped bucketed series and totals plus a since-midnight\nrollup. Optional grouped breakdowns are computed server-side over the\ncomplete requested range.\n\n## Scoping\n\nLimited principals see only their own key's data; admins see global data\nunless `apiKey` is supplied. `provider` and `incomingModelAlias` further\nfilter all aggregates by substring match, matching `/v0/management/usage`.\n\n## Range and bucket algorithm\n\nThe endpoint uses adaptive bucketing to ensure meaningful visualizations:\n- `hour` — the last hour, in one-minute buckets\n- `day` — the last 24 hours, in one-hour buckets\n- `week` — the last 7 days, in one-day buckets\n- `month` — the last 30 days, in one-day buckets\n- `custom` — requires `startDate` and `endDate`; buckets are auto-sized\n  based on the range duration and the range may not exceed 12 months.\n\n## Response structure\n\n- **series** — Time-bucketed data, where each bucket contains aggregated\n  counts and token sums\n- **stats** — Aggregation over the requested range, including rich usage\n  and performance metrics\n- **today** — Aggregation since local midnight (not UTC), giving a\n  \"day-so-far\" view\n- **grouped** — Optional top-N grouped aggregates. Request dimensions with\n  the comma-separated `breakdowns` parameter. At most three dimensions are\n  allowed, and omitted groups are represented by an `Other` item.\n",
         "security": [
           {
             "AdminKey": []
@@ -9672,6 +9673,30 @@
               "format": "date-time"
             },
             "description": "Required with `range=custom`."
+          },
+          {
+            "in": "query",
+            "name": "apiKey",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact API key name filter applied to series, stats, today, and grouped breakdowns. Ignored for limited principals (forced to their own key).\n"
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Substring filter on provider name applied to all aggregates."
+          },
+          {
+            "in": "query",
+            "name": "incomingModelAlias",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Substring filter on incoming model alias applied to all aggregates."
           },
           {
             "in": "query",
@@ -13568,7 +13593,7 @@
           "Events"
         ],
         "summary": "Get recent in-memory backend logs (admin only)",
-        "description": "Returns the most recent backend log entries from Plexus's in-memory log ring buffer.\n\n## Retention\n\nPlexus keeps a bounded in-memory buffer of recent raw log objects. This endpoint\nreturns the newest entries first and does not persist logs across restarts.\n\n## Query parameters\n\n- `limit` — Maximum number of log entries to return (default 100, max 1000)\n- `offset` — Number of newest entries to skip (default 0)\n\n**Admin only** — limited principals receive 403.\n",
+        "description": "Returns the most recent backend log entries from Plexus's in-memory log ring buffer.\n\n## Retention\n\nPlexus keeps a bounded in-memory buffer of recent raw log objects. This endpoint\nreturns the newest entries first and does not persist logs across restarts.\n\n## Query parameters\n\n- `limit` — Maximum number of log entries to return (default 100, max 1000)\n- `offset` — Number of newest entries to skip (default 0)\n- `level` — Filter entries by log level (e.g. `error`, `warn`, `info`) before\n  applying `limit`/`offset`; `total` then reports the total matching entries.\n\n**Admin only** — limited principals receive 403.\n",
         "security": [
           {
             "AdminKey": []
@@ -13596,6 +13621,15 @@
               "default": 0
             },
             "description": "Number of newest entries to skip."
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "schema": {
+              "type": "string",
+              "example": "error"
+            },
+            "description": "Case-insensitive log level filter applied before limit/offset pagination (levels: error, warn, info, debug, verbose, silly). `total` is the count of matching entries.\n"
           }
         ],
         "responses": {
