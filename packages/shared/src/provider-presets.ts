@@ -362,7 +362,8 @@ export interface ApplyProviderPresetOptions {
  * suggestions only replace blank or previously suggested fields, and
  * OAuth-mode leftovers are cleared. Callers applying to an existing provider
  * pass `preserveIdentity` so that provider's id and name survive a preset
- * switch.
+ * switch. AI API (aiapi.network) starts without the draft's key unless the
+ * draft already points to it, so another service's key is not sent there.
  */
 export function applyProviderPreset<T extends ProviderPresetDraft>(
   draft: T,
@@ -377,12 +378,19 @@ export function applyProviderPreset<T extends ProviderPresetDraft>(
   const nameIsAutoFilled =
     !options.preserveIdentity &&
     (!draft.name.trim() || draft.name === previousPreset?.suggestedName);
+  const draftUrls =
+    typeof draft.apiBaseUrl === 'string'
+      ? [draft.apiBaseUrl]
+      : Object.values(draft.apiBaseUrl ?? {});
+  const keyIsForeign =
+    preset.id === 'aiapi-network' &&
+    !(draftUrls.length && draftUrls.every((url) => url.startsWith('https://api.aiapi.network/')));
   return {
     ...draft,
     id: idIsAutoFilled ? preset.suggestedProviderId : draft.id,
     name: nameIsAutoFilled ? preset.suggestedName : draft.name,
     apiBaseUrl: substitutePresetVars({ ...preset.apiBaseUrl }, varValues),
-    apiKey: draft.apiKey === 'oauth' ? '' : draft.apiKey,
+    apiKey: draft.apiKey === 'oauth' || keyIsForeign ? '' : draft.apiKey,
     oauthProvider: '',
     type: Object.keys(preset.apiBaseUrl),
     pi_ai_provider: preset.piAiProvider,

@@ -1141,6 +1141,21 @@
       "notes": "Create a key at https://nodecode.ai/account/keys; usage is billed from a prepaid balance. The chat model is nodecode-cyber-v1, with a 1M-token context, and all three APIs serve it. Fetch Models reads GET /v1/models on the same base. Add only nodecode-cyber-v1 from it: the list also has a classifier and an image model, which are not for chat. No pi-ai quirk source is declared, so auto-compat is off."
     },
     {
+      "id": "aiapi-network",
+      "name": "AI API (aiapi.network)",
+      "description": "Hosted API with one prepaid key for models from several labs, over OpenAI Chat Completions, Responses, Embeddings and Anthropic Messages.",
+      "docsUrl": "https://docs.aiapi.network",
+      "suggestedProviderId": "aiapi-network",
+      "suggestedName": "AI API",
+      "apiBaseUrl": {
+        "chat": "https://api.aiapi.network/v1",
+        "responses": "https://api.aiapi.network/v1",
+        "messages": "https://api.aiapi.network/v1",
+        "embeddings": "https://api.aiapi.network/v1"
+      },
+      "notes": "Create a key at https://aiapi.network/keys and send it as a Bearer token; Messages also takes it as x-api-key. Model ids have no vendor prefix, such as deepseek-v4.1-flash, glm-5.3-flash or gpt-6.1-terra. Fetch Models reads GET /v1/models on the same base, which needs the key. Text models serve chat, responses and messages; set embedding models to the embeddings type. The list also has image, video, speech and music models, which this preset does not cover, so don't add those. The upstream Responses API is stateless; Plexus replays stored history when a client sends previous_response_id. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
       "id": "meta",
       "name": "Meta",
       "description": "Meta Model API — OpenAI-compatible Responses API.",
