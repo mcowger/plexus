@@ -3051,7 +3051,7 @@ packages/shared/src/provider-presets.ts:320 [function] findUnresolvedPresetVars
 packages/shared/src/provider-presets.ts:33 [function] isPresetUrl
 packages/shared/src/provider-presets.ts:332 [interface] ProviderPresetDraft
 packages/shared/src/provider-presets.ts:348 [interface] ApplyProviderPresetOptions
-packages/shared/src/provider-presets.ts:367 [function] applyProviderPreset
+packages/shared/src/provider-presets.ts:368 [function] applyProviderPreset
 packages/shared/src/provider.ts:167 [function] responsesHost
 packages/shared/src/provider.ts:183 [function] getDefaultResponsesExtensions
 packages/shared/src/provider.ts:195 [interface] ResponsesExtensionOption
