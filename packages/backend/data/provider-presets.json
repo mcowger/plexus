@@ -1430,6 +1430,18 @@
         "transcriptions": "https://api.telnyx.com/v2/ai"
       },
       "notes": "Create a key at https://portal.telnyx.com/#/app/api-keys and send it as a Bearer token. Model ids keep the vendor prefix, such as zai-org/GLM-5.3 or moonshotai/Kimi-K3. Fetch Models reads GET /v2/ai/openai/models, which does not list the transcription or embedding models, so add those by hand: openai/whisper-large-v3-turbo for transcriptions, thenlper/gte-large for embeddings. Transcriptions use the /v2/ai base because /v2/ai/openai has no transcription route. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
+    },
+    {
+      "id": "infron",
+      "name": "Infron",
+      "description": "Route chat requests across providers using a single model ID.",
+      "docsUrl": "https://infron.ai/docs/frameworks-and-integrations/openai-sdk",
+      "suggestedProviderId": "infron",
+      "suggestedName": "Infron",
+      "apiBaseUrl": {
+        "chat": "https://llm.onerouter.pro/v1"
+      },
+      "notes": "Use an Infron API key. Fetch Models reads the public /v1/models catalog. Choose a chat model and keep the full ID, for example openai/gpt-4o-mini. Chat requests send prompts to Infron and may incur charges."
     }
   ]
 }
