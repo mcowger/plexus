@@ -1442,6 +1442,23 @@
         "chat": "https://llm.onerouter.pro/v1"
       },
       "notes": "Use an Infron API key. Fetch Models reads the public /v1/models catalog. Choose a chat model and keep the full ID, for example openai/gpt-4o-mini. Chat requests send prompts to Infron and may incur charges."
+    },
+    {
+      "id": "nexroute",
+      "name": "NexRoute",
+      "description": "OpenAI-compatible API for chat, embeddings, image generation, speech and transcription, with a permanent free tier.",
+      "docsUrl": "https://nexroute.run/docs",
+      "suggestedProviderId": "nexroute",
+      "suggestedName": "NexRoute",
+      "apiBaseUrl": {
+        "chat": "https://nexroute.run/v1",
+        "responses": "https://nexroute.run/v1",
+        "embeddings": "https://nexroute.run/v1",
+        "openai-images": "https://nexroute.run/v1",
+        "speech": "https://nexroute.run/v1",
+        "transcriptions": "https://nexroute.run/v1"
+      },
+      "notes": "Create a key at https://nexroute.run/dashboard after signing up by e-mail and send it as a Bearer token. Fetch Models reads the public GET /v1/models catalog, which needs no key; type on each entry says chat, embedding, image or audio, and model ids have no vendor prefix, such as glm-4.7-flash, bge-m3 or flux-1-schnell. Chat models serve chat and responses, embedding models serve embeddings, image models serve openai-images, and audio models serve either transcriptions (whisper-large-v3-turbo, nova-3, whisper) or speech (aura-2-en, aura-2-es). The free tier is granite-4.0-h-micro and bge-base-en-v1.5 on a daily quota per account; the other models are billed from the balance. No pi-ai quirk source is declared, so auto-compat is off and request bodies pass through unchanged."
     }
   ]
 }
